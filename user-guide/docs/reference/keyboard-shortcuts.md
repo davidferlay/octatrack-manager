@@ -95,6 +95,9 @@ See [Custom LFO Designer](../features/parts-editor.md#custom-lfo-designer).
 | <kbd>T</kbd> | Toggle the Transfers pane (Audio Pool page and Flex/Static tabs). |
 | <kbd>Shift</kbd> + <kbd>1</kbd>..<kbd>7</kbd> | Switch tabs: Files/Tools on the Audio Pool page (1-2); Overview, Parts, Scenes, Patterns, Flex, Static, Tools on the project page (1-7). |
 | <kbd>Delete</kbd> / <kbd>Backspace</kbd> | In Edit mode: clear the selected slots' samples, or reset attributes on slots that are already empty. |
+| <kbd>Ctrl</kbd> + <kbd>C</kbd> | In Edit mode: copy the selected slots. See [Managing existing assignments](../features/sample-slots.md#managing-existing-assignments). |
+| <kbd>Ctrl</kbd> + <kbd>V</kbd> | In Edit mode: paste the copied slots, sample and attributes, at the selected slot. |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd> | In Edit mode: paste only the copied samples, each target keeping its attributes. |
 | Drag | Flex/Static tabs, in Edit mode: move the slot, or the selected slots, to another position. Dropped on a taken slot, one slot swaps with it. See [Reorganising slots](../features/sample-slots.md#reorganising-slots). |
 
 ---

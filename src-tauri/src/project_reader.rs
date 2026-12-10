@@ -5805,7 +5805,7 @@ pub fn assign_samples_to_slots(
 /// default `trim_end` (≈0) plays a near-empty window — i.e. silence. Slots whose audio can't be
 /// read are left untouched; a missing markers file is a no-op (malformed project). Slot indices
 /// are assumed pre-validated to 1..=128 by the caller.
-fn update_markers_trim_end(
+pub(crate) fn update_markers_trim_end(
     project_dir: &Path,
     slot_type_upper: &str,
     assignments: &[SlotAssignment],

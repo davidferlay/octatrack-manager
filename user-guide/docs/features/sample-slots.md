@@ -177,6 +177,12 @@ Right-click to any slot (in Edit mode) for operations:
 
 ![Right-click menu on a filled slot](/img/screenshots/sample-slots-slot-menu.png)
 
+- **Copy slot** - remembers the slot, or the slots of the selection it is part of (empty ones are left out). Also <kbd>Ctrl</kbd> + <kbd>C</kbd>.
+- **Paste slot (sample & attributes)** - turns the slot into a copy of the copied one: its sample and all its attributes (gain, timestretch, loop, trig quantization, trim, loop point, slices). Also <kbd>Ctrl</kbd> + <kbd>V</kbd>.
+- **Paste sample assignment only** - assigns the copied slot's sample and keeps this slot's attributes. An empty slot gets the attributes the Octatrack gives a newly assigned sample. Also <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd>.
+
+Paste works across the Flex and Static tabs. One copied slot pastes into the right-clicked slot, or into every slot of the selection it is part of. Several copied slots paste as a block, in their order, from the right-clicked slot down. Paste is greyed out, and its tooltip says why, when the block would run past slot 128 or the Flex RAM left is too small for the samples it brings.
+
 - **Clear sample & reset attributes** - same result as "Clear" operation on the Octatrack.
 - **Clear sample assignment** - removes the sample but keeps slot's attributes.
 - **Reset attributes to defaults** - restores attributes to default values while keeping the sample.

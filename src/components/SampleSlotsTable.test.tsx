@@ -241,6 +241,125 @@ describe('SampleSlotsTable', () => {
   })
 })
 
+describe('SampleSlotsTable — copy / paste slot', () => {
+  const result = { assigned_count: 1, updated_slots: [{ ...mockSlots[0], slot_id: 2 }], flex_ram_free_mb: 80, flex_ram_free_bytes: 80 * 1024 * 1024 }
+  beforeEach(() => {
+    mockInvoke.mockReset()
+    mockInvoke.mockResolvedValue(result)
+  })
+
+  const menuItem = (name: RegExp) => screen.getByRole('button', { name })
+  const row = (text: string) => screen.getByText(text).closest('tr')!
+  // 128 slots, every one taken but those listed
+  const slots128 = (empty: number[] = [], size = 1000) => Array.from({ length: 128 }, (_, i) => {
+    const id = i + 1
+    const taken = !empty.includes(id)
+    return {
+      ...mockSlots[1], slot_id: id, path: taken ? `s${id}.wav` : null, gain: taken ? 72 : null,
+      file_exists: taken, ot_size_bytes: taken ? size : null,
+    }
+  })
+
+  it('pastes the copied slot, with or without its attributes, and updates only the targets', async () => {
+    const onSlotsUpdated = vi.fn()
+    const onSlotsReorganised = vi.fn()
+    renderWithProvider(
+      <SampleSlotsTable slots={mockSlots} slotPrefix="F" tableType="flex" isEditMode projectPath="/proj"
+        onSlotsUpdated={onSlotsUpdated} onSlotsReorganised={onSlotsReorganised} />
+    )
+    fireEvent.contextMenu(row('kick.wav'))
+    await userEvent.click(menuItem(/Copy slot/))
+
+    // The source itself is no target
+    fireEvent.contextMenu(row('kick.wav'))
+    expect(menuItem(/Paste slot/)).toBeDisabled()
+    expect(menuItem(/Paste slot/)).toHaveAttribute('title', 'That is the copied slot')
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    fireEvent.contextMenu(row('F2'))
+    await userEvent.click(menuItem(/Paste sample assignment only/))
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith('paste_sample_slots',
+      { path: '/proj', fromType: 'flex', toType: 'flex', pairs: [[1, 2]], withAttributes: false }))
+    await waitFor(() => expect(onSlotsUpdated).toHaveBeenCalledWith(result.updated_slots))
+    // No reload of the whole page: the Usage column does not depend on what a slot holds
+    expect(onSlotsReorganised).not.toHaveBeenCalled()
+
+    fireEvent.contextMenu(row('F2'))
+    await userEvent.click(menuItem(/Paste slot \(sample & attributes\)/))
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith('paste_sample_slots',
+      expect.objectContaining({ pairs: [[1, 2]], withAttributes: true })))
+  })
+
+  it('offers neither copy nor paste outside Edit mode', async () => {
+    renderWithProvider(
+      <SampleSlotsTable slots={mockSlots} slotPrefix="F" tableType="flex" isEditMode={false} projectPath="/proj" />
+    )
+    fireEvent.contextMenu(row('kick.wav'))
+    expect(menuItem(/Copy slot/)).toBeDisabled()
+    expect(menuItem(/Paste slot/)).toBeDisabled()
+    expect(menuItem(/Paste sample assignment only/)).toBeDisabled()
+  })
+
+  it('pastes a Flex slot into the Static list', async () => {
+    const { unmount } = renderWithProvider(
+      <SampleSlotsTable slots={mockSlots} slotPrefix="F" tableType="flex" isEditMode projectPath="/proj" />
+    )
+    fireEvent.contextMenu(row('kick.wav'))
+    await userEvent.click(menuItem(/Copy slot/))
+    unmount()
+
+    renderWithProvider(
+      <SampleSlotsTable slots={mockSlots} slotPrefix="S" tableType="static" isEditMode projectPath="/proj" />
+    )
+    // Another list, so its slot 1 is no longer the copied one
+    fireEvent.contextMenu(row('kick.wav'))
+    await userEvent.click(menuItem(/Paste slot \(sample & attributes\)/))
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith('paste_sample_slots',
+      { path: '/proj', fromType: 'flex', toType: 'static', pairs: [[1, 1]], withAttributes: true }))
+  })
+
+  it('copies the taken slots of a selection and pastes them as a block with Ctrl+C / Ctrl+V', async () => {
+    renderWithProvider(
+      <SampleSlotsTable slots={slots128([2])} slotPrefix="F" tableType="flex" isEditMode projectPath="/proj" />
+    )
+    // F1 to F3 selected; F2 is empty and left out
+    fireEvent.click(row('s1.wav'))
+    fireEvent.click(row('s3.wav'), { shiftKey: true })
+    fireEvent.keyDown(document, { key: 'c', ctrlKey: true })
+
+    fireEvent.click(row('s10.wav'))
+    fireEvent.keyDown(document, { key: 'v', ctrlKey: true })
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith('paste_sample_slots',
+      expect.objectContaining({ pairs: [[1, 10], [3, 11]], withAttributes: true })))
+
+    fireEvent.keyDown(document, { key: 'V', ctrlKey: true, shiftKey: true })
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith('paste_sample_slots',
+      expect.objectContaining({ pairs: [[1, 10], [3, 11]], withAttributes: false })))
+  })
+
+  it('disables Paste, saying why, when the block runs past the last slot or Flex RAM is short', async () => {
+    const memory = { record_24bit: false, reserved_recorder_count: 8, reserved_recorder_length: 16, flex_ram_free_mb: 0, flex_ram_free_bytes: 500 }
+    renderWithProvider(
+      <SampleSlotsTable slots={slots128([127, 128], 2 * 1024 * 1024)} slotPrefix="F" tableType="flex" isEditMode
+        projectPath="/proj" memorySettings={memory} />
+    )
+    fireEvent.click(row('s1.wav'))
+    fireEvent.click(row('s2.wav'), { shiftKey: true })
+    fireEvent.keyDown(document, { key: 'c', ctrlKey: true })
+
+    fireEvent.contextMenu(row('F128'))
+    expect(menuItem(/Paste slot/)).toBeDisabled()
+    expect(menuItem(/Paste slot/)).toHaveAttribute('title', '2 slots copied, only 1 slot left from F128')
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    // Two 2 MB samples into two empty slots, with 500 bytes free
+    fireEvent.contextMenu(row('F127'))
+    expect(menuItem(/Paste slot/)).toBeDisabled()
+    expect(menuItem(/Paste slot/).getAttribute('title')).toMatch(/^Not enough Flex RAM: 4\.0 MB short$/)
+    expect(menuItem(/Paste sample assignment only/)).toBeDisabled()
+  })
+})
+
 describe('SampleSlotsTable — Audio Pool integration', () => {
   beforeEach(() => {
     mockInvoke.mockReset()

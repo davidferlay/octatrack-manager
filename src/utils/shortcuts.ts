@@ -65,6 +65,8 @@ const SLOTS = group('Sample slots', [
   ['Ctrl + click', 'Add or remove one slot'],
   ['Drag', 'Edit mode: move the selected slots'],
   ['Delete', 'Edit mode: clear the selected slots'],
+  ['Ctrl + C / Ctrl + V', 'Edit mode: copy the selected slots / paste them, sample and attributes'],
+  ['Ctrl + Shift + V', 'Edit mode: paste the sample only, keeping the attributes'],
   ['Enter', 'Copy the file name'],
   ['A', 'Show or hide the Audio Pool pane'],
   ['T', 'Show or hide the Transfers pane'],

@@ -472,6 +472,34 @@ async fn assign_samples_to_slots(
     .unwrap()
 }
 
+/// The slot context menu's Paste, Flex and Static alike: see `slot_reorganise::paste_slots`.
+#[tauri::command]
+async fn paste_sample_slots(
+    path: String,
+    from_type: String,
+    to_type: String,
+    pairs: Vec<(u8, u8)>,
+    with_attributes: bool,
+) -> Result<AssignSamplesResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        paste_slots_impl(&path, &from_type, &to_type, &pairs, with_attributes)
+    })
+    .await
+    .unwrap()
+}
+
+fn paste_slots_impl(
+    path: &str,
+    from_type: &str,
+    to_type: &str,
+    pairs: &[(u8, u8)],
+    with_attributes: bool,
+) -> Result<AssignSamplesResult, String> {
+    let (from, to) = (parse_pool(from_type)?, parse_pool(to_type)?);
+    make_slots_undoable(path, &format!("Paste {} sample slots", pairs.len()))?;
+    slot_reorganise::paste_slots(path, from, to, pairs, with_attributes)
+}
+
 #[tauri::command]
 async fn clear_sample_slots(
     path: String,
@@ -2206,6 +2234,7 @@ pub fn run() {
             list_unused_slot_assignments,
             // Sample slot assignment
             assign_samples_to_slots,
+            paste_sample_slots,
             clear_sample_slots,
             move_sample_slots,
             sort_sample_slots,
@@ -2509,6 +2538,109 @@ mod tests {
 
         fn backup_dirs(project: &TestProject) -> Vec<PathBuf> {
             backup_dirs_of(&project.path)
+        }
+
+        /// Paste takes the source slot's sample, and its attributes only when asked: without
+        /// them the target keeps its own. A sample in a subfolder keeps its path, where the
+        /// cross-project "mirror" mode would move it to the project root.
+        #[test]
+        fn paste_copies_the_sample_and_the_attributes_only_when_asked() {
+            let project = project_with("STATIC", &[(1, "drums/kick.wav"), (3, "snare.wav")]);
+            // The sample is on disk, or "mirror" would have nothing to move and the path check
+            // below would prove nothing
+            std::fs::create_dir(dir(&project).join("drums")).unwrap();
+            let spec = hound::WavSpec {
+                channels: 1,
+                sample_rate: 44100,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            };
+            let mut wav =
+                hound::WavWriter::create(dir(&project).join("drums/kick.wav"), spec).unwrap();
+            for _ in 0..4410 {
+                wav.write_sample(0i16).unwrap();
+            }
+            wav.finalize().unwrap();
+            // Slot 1 gets a gain of its own, so a copied attribute can be told apart
+            let file = dir(&project).join("project.work");
+            let raw = std::fs::read_to_string(&file).unwrap();
+            let start = raw.find("SLOT=001").unwrap();
+            let gain = start + raw[start..].find("GAIN=48").unwrap();
+            std::fs::write(
+                &file,
+                format!("{}GAIN=60{}", &raw[..gain], &raw[gain + 7..]),
+            )
+            .unwrap();
+            let slot = |id: u8| {
+                project_reader::read_project_metadata(&project.path)
+                    .unwrap()
+                    .sample_slots
+                    .static_slots
+                    .into_iter()
+                    .find(|s| s.slot_id == id)
+                    .unwrap()
+            };
+            assert_eq!(slot(1).gain, Some(60));
+
+            paste_slots_impl(&project.path, "static", "static", &[(1, 3)], false).unwrap();
+            assert_eq!(slot(3).path.as_deref(), Some("drums/kick.wav"));
+            assert_eq!(slot(3).gain, Some(48), "the target keeps its attributes");
+
+            paste_slots_impl(&project.path, "static", "static", &[(1, 3), (1, 4)], true).unwrap();
+            for id in [3, 4] {
+                assert_eq!(slot(id).path.as_deref(), Some("drums/kick.wav"));
+                assert_eq!(
+                    slot(id).gain,
+                    Some(60),
+                    "slot {id} takes the source's attributes"
+                );
+            }
+            assert!(
+                !dir(&project).join("kick.wav").exists(),
+                "no sample was copied"
+            );
+        }
+
+        /// A Static slot pasted into the Flex list, attributes and markers with it, and a
+        /// selection pasted onto itself shifted by one: every source is read before any
+        /// target is written, so the second pair takes slot 2 as it was, not slot 1's copy.
+        #[test]
+        fn paste_crosses_slot_types_and_reads_every_source_first() {
+            let project = project_with("STATIC", &[(1, "one.wav"), (2, "two.wav")]);
+            let markers_file = dir(&project).join("markers.work");
+            let mut markers = MarkersFile::from_data_file(&markers_file).unwrap();
+            markers.static_slots[0].trim_offset = 1234;
+            markers.checksum = markers.calculate_checksum().unwrap();
+            markers.to_data_file(&markers_file).unwrap();
+
+            paste_slots_impl(&project.path, "static", "flex", &[(1, 7)], true).unwrap();
+            let meta = project_reader::read_project_metadata(&project.path).unwrap();
+            let flex7 = meta
+                .sample_slots
+                .flex_slots
+                .iter()
+                .find(|s| s.slot_id == 7)
+                .unwrap();
+            assert_eq!(flex7.path.as_deref(), Some("one.wav"));
+            let markers = MarkersFile::from_data_file(&markers_file).unwrap();
+            assert_eq!(markers.flex_slots[6].trim_offset, 1234);
+            let raw = std::fs::read_to_string(dir(&project).join("project.work")).unwrap();
+            assert!(raw.contains("TYPE=FLEX\r\nSLOT=007"), "{raw}");
+            assert!(raw.contains("TYPE=STATIC\r\nSLOT=001"), "the source stays");
+
+            paste_slots_impl(&project.path, "static", "static", &[(1, 2), (2, 3)], true).unwrap();
+            let meta = project_reader::read_project_metadata(&project.path).unwrap();
+            let path = |id: u8| {
+                meta.sample_slots
+                    .static_slots
+                    .iter()
+                    .find(|s| s.slot_id == id)
+                    .unwrap()
+                    .path
+                    .clone()
+            };
+            assert_eq!(path(2).as_deref(), Some("one.wav"));
+            assert_eq!(path(3).as_deref(), Some("two.wav"));
         }
 
         #[test]

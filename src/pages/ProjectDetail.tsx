@@ -368,13 +368,14 @@ export function ProjectDetail() {
   // Where each sample slot is used (machine assignments + sample locks),
   // computed in the background as soon as the project opens so the badges
   // are already there when a slots tab is first displayed. Bumping
-  // usageRefreshKey (project refresh) recomputes.
+  // usageRefreshKey (project refresh) recomputes. A recompute keeps the badges on screen until
+  // the new figures replace them, so they never blink; only another project clears them.
   const [slotUsage, setSlotUsage] = useState<SampleSlotUsage | null>(null);
   const [usageRefreshKey, setUsageRefreshKey] = useState<number>(0);
+  useEffect(() => { setSlotUsage(null); }, [projectPath]);
   useEffect(() => {
     if (!projectPath) return;
     let cancelled = false;
-    setSlotUsage(null);
     invoke<SampleSlotUsage>('compute_sample_usage', { path: projectPath })
       .then((usage) => { if (!cancelled) setSlotUsage(usage); })
       .catch((err) => console.error('Failed to compute sample usage:', err));

@@ -168,6 +168,18 @@ type SortColumn = 'slot' | 'sample' | 'status' | 'used' | 'source' | 'gain' | 't
 type SortDirection = 'asc' | 'desc';
 
 
+// The slots Copy took: the taken ones of the selection, in slot order, as they read then (for
+// the Flex RAM check). Module scope, so Flex and Static share it and it outlives the table when
+// the tab changes. Paste writes the sources as the project holds them at that moment.
+let copiedSlots: { projectPath: string; tableType: 'flex' | 'static'; slots: SampleSlot[] } | null = null;
+
+/** What a paste would write, or why it can't: one reason per paste mode. */
+interface PastePlan {
+  pairs: [number, number][];
+  why?: string;       // Paste slot (sample & attributes)
+  sampleWhy?: string; // Paste sample assignment only
+}
+
 // A slot "has a [SAMPLE] block" in the project file when it references a sample or carries any
 // slot-tied attribute. Truly-empty slots (never assigned, no stored attributes) have all null.
 function slotHasBlock(s: SampleSlot): boolean {
@@ -863,6 +875,8 @@ export function SampleSlotsTable({ slots, slotPrefix, tableType, projectPath, pr
       const { message, kind } = describe(report);
       showNotice(message, kind);
       if (report.moves.length === 0) return; // nothing was written, nothing to read again
+      // Their numbers may now hold other slots
+      if (copiedSlots?.projectPath === projectPath && copiedSlots.tableType === tableType) copiedSlots = null;
       // The selection is made of the old numbers
       setSelectedSlots(new Set());
       setLastClickedSlotId(null);
@@ -882,6 +896,102 @@ export function SampleSlotsTable({ slots, slotPrefix, tableType, projectPath, pr
   const takenOf = useCallback((ids: number[]) =>
     slots.filter(s => ids.includes(s.slot_id) && slotHasBlock(s)).map(s => s.slot_id),
   [slots]);
+
+  // Copy: the right-clicked slot, or the selection it is part of; empty slots are left out
+  const copySlots = useCallback((target: SampleSlot) => {
+    if (!isEditMode || !projectPath) { showNotice('Toggle Edit mode to modify slots'); return; }
+    const taken = menuTargetSlots(target).filter(slotHasBlock).sort((a, b) => a.slot_id - b.slot_id);
+    if (taken.length === 0) return;
+    copiedSlots = { projectPath, tableType, slots: taken };
+    showNotice(`Copied ${taken.length === 1 ? slotLabel(taken[0].slot_id) : `${taken.length} slots`}`, 'info');
+  }, [isEditMode, projectPath, menuTargetSlots, tableType, showNotice, slotLabel]);
+
+  /**
+   * One copied slot goes into the right-clicked slot, or into every slot of the selection it is
+   * part of. Several go in as a block from the right-clicked slot down, in their order.
+   */
+  const pastePlan = useCallback((target: SampleSlot): PastePlan => {
+    const clip = copiedSlots?.projectPath === projectPath ? copiedSlots : null;
+    if (!isEditMode) return { pairs: [], why: 'Toggle Edit mode to modify slots', sampleWhy: 'Toggle Edit mode to modify slots' };
+    if (!clip) return { pairs: [], why: 'Copy a slot first', sampleWhy: 'Copy a slot first' };
+    const n = clip.slots.length;
+    if (n > 1 && target.slot_id + n - 1 > 128) {
+      const left = 129 - target.slot_id;
+      const why = `${n} slots copied, only ${left} slot${left === 1 ? '' : 's'} left from ${slotLabel(target.slot_id)}`;
+      return { pairs: [], why, sampleWhy: why };
+    }
+    const targets = n === 1 ? menuTargetSlots(target).map(t => t.slot_id) : clip.slots.map((_, i) => target.slot_id + i);
+    const all = clip.slots.length === 1
+      ? targets.map(to => ({ from: clip.slots[0], to }))
+      : clip.slots.map((from, i) => ({ from, to: targets[i] }));
+    // A slot pasted onto itself would change nothing
+    const live = all.filter(p => clip.tableType !== tableType || p.from.slot_id !== p.to);
+    if (live.length === 0) return { pairs: [], why: 'That is the copied slot', sampleWhy: 'That is the copied slot' };
+
+    const pairs: [number, number][] = live.map(p => [p.from.slot_id, p.to]);
+    // Same budget as an assign: each target trades its sample for the source's
+    const ramWhy = (withAttributes: boolean): string | undefined => {
+      if (tableType !== 'flex' || !memorySettings) return undefined;
+      const free = memorySettings.flex_ram_free_bytes ?? Math.floor(memorySettings.flex_ram_free_mb * 1024 * 1024);
+      const delta = live.reduce((sum, { from, to }) => {
+        if (!withAttributes && !from.path) return sum; // nothing assigned there
+        const now = slots.find(s => s.slot_id === to);
+        if (!withAttributes && now?.path === from.path) return sum;
+        return sum + (from.ot_size_bytes ?? 0) - (now?.ot_size_bytes ?? 0);
+      }, 0);
+      return delta > free ? `Not enough Flex RAM: ${((delta - free) / (1024 * 1024)).toFixed(1)} MB short` : undefined;
+    };
+    const noSample = live.every(p => !p.from.path)
+      ? (n === 1 ? 'The copied slot has no sample' : 'The copied slots have no sample')
+      : undefined;
+    return { pairs, why: ramWhy(true), sampleWhy: noSample ?? ramWhy(false) };
+  }, [projectPath, isEditMode, slotLabel, menuTargetSlots, tableType, memorySettings, slots]);
+
+  const pasteSlots = useCallback(async (target: SampleSlot, withAttributes: boolean) => {
+    const plan = pastePlan(target);
+    const why = withAttributes ? plan.why : plan.sampleWhy;
+    if (why || plan.pairs.length === 0 || !projectPath || !copiedSlots) {
+      if (why) showNotice(why);
+      return;
+    }
+    setIsAssigning(true);
+    try {
+      const result = await invoke<AssignSamplesResult>('paste_sample_slots', {
+        path: projectPath, fromType: copiedSlots.tableType, toType: tableType, pairs: plan.pairs, withAttributes,
+      });
+      // Only the targets changed: the Usage column counts references, which a paste leaves alone
+      if (onSlotsUpdated && result.updated_slots.length > 0) onSlotsUpdated(result.updated_slots);
+      if (onFlexRamUpdated && result.flex_ram_free_mb != null) onFlexRamUpdated(result.flex_ram_free_mb, result.flex_ram_free_bytes);
+      if (audioPoolPath) invalidatePoolUsage(audioPoolPath);
+      const into = plan.pairs.length === 1 ? slotLabel(plan.pairs[0][1]) : `${plan.pairs.length} slots`;
+      showNotice(`Pasted into ${into}`, 'info');
+    } catch (error) {
+      showNotice(String(error), 'warning');
+    } finally {
+      setIsAssigning(false);
+      onWriteHistoryChanged?.();
+    }
+  }, [pastePlan, projectPath, tableType, onSlotsUpdated, onFlexRamUpdated, audioPoolPath, slotLabel, showNotice, onWriteHistoryChanged]);
+
+  // Ctrl+C / Ctrl+V / Ctrl+Shift+V on the selection: the slot last clicked in it, else its first
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || slotMenu || reorganiseModal) return;
+      const key = e.key.toLowerCase();
+      if (key !== 'c' && key !== 'v') return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      if (selectedSlots.size === 0) return;
+      const id = lastClickedSlotId != null && selectedSlots.has(lastClickedSlotId) ? lastClickedSlotId : Math.min(...selectedSlots);
+      const target = slots.find(s => s.slot_id === id);
+      if (!target) return;
+      e.preventDefault();
+      if (key === 'c') copySlots(target);
+      else pasteSlots(target, !e.shiftKey);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [slotMenu, reorganiseModal, selectedSlots, lastClickedSlotId, slots, copySlots, pasteSlots]);
 
   const moveSlots = useCallback((sources: number[], target: number) => {
     const count = takenOf(sources).length;
@@ -2319,6 +2429,40 @@ export function SampleSlotsTable({ slots, slotPrefix, tableType, projectPath, pr
         >
           <i className="fas fa-play"></i> Play
         </button>
+        <div className="context-menu-separator"></div>
+        {(() => {
+          const multi = selectedSlots.size > 1 && selectedSlots.has(slotMenu.slot.slot_id);
+          const canCopy = isEditMode && !!projectPath && menuTargetSlots(slotMenu.slot).some(slotHasBlock);
+          const plan = pastePlan(slotMenu.slot);
+          return (
+            <>
+              <button
+                className="context-menu-item"
+                disabled={!canCopy}
+                title={!isEditMode ? 'Toggle Edit mode to modify slots' : undefined}
+                onClick={() => { copySlots(slotMenu.slot); setSlotMenu(null); }}
+              >
+                <i className="fas fa-clone"></i> {multi ? 'Copy slots' : 'Copy slot'}
+              </button>
+              <button
+                className="context-menu-item"
+                disabled={!!plan.why || plan.pairs.length === 0}
+                title={plan.why}
+                onClick={() => { pasteSlots(slotMenu.slot, true); setSlotMenu(null); }}
+              >
+                <i className="fas fa-paste"></i> Paste slot (sample & attributes)
+              </button>
+              <button
+                className="context-menu-item"
+                disabled={!!plan.sampleWhy || plan.pairs.length === 0}
+                title={plan.sampleWhy}
+                onClick={() => { pasteSlots(slotMenu.slot, false); setSlotMenu(null); }}
+              >
+                <i className="fas fa-paste"></i> Paste sample assignment only
+              </button>
+            </>
+          );
+        })()}
         <div className="context-menu-separator"></div>
         <button
           className="context-menu-item"

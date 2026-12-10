@@ -11,9 +11,10 @@
 //! sources have left. A single slot dropped on another taken slot swaps with it instead.
 
 use crate::project_reader::{
-    audio_frames_and_rate, bank_file_path, get_existing_bank_indices, join_sample_blocks,
-    normalize_path_lexically, project_file_path, remap_bank_slot_references, split_sample_blocks,
-    SampleBlock, BANK_LETTERS,
+    assign_samples_to_slots, audio_frames_and_rate, bank_file_path, get_existing_bank_indices,
+    join_sample_blocks, normalize_path_lexically, project_file_path, read_project_metadata,
+    remap_bank_slot_references, split_sample_blocks, update_markers_trim_end, AssignSamplesResult,
+    SampleBlock, SlotAssignment, BANK_LETTERS,
 };
 use ot_tools_io::types::SlotMarkers;
 use ot_tools_io::{BankFile, HasChecksumField, MarkersFile, OctatrackFileIO};
@@ -380,12 +381,21 @@ pub fn renumber_sample_blocks(
 
 /// The block with its first SLOT line replaced, line ending kept.
 fn with_slot_line(block: &str, slot: u16) -> String {
+    with_line(block, "SLOT", &format!("{slot:03}"))
+}
+
+/// The block with its first `key=` line set to `value`, line ending kept.
+fn with_line(block: &str, key: &str, value: &str) -> String {
     let mut out = String::with_capacity(block.len());
     let mut done = false;
     for line in block.split_inclusive('\n') {
-        if !done && line.starts_with("SLOT=") {
+        if !done
+            && line
+                .strip_prefix(key)
+                .is_some_and(|rest| rest.starts_with('='))
+        {
             let ending = &line[line.trim_end_matches(['\r', '\n']).len()..];
-            out.push_str(&format!("SLOT={slot:03}{ending}"));
+            out.push_str(&format!("{key}={value}{ending}"));
             done = true;
         } else {
             out.push_str(line);
@@ -533,6 +543,132 @@ fn moved_markers(path: &Path, pool: Pool, permutation: &[(u8, u8)]) -> Result<Ve
     markers
         .to_bytes()
         .map_err(|e| format!("Failed to encode markers file: {:?}", e))
+}
+
+/// The slot context menu's Paste: each `(from, to)` pair puts slot `from` of `from_pool` into
+/// slot `to` of `to_pool`, in one project, Flex and Static alike.
+///
+/// With attributes, the target becomes a copy of the source: its `[SAMPLE]` block, taken as
+/// text so no field is lost, and its markers (trim, loop point, slices). Without, it only takes
+/// the sample, as the Copy Sample Slots tool does: a target that has a block keeps its
+/// attributes and only its trim follows the new sample, and an empty one is assigned the way
+/// the device assigns a sample. A source that holds nothing, cleared since it was copied, is
+/// skipped. Returns the targets as they now read, and the Flex RAM left when `to_pool` is Flex.
+pub fn paste_slots(
+    project_path: &str,
+    from_pool: Pool,
+    to_pool: Pool,
+    pairs: &[(u8, u8)],
+    with_attributes: bool,
+) -> Result<AssignSamplesResult, String> {
+    let valid = |slot: u8| (1..=MAX_SLOT).contains(&slot);
+    if pairs.iter().any(|&(from, to)| !valid(from) || !valid(to)) {
+        return Err(format!("Slot numbers run from 1 to {MAX_SLOT}"));
+    }
+    let project_file = project_file_path(project_path)?;
+    let (pre, mut blocks, post) = split_sample_blocks(&read_project_text(&project_file)?)?;
+    let block_of = |blocks: &[SampleBlock], pool: Pool, slot: u8| {
+        blocks
+            .iter()
+            .position(|(slot_type, n, _)| pool.holds(slot_type) && *n == slot as u16)
+    };
+    // Read before anything is written: a target may be another pair's source
+    let sources: Vec<(u8, u8, String)> = pairs
+        .iter()
+        .filter_map(|&(from, to)| {
+            block_of(&blocks, from_pool, from).map(|i| (from, to, blocks[i].2.clone()))
+        })
+        .collect();
+    let write_blocks = |blocks: Vec<SampleBlock>| {
+        let text = join_sample_blocks(&pre, blocks, &post);
+        let (encoded, _, _) = encoding_rs::WINDOWS_1258.encode(&text);
+        std::fs::write(&project_file, &*encoded)
+            .map_err(|e| format!("Failed to write project file: {e}"))
+    };
+    let dir = Path::new(project_path);
+
+    if with_attributes {
+        let targets: BTreeSet<u16> = sources.iter().map(|(_, to, _)| *to as u16).collect();
+        blocks.retain(|(slot_type, n, _)| !(to_pool.holds(slot_type) && targets.contains(n)));
+        for (_, to, text) in &sources {
+            let text = with_line(&with_slot_line(text, *to as u16), "TYPE", to_pool.tag());
+            blocks.push((to_pool.tag().to_string(), *to as u16, text));
+        }
+        write_blocks(blocks)?;
+        // A project without a markers file has no markers to carry
+        if let Some(markers_file) = ["markers.work", "markers.strd"]
+            .iter()
+            .map(|name| dir.join(name))
+            .find(|p| p.exists())
+        {
+            let mut markers = MarkersFile::from_data_file(&markers_file)
+                .map_err(|e| format!("Failed to read markers file: {:?}", e))?;
+            let before = match from_pool {
+                Pool::Flex => markers.flex_slots.to_vec(),
+                Pool::Static => markers.static_slots.to_vec(),
+            };
+            let entries: &mut [SlotMarkers] = match to_pool {
+                Pool::Flex => &mut markers.flex_slots[..],
+                Pool::Static => &mut markers.static_slots[..],
+            };
+            for (from, to, _) in &sources {
+                entries[*to as usize - 1] = before[*from as usize - 1];
+            }
+            markers.checksum = markers
+                .calculate_checksum()
+                .map_err(|e| format!("Failed to checksum markers file: {:?}", e))?;
+            markers
+                .to_data_file(&markers_file)
+                .map_err(|e| format!("Failed to write markers file: {:?}", e))?;
+        }
+    } else {
+        let (mut keep, mut assign) = (Vec::new(), Vec::new());
+        for (_, to, text) in &sources {
+            let Some(path) = block_field(text, "PATH").filter(|p| !p.is_empty()) else {
+                continue;
+            };
+            let a = SlotAssignment {
+                slot_index: *to as u16,
+                audio_path: path.to_string(),
+                set_defaults: true,
+            };
+            match block_of(&blocks, to_pool, *to) {
+                // Already this sample: its trim is the slot's own, nothing to change
+                Some(i) if block_field(&blocks[i].2, "PATH") == Some(path) => {}
+                Some(i) => {
+                    blocks[i].2 = with_line(&blocks[i].2, "PATH", path);
+                    keep.push(a);
+                }
+                None => assign.push(a),
+            }
+        }
+        if !keep.is_empty() {
+            write_blocks(blocks)?;
+            update_markers_trim_end(dir, to_pool.tag(), &keep, &HashMap::new())?;
+        }
+        if !assign.is_empty() {
+            assign_samples_to_slots(project_path, to_pool.tag(), assign)?;
+        }
+    }
+
+    let metadata = read_project_metadata(project_path)?;
+    let targets: BTreeSet<u8> = pairs.iter().map(|&(_, to)| to).collect();
+    let flex = to_pool == Pool::Flex;
+    let slots = if flex {
+        metadata.sample_slots.flex_slots
+    } else {
+        metadata.sample_slots.static_slots
+    };
+    Ok(AssignSamplesResult {
+        assigned_count: sources.len(),
+        updated_slots: slots
+            .into_iter()
+            .filter(|s| targets.contains(&s.slot_id))
+            .collect(),
+        flex_ram_free_mb: flex.then_some(metadata.memory_settings.flex_ram_free_mb),
+        flex_ram_free_bytes: flex.then_some(metadata.memory_settings.flex_ram_free_bytes),
+        ot_notes: Vec::new(),
+    })
 }
 
 #[cfg(test)]
