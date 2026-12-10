@@ -151,7 +151,8 @@ Under the drawing, a strip of 16 cells lines up with the steps. Each cell shows 
 |--------|--------------|
 | All smooth | Sets every step to smooth. The values stay. |
 | All stepped | Sets every step to stepped. The values stay. |
-| Invert | Turns every value v into -1 - v, as the Octatrack does: 127 becomes -128 and 0 becomes -1. The modes stay. |
+| Invert | Flips the shape upside down: every value v becomes -1 - v, as the Octatrack does, so 127 becomes -128 and 0 becomes -1. The modes stay. |
+| Reverse | Flips the shape back to front: step 16 becomes step 1. A smooth ramp stays smooth between the same two values. |
 | Random | Draws new values for all 16 steps and a random mode for each. |
 | Clear | Sets every value to 0 and every step to stepped, as the Octatrack does. |
 | Copy | Copies the shape. Works in View mode. |

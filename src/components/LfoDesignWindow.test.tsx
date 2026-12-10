@@ -5,7 +5,7 @@ import LfoDesignWindow from './LfoDesignWindow'
 import type { WriteHistory } from './WriteHistoryControls'
 import { invoke } from '@tauri-apps/api/core'
 import { open, save } from '@tauri-apps/plugin-dialog'
-import { toShareText, parseShareText, clearShape, invertShape, randomShape, setAllModes, toRaw, toSigned, type LfoShape } from '../utils/lfoDesign'
+import { toShareText, parseShareText, clearShape, invertShape, reverseShape, randomShape, setAllModes, toRaw, toSigned, type LfoShape } from '../utils/lfoDesign'
 
 const T1 = [127, 0, 64, -64, 100, -100, 1, -1, 0, 5, -5, 7, -7, 9, -128, 0]
 const shape: LfoShape = {
@@ -88,6 +88,7 @@ describe('LfoDesignWindow', () => {
       ['All smooth', setAllModes(shape, 1)],
       ['All stepped', setAllModes(shape, 0)],
       ['Invert', invertShape(shape)],
+      ['Reverse', reverseShape(shape)],
       ['Clear', clearShape()],
       ['Random', randomShape(random)],
     ]
@@ -103,7 +104,7 @@ describe('LfoDesignWindow', () => {
     setup({ editable: false })
     expect(input(1).readOnly).toBe(true)
     expect(tag(1)).toBeDisabled()
-    for (const name of ['All smooth', 'All stepped', 'Invert', 'Random', 'Clear', 'Paste', 'Import']) {
+    for (const name of ['All smooth', 'All stepped', 'Invert', 'Reverse', 'Random', 'Clear', 'Paste', 'Import']) {
       expect(screen.getByRole('button', { name })).toBeDisabled()
     }
     expect(screen.getByRole('button', { name: 'Copy' })).toBeEnabled()
@@ -177,7 +178,7 @@ describe('LfoDesignWindow', () => {
     const groups = [...document.querySelectorAll('.lfo-design-toolbar > .lfo-design-group')]
       .map(g => [...g.querySelectorAll('button')].map(b => b.getAttribute('aria-label') ?? b.textContent))
     expect(groups).toEqual([
-      ['All smooth', 'All stepped'], ['Invert', 'Random', 'Clear'], ['Copy', 'Paste'],
+      ['All smooth', 'All stepped'], ['Invert', 'Reverse', 'Random', 'Clear'], ['Copy', 'Paste'],
       ['Export', 'Import'], ['Undo', 'Redo'],
     ])
   })
@@ -755,7 +756,7 @@ describe('LfoDesignWindow more cases', () => {
     for (const name of ['Copy', 'Export']) {
       expect(screen.getByRole('button', { name })).toHaveClass('reads')
     }
-    for (const name of ['All smooth', 'All stepped', 'Invert', 'Random', 'Clear', 'Paste', 'Import']) {
+    for (const name of ['All smooth', 'All stepped', 'Invert', 'Reverse', 'Random', 'Clear', 'Paste', 'Import']) {
       expect(screen.getByRole('button', { name })).toHaveClass('writes')
     }
   })

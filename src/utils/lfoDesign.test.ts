@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  invertShape, clearShape, setAllModes, randomShape, toSigned, toRaw,
+  invertShape, reverseShape, clearShape, setAllModes, randomShape, toSigned, toRaw,
   waveformPoints, pointToStep, toShareText, parseShareText, sameShape, shareFileName, yOf,
 } from './lfoDesign'
 
@@ -13,6 +13,18 @@ describe('lfoDesign', () => {
     const modes = [1, 0, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 1]
     expect(invertShape(shape(T1, modes))).toEqual(shape(T1_INVERTED_ON_DEVICE, modes))
     expect(invertShape(invertShape(shape(T1, modes)))).toEqual(shape(T1, modes))
+  })
+  it('reverses the steps and keeps each ramp between the same two values', () => {
+    const values = Array.from({ length: 16 }, (_, i) => i * 16)
+    const modes = Array(16).fill(0)
+    modes[0] = 1 // ramp step 1 -> step 2
+    modes[15] = 1 // wrap ramp step 16 -> step 1
+    const expectedModes = Array(16).fill(0)
+    expectedModes[14] = 1 // now step 15 (old step 2) -> step 16 (old step 1)
+    expectedModes[15] = 1 // the wrap stays the wrap
+    expect(reverseShape(shape(values, modes))).toEqual(shape([...values].reverse(), expectedModes))
+    const mixed = shape(T1, [1, 0, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 1])
+    expect(reverseShape(reverseShape(mixed))).toEqual(mixed)
   })
   it('clears like the device', () => {
     expect(clearShape()).toEqual(shape(Array(16).fill(0)))
@@ -136,6 +148,7 @@ describe('lfoDesign helpers', () => {
     const interpolation = [1, 0, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 1]
     const s = { values: [...values], interpolation: [...interpolation] }
     invertShape(s)
+    reverseShape(s)
     setAllModes(s, 1)
     setAllModes(s, 0)
     toShareText(s)

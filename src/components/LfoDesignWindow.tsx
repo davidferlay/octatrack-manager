@@ -7,7 +7,7 @@ import { useWheelStep } from '../utils/wheelStep';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { WriteHistory, WriteHistoryControls } from './WriteHistoryControls';
 import {
-  LfoShape, clearShape, invertShape, parseShareText, pointToStep, randomShape, sameShape, setAllModes, toRaw,
+  LfoShape, clearShape, invertShape, reverseShape, parseShareText, pointToStep, randomShape, sameShape, setAllModes, toRaw,
   toShareText, toSigned, waveformPoints, yOf,
 } from '../utils/lfoDesign';
 import './LfoDesignWindow.css';
@@ -335,12 +335,13 @@ export default function LfoDesignWindow({
     applyText(text, 'LFO design imported', 'fa-file-import');
   };
 
-  const tool = (label: string, run: () => void, alwaysOn = false, mode?: 'smooth' | 'step') => (
+  const tool = (label: string, run: () => void, alwaysOn = false, mode?: 'smooth' | 'step', hint?: string) => (
     <button
       key={label}
       className={`lfo-design-tool ${alwaysOn ? 'reads' : 'writes'}${mode ? ` ${mode}` : ''}`}
       disabled={!alwaysOn && !editable}
       onClick={run}
+      title={hint}
     >
       {label}
     </button>
@@ -372,7 +373,8 @@ export default function LfoDesignWindow({
             {tool('All stepped', () => apply(setAllModes(shape, 0)), false, 'step')}
           </div>
           <div className="lfo-design-group" role="group" aria-label="Shape">
-            {tool('Invert', () => apply(invertShape(shape)))}
+            {tool('Invert', () => apply(invertShape(shape)), false, undefined, 'Flip upside down, as the Octatrack does')}
+            {tool('Reverse', () => apply(reverseShape(shape)), false, undefined, 'Flip back to front: step 16 becomes step 1')}
             {tool('Random', () => apply(randomShape(random ?? Math.random)))}
             {tool('Clear', () => apply(clearShape()))}
           </div>

@@ -29,6 +29,16 @@ export const invertShape = (s: LfoShape): LfoShape => ({
   interpolation: [...s.interpolation],
 })
 
+/**
+ * Back to front: step n takes step 17 - n's value. A mode belongs to the segment from its step
+ * to the next, so each segment keeps its mode between the same two values (a smooth ramp stays
+ * smooth): segment j takes old segment 14 - j, wrapping. Reversing twice gives the shape back.
+ */
+export const reverseShape = (s: LfoShape): LfoShape => ({
+  values: s.values.map((_, i) => s.values[STEPS - 1 - i]),
+  interpolation: s.interpolation.map((_, i) => s.interpolation[(2 * STEPS - 2 - i) % STEPS]),
+})
+
 /** The device's Clear: all values 0, all steps stepped. */
 export const clearShape = (): LfoShape => ({
   values: Array(STEPS).fill(0),
