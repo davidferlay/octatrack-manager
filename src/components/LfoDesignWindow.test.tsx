@@ -768,6 +768,12 @@ describe('LfoDesignWindow more cases', () => {
     expect(screen.getByRole('button', { name: 'Invert' })).not.toHaveClass('smooth')
   })
 
+  it('says on hover which way Invert and Reverse flip the shape', () => {
+    setup()
+    expect(screen.getByRole('button', { name: 'Invert' })).toHaveAttribute('title', expect.stringMatching(/upside down/))
+    expect(screen.getByRole('button', { name: 'Reverse' })).toHaveAttribute('title', expect.stringMatching(/back to front/))
+  })
+
   it('colours each tag by its mode', () => {
     setup()
     expect(tag(1)).toHaveClass('smooth')

@@ -101,6 +101,25 @@ describe('ProjectsContext', () => {
     }
   })
 
+  it('opens the Bookmarked Projects section by default, keeps it closed across a reload, and clearAll opens it', () => {
+    const first = renderHook(() => useProjects(), { wrapper })
+    expect(first.result.current.isBookmarksOpen).toBe(true)
+    act(() => { first.result.current.setIsBookmarksOpen(false) })
+    expect(JSON.parse(sessionStorage.getItem(SESSION_STORAGE_KEY)!).isBookmarksOpen).toBe(false)
+    first.unmount()
+
+    const second = renderHook(() => useProjects(), { wrapper })
+    expect(second.result.current.isBookmarksOpen).toBe(false)
+    act(() => { second.result.current.clearAll() })
+    expect(second.result.current.isBookmarksOpen).toBe(true)
+  })
+
+  it('opens the Bookmarked Projects section when stored state predates it', () => {
+    sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ locations: [], hasScanned: true }))
+    const { result } = renderHook(() => useProjects(), { wrapper })
+    expect(result.current.isBookmarksOpen).toBe(true)
+  })
+
   it('useProjects throws outside the provider', () => {
     expect(() => renderHook(() => useProjects())).toThrow(
       'useProjects must be used within a ProjectsProvider'

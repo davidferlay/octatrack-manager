@@ -8,7 +8,10 @@ import { test, expect, Page } from '@playwright/test'
  * arguments and return a report: by default the dragged slots landing from the
  * target down, or whatever a test puts in window.__nextReport first. After a move,
  * load_project_metadata returns F2's sample on F8, so a re-read is visible in the
- * table itself and not only in the call log.
+ * table itself and not only in the call log. paste_sample_slots records its arguments
+ * and returns each target holding its source's sample. compute_sample_usage reports
+ * one audible use of window.__usedSlot (Flex), and waits for __releaseUsage() while
+ * __holdUsage is set.
  */
 
 const NAMES = ['kick.wav', 'snare.wav', 'hat.wav', 'clap.wav', 'bass.wav']
@@ -49,7 +52,7 @@ async function setupMocks(page: Page) {
         static_slots: Array.from({ length: 128 }, (_, i) => slot(i + 1, 'Static', i < 3 ? names[i] : null)),
       },
     })
-    const emptyUsage = () => Array.from({ length: 128 }, () => [])
+    const emptyUsage = (): unknown[][] => Array.from({ length: 128 }, () => [])
 
     w.__TAURI_INTERNALS__ = {
       transformCallback: () => 0,
@@ -60,8 +63,25 @@ async function setupMocks(page: Page) {
             return 0
           case 'load_project_metadata':
             return metadata()
-          case 'compute_sample_usage':
-            return { flex_usage: emptyUsage(), static_usage: emptyUsage() }
+          case 'compute_sample_usage': {
+            if (w.__holdUsage) await new Promise(resolve => { w.__releaseUsage = resolve })
+            const flex = emptyUsage()
+            if (w.__usedSlot) {
+              flex[w.__usedSlot - 1] = [{ bank: 0, kind: 'machine', track: 0, part: 0, pattern: null, step: null, audible: true }]
+            }
+            return { flex_usage: flex, static_usage: emptyUsage() }
+          }
+          case 'paste_sample_slots': {
+            const flex = args.toType === 'flex'
+            const source = (n: number) => args.fromType === 'flex' ? flexPath(n - 1) : (n <= 3 ? names[n - 1] : null)
+            return {
+              assigned_count: args.pairs.length,
+              updated_slots: args.pairs.map(([from, to]: [number, number]) => slot(to, flex ? 'Flex' : 'Static', source(from))),
+              flex_ram_free_mb: flex ? 80 : null,
+              flex_ram_free_bytes: flex ? 80 * 1024 * 1024 : null,
+              ot_notes: [],
+            }
+          }
           case 'move_sample_slots': {
             w.__moved = true
             const report = w.__nextReport ?? {
@@ -581,5 +601,127 @@ test.describe('Reorganising sample slots', () => {
     expect(await calls(page, 'sort_sample_slots')).toEqual([])
     await expect(page.locator('.header-tab', { hasText: 'Flex' })).toBeVisible()
     expect(page.url()).toContain('/project')
+  })
+})
+
+test.describe('Copying and pasting sample slots', () => {
+  test.beforeEach(async ({ page }) => {
+    await setupMocks(page)
+  })
+
+  const menuItem = (page: Page, text: string) => page.locator('.context-menu-item', { hasText: text })
+
+  test('Copy slot then Paste slot writes the copy into the target without re-reading the project', async ({ page }) => {
+    await openTab(page, 'Flex')
+    await row(page, 1).click({ button: 'right' })
+    await menuItem(page, 'Copy slot').click()
+    await expect(toast(page)).toHaveText(/Copied F001/)
+    const reads = (await calls(page, 'load_project_metadata')).length
+
+    await row(page, 9).click({ button: 'right' })
+    await menuItem(page, 'Paste slot (sample & attributes)').click()
+    await expect.poll(() => calls(page, 'paste_sample_slots')).toEqual([
+      { path: '/test/TestProject', fromType: 'flex', toType: 'flex', pairs: [[1, 9]], withAttributes: true },
+    ])
+    await expect(toast(page)).toHaveText(/Pasted into F009/)
+    await expect(row(page, 9)).toContainText('kick.wav')
+    expect((await calls(page, 'load_project_metadata')).length).toBe(reads)
+  })
+
+  test('Paste sample assignment only sends the sample without the attributes', async ({ page }) => {
+    await openTab(page, 'Flex')
+    await row(page, 3).click({ button: 'right' })
+    await menuItem(page, 'Copy slot').click()
+    await row(page, 4).click({ button: 'right' })
+    await menuItem(page, 'Paste sample assignment only').click()
+    await expect.poll(() => calls(page, 'paste_sample_slots')).toEqual([
+      { path: '/test/TestProject', fromType: 'flex', toType: 'flex', pairs: [[3, 4]], withAttributes: false },
+    ])
+  })
+
+  test('Ctrl+C and Ctrl+Shift+V copy a selection and paste its samples as a block', async ({ page }) => {
+    await openTab(page, 'Flex')
+    await row(page, 1).click()
+    await row(page, 2).click({ modifiers: ['Shift'] })
+    await page.keyboard.press('Control+c')
+    await expect(toast(page)).toHaveText(/Copied 2 slots/)
+    await row(page, 10).click()
+    await page.keyboard.press('Control+Shift+V')
+    await expect.poll(() => calls(page, 'paste_sample_slots')).toEqual([
+      { path: '/test/TestProject', fromType: 'flex', toType: 'flex', pairs: [[1, 10], [2, 11]], withAttributes: false },
+    ])
+    await expect(row(page, 11)).toContainText('snare.wav')
+  })
+
+  test('a Flex slot pastes into the Static list', async ({ page }) => {
+    await openTab(page, 'Flex')
+    await row(page, 2).click({ button: 'right' })
+    await menuItem(page, 'Copy slot').click()
+    await page.locator('.header-tab', { hasText: 'Static' }).click()
+    await expect(row(page, 5)).toBeVisible()
+    await row(page, 5).click({ button: 'right' })
+    await menuItem(page, 'Paste slot (sample & attributes)').click()
+    await expect.poll(() => calls(page, 'paste_sample_slots')).toEqual([
+      { path: '/test/TestProject', fromType: 'flex', toType: 'static', pairs: [[2, 5]], withAttributes: true },
+    ])
+    await expect(row(page, 5)).toContainText('snare.wav')
+  })
+
+  test('in View mode Copy and both Pastes are greyed out, saying why', async ({ page }) => {
+    await openTab(page, 'Flex', false)
+    await row(page, 1).click({ button: 'right' })
+    for (const text of ['Copy slot', 'Paste slot (sample & attributes)', 'Paste sample assignment only']) {
+      await expect(menuItem(page, text)).toBeDisabled()
+      await expect(menuItem(page, text)).toHaveAttribute('title', 'Toggle Edit mode to modify slots')
+    }
+  })
+
+  test('pasting onto the copied slot itself is greyed out', async ({ page }) => {
+    await openTab(page, 'Flex')
+    await row(page, 1).click({ button: 'right' })
+    await menuItem(page, 'Copy slot').click()
+    await row(page, 1).click({ button: 'right' })
+    await expect(menuItem(page, 'Paste slot (sample & attributes)')).toBeDisabled()
+    await expect(menuItem(page, 'Paste slot (sample & attributes)')).toHaveAttribute('title', 'That is the copied slot')
+  })
+})
+
+test.describe('Shuffling and usage after a reorganisation', () => {
+  test.beforeEach(async ({ page }) => {
+    await setupMocks(page)
+  })
+
+  test('Tidy shuffles the list and says so', async ({ page }) => {
+    await openTab(page, 'Flex')
+    await page.getByRole('button', { name: 'Tidy', exact: true }).click()
+    await page.getByRole('radio', { name: 'Shuffle' }).click()
+    await page.getByRole('button', { name: 'Sort' }).click()
+    await expect.poll(() => calls(page, 'sort_sample_slots')).toEqual([
+      { path: '/test/TestProject', slotType: 'flex', order: 'shuffle', selection: null },
+    ])
+    await expect(toast(page)).toHaveText(/3 slots renumbered, shuffled with folders kept apart/)
+  })
+
+  test('usage badges move with their slot at once, before the recount finishes', async ({ page }) => {
+    await page.addInitScript(() => { (window as any).__usedSlot = 2 })
+    await openTab(page, 'Flex')
+    await expect(row(page, 2).locator('.usage-badge')).toHaveText(/✓ 1/)
+    await page.evaluate(() => { (window as any).__holdUsage = true })
+    const recounts = (await calls(page, 'compute_sample_usage')).length
+
+    await row(page, 2).click({ button: 'right' })
+    await page.locator('.context-menu-item', { hasText: 'Move to slot...' }).click()
+    const slider = page.getByRole('slider', { name: 'Target slot' })
+    await slider.fill('8')
+    await slider.press('Enter')
+    await expect(row(page, 8)).toContainText('snare.wav')
+    // The recount has started and is held: what shows is the carried usage
+    await expect.poll(async () => (await calls(page, 'compute_sample_usage')).length).toBe(recounts + 1)
+    await expect(row(page, 8).locator('.usage-badge')).toHaveText(/✓ 1/)
+    await expect(row(page, 2).locator('.usage-badge')).toHaveCount(0)
+
+    await page.evaluate(() => { const w = window as any; w.__usedSlot = 8; w.__holdUsage = false; w.__releaseUsage() })
+    await expect(row(page, 8).locator('.usage-badge')).toHaveText(/✓ 1/)
+    await expect(row(page, 2).locator('.usage-badge')).toHaveCount(0)
   })
 })

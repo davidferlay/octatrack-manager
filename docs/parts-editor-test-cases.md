@@ -200,7 +200,7 @@ Up is more, down is less, throughout.
 | PE300 | LFO design | Opens from the LFO page | On an audio track open the LFO page, DESIGN tab, click the preview | The LFO design window opens, titled with the Part, name and track; Esc and the close button shut it |
 | PE301 | LFO design | Opens from All | On an audio track open All and click the preview in the LFO 3 / DESIGN pane | The same window opens, showing the same shape |
 | PE302 | LFO design | Opens on a MIDI track | Do PE300 and PE301 on a MIDI track | The window opens and edits the MIDI track's own shape |
-| PE303 | LFO design | View mode is read-only | In View mode open the window, try to drag, type in a value and click a tag | Nothing changes. All smooth, All stepped, Invert, Random, Clear, Paste and Import are greyed out; Copy and Export are not |
+| PE303 | LFO design | View mode is read-only | In View mode open the window, try to drag, type in a value and click a tag | Nothing changes. All smooth, All stepped, Invert, Reverse, Random, Clear, Paste and Import are greyed out; Copy and Export are not |
 | PE304 | LFO design | Arrows move the selection in View mode | In View mode focus the drawing and press Left and Right | The selected step moves; Up and Down change nothing |
 | PE305 | LFO design | Typing a value | In Edit mode click a step's value, type -39, press Enter | The step reads -39, the drawing follows and the Part shows unsaved changes |
 | PE306 | LFO design | Typing is clamped | Type 300 in a step, then -500 in another | They read 127 and -128 |
@@ -210,6 +210,10 @@ Up is more, down is less, throughout.
 | PE310 | LFO design | All smooth | Click All smooth | Every tag reads smooth; the values are unchanged |
 | PE311 | LFO design | All stepped | Click All stepped | Every tag reads step; the values are unchanged |
 | PE312 | LFO design | Invert | Set a step to 127, one to 0 and one to 5, mix smooth and step tags, click Invert | They read -128, -1 and -6; the tags are as they were |
+| PE359 | LFO design | Reverse | Set steps 1, 2 and 3 to 10, 20 and 30 and step 16 to -5, then click Reverse | Step 1 reads -5 and steps 14, 15 and 16 read 30, 20 and 10: the drawing is mirrored left to right. The Part shows unsaved changes |
+| PE360 | LFO design | Reverse keeps a ramp a ramp | Set every step to step, then step 1 to smooth with step 1 at 0 and step 2 at 100 (a slope between them), click Reverse | Step 15 reads 100 and is smooth, step 16 reads 0, every other tag reads step: the drawing still slopes between 100 and 0, now from step 15 to step 16 |
+| PE361 | LFO design | Reverse twice | Click Reverse twice on a shape that mixes smooth and step tags, then press the window's Undo twice | After the second click the values and tags are exactly as they started. Each click is one Undo step |
+| PE362 | LFO design | Invert and Reverse say which way they flip | Hover Invert, then Reverse | Invert reads "Flip upside down, as the Octatrack does"; Reverse reads "Flip back to front: step 16 becomes step 1" |
 | PE313 | LFO design | Random | Click Random twice | Each click gives 16 new values and a mix of smooth and step tags |
 | PE314 | LFO design | Clear | Click Clear on a shape with values and smooth tags | Every value reads 0 and every tag reads step |
 | PE315 | LFO design | Draw past the edge | Press on the drawing, drag below its bottom edge and on along it | The shape keeps following the pointer's steps and sticks to -128 while the pointer is below; drawing does not stop at the edge |

@@ -496,7 +496,12 @@ fn paste_slots_impl(
     with_attributes: bool,
 ) -> Result<AssignSamplesResult, String> {
     let (from, to) = (parse_pool(from_type)?, parse_pool(to_type)?);
-    make_slots_undoable(path, &format!("Paste {} sample slots", pairs.len()))?;
+    slot_reorganise::check_paste_pairs(pairs)?;
+    let n = pairs.len();
+    make_slots_undoable(
+        path,
+        &format!("Paste {n} sample slot{}", if n == 1 { "" } else { "s" }),
+    )?;
     slot_reorganise::paste_slots(path, from, to, pairs, with_attributes)
 }
 
@@ -2644,6 +2649,186 @@ mod tests {
             assert_eq!(path(3).as_deref(), Some("two.wav"));
         }
 
+        fn write_wav(path: &std::path::Path, frames: u32) {
+            let spec = hound::WavSpec {
+                channels: 1,
+                sample_rate: 44100,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            };
+            let mut wav = hound::WavWriter::create(path, spec).unwrap();
+            for _ in 0..frames {
+                wav.write_sample(0i16).unwrap();
+            }
+            wav.finalize().unwrap();
+        }
+
+        /// Rewrites one line of one slot's `[SAMPLE]` block, as an edit on the device would.
+        fn set_slot_field(project: &TestProject, slot: &str, key: &str, value: &str) {
+            let file = dir(project).join("project.work");
+            let raw = std::fs::read_to_string(&file).unwrap();
+            let start = raw.find(&format!("SLOT={slot}")).unwrap();
+            let at = start + raw[start..].find(&format!("{key}=")).unwrap();
+            let end = at + raw[at..].find("\r\n").unwrap();
+            std::fs::write(&file, format!("{}{key}={value}{}", &raw[..at], &raw[end..])).unwrap();
+        }
+
+        fn static_slot(project: &TestProject, id: u8) -> project_reader::SampleSlot {
+            project_reader::read_project_metadata(&project.path)
+                .unwrap()
+                .sample_slots
+                .static_slots
+                .into_iter()
+                .find(|s| s.slot_id == id)
+                .unwrap()
+        }
+
+        #[test]
+        fn paste_refuses_bad_slots_before_writing_anything() {
+            let project = project_with("STATIC", &[(1, "one.wav")]);
+            let before = project_files(&project);
+            for pairs in [vec![(0, 1)], vec![(1, 129)], vec![(129, 1)], vec![]] {
+                let err =
+                    paste_slots_impl(&project.path, "static", "static", &pairs, true).unwrap_err();
+                assert!(
+                    err.contains("1 to 128") || err.contains("Nothing"),
+                    "{pairs:?}: {err}"
+                );
+            }
+            assert!(
+                paste_slots_impl(&project.path, "static", "recorder", &[(1, 2)], true).is_err()
+            );
+            assert_eq!(project_files(&project), before);
+            assert!(
+                write_history::undo(&project.path).unwrap().is_none(),
+                "no Undo entry for a refused paste"
+            );
+        }
+
+        #[test]
+        fn a_paste_is_one_undo_step_named_after_its_slots() {
+            let project = project_with("STATIC", &[(1, "one.wav"), (3, "three.wav")]);
+            let before = project_files(&project);
+            paste_slots_impl(&project.path, "static", "static", &[(1, 3)], true).unwrap();
+            assert_ne!(project_files(&project), before);
+            assert_eq!(
+                write_history::undo(&project.path).unwrap().as_deref(),
+                Some("Paste 1 sample slot")
+            );
+            assert_eq!(
+                project_files(&project),
+                before,
+                "project and markers restored"
+            );
+
+            paste_slots_impl(&project.path, "static", "static", &[(1, 3), (1, 4)], false).unwrap();
+            assert_eq!(
+                write_history::undo(&project.path).unwrap().as_deref(),
+                Some("Paste 2 sample slots")
+            );
+            assert_eq!(project_files(&project), before);
+        }
+
+        /// An empty source has nothing to give: its target is left as it is, either way.
+        #[test]
+        fn pasting_an_empty_slot_leaves_the_target() {
+            let project = project_with("STATIC", &[(1, "one.wav"), (3, "three.wav")]);
+            for with_attributes in [true, false] {
+                let result = paste_slots_impl(
+                    &project.path,
+                    "static",
+                    "static",
+                    &[(2, 3)],
+                    with_attributes,
+                )
+                .unwrap();
+                assert_eq!(result.assigned_count, 0);
+                assert_eq!(static_slot(&project, 3).path.as_deref(), Some("three.wav"));
+            }
+        }
+
+        #[test]
+        fn pasting_the_sample_a_slot_already_holds_changes_nothing() {
+            let project = project_with("STATIC", &[(1, "same.wav"), (3, "same.wav")]);
+            set_slot_field(&project, "003", "GAIN", "60");
+            let before = project_files(&project);
+            paste_slots_impl(&project.path, "static", "static", &[(1, 3)], false).unwrap();
+            assert_eq!(project_files(&project), before);
+        }
+
+        /// Sample only into an empty slot is a real assign: the device's defaults and a trim
+        /// over the whole sample (a trim end of 0 would play silence), not the source's attributes.
+        #[test]
+        fn pasting_the_sample_only_into_an_empty_slot_assigns_it() {
+            let project = project_with("STATIC", &[(1, "one.wav")]);
+            write_wav(&dir(&project).join("one.wav"), 4410);
+            set_slot_field(&project, "001", "GAIN", "60");
+            paste_slots_impl(&project.path, "static", "static", &[(1, 9)], false).unwrap();
+            let slot = static_slot(&project, 9);
+            assert_eq!(slot.path.as_deref(), Some("one.wav"));
+            assert_eq!(
+                slot.gain,
+                Some(48),
+                "device default, not the source's +6 dB"
+            );
+            let markers = MarkersFile::from_data_file(&dir(&project).join("markers.work")).unwrap();
+            assert_eq!(markers.static_slots[8].trim_end, 4410);
+        }
+
+        /// Sample only onto a taken slot: the new sample under the slot's own attributes,
+        /// trimmed to the new sample's length.
+        #[test]
+        fn pasting_the_sample_only_onto_a_taken_slot_keeps_its_attributes() {
+            let project = project_with("STATIC", &[(1, "long.wav"), (3, "short.wav")]);
+            write_wav(&dir(&project).join("long.wav"), 8820);
+            set_slot_field(&project, "003", "GAIN", "60");
+            paste_slots_impl(&project.path, "static", "static", &[(1, 3)], false).unwrap();
+            let slot = static_slot(&project, 3);
+            assert_eq!(slot.path.as_deref(), Some("long.wav"));
+            assert_eq!(slot.gain, Some(60), "the target's own gain stays");
+            let markers = MarkersFile::from_data_file(&dir(&project).join("markers.work")).unwrap();
+            assert_eq!(markers.static_slots[2].trim_end, 8820);
+        }
+
+        /// With its attributes, the target becomes a copy of the source down to its markers,
+        /// slices included, whatever it held before.
+        #[test]
+        fn pasting_with_attributes_replaces_the_targets_markers() {
+            let project = project_with("FLEX", &[(1, "one.wav"), (2, "two.wav")]);
+            let markers_file = dir(&project).join("markers.work");
+            let mut markers = MarkersFile::from_data_file(&markers_file).unwrap();
+            markers.flex_slots[0].slice_count = 4;
+            markers.flex_slots[0].trim_end = 1000;
+            markers.flex_slots[1].slice_count = 9;
+            markers.flex_slots[1].trim_offset = 77;
+            markers.checksum = markers.calculate_checksum().unwrap();
+            markers.to_data_file(&markers_file).unwrap();
+
+            paste_slots_impl(&project.path, "flex", "flex", &[(1, 2)], true).unwrap();
+            let markers = MarkersFile::from_data_file(&markers_file).unwrap();
+            assert_eq!(markers.flex_slots[1], markers.flex_slots[0]);
+            assert_eq!(markers.flex_slots[1].slice_count, 4);
+            assert_eq!(markers.flex_slots[1].trim_offset, 0);
+            assert_eq!(markers.checksum, markers.calculate_checksum().unwrap());
+        }
+
+        #[test]
+        fn a_paste_reports_flex_ram_for_the_flex_list_only() {
+            let project = project_with("STATIC", &[(1, "one.wav")]);
+            let r = paste_slots_impl(&project.path, "static", "static", &[(1, 2)], true).unwrap();
+            assert!(r.flex_ram_free_mb.is_none() && r.flex_ram_free_bytes.is_none());
+            assert_eq!(
+                r.updated_slots
+                    .iter()
+                    .map(|s| s.slot_id)
+                    .collect::<Vec<_>>(),
+                [2]
+            );
+            let r = paste_slots_impl(&project.path, "static", "flex", &[(1, 2)], true).unwrap();
+            assert!(r.flex_ram_free_mb.is_some() && r.flex_ram_free_bytes.is_some());
+            assert_eq!(r.updated_slots[0].slot_type, "Flex");
+        }
+
         #[test]
         fn strict_backup_fails_when_a_copy_fails() {
             let project = TestProject::new();
@@ -2957,6 +3142,50 @@ mod tests {
                 project
             }
 
+            /// A paste on a project the device wrote adds the source's block under the new
+            /// number, byte for byte, and touches nothing else: no other block, no bank, no
+            /// arrangement. Undo gives back every file as it was.
+            #[test]
+            fn pasting_writes_the_source_block_renumbered_and_nothing_else() {
+                let project = real_project();
+                let before = project.files();
+                let meta = project_reader::read_project_metadata(&project.path).unwrap();
+                let flex = &meta.sample_slots.flex_slots;
+                let from = flex.iter().find(|s| s.path.is_some()).unwrap().slot_id;
+                let to = flex
+                    .iter()
+                    .find(|s| s.path.is_none() && s.gain.is_none())
+                    .unwrap()
+                    .slot_id;
+                let (f, t) = (format!("{from:03}"), format!("{to:03}"));
+
+                paste_slots_impl(&project.path, "flex", "flex", &[(from, to)], true).unwrap();
+
+                let after = project.files();
+                let old_text = String::from_utf8_lossy(&before["project.work"]).into_owned();
+                let text = String::from_utf8_lossy(&after["project.work"]).into_owned();
+                let pasted = block_of(&text, "FLEX", &t);
+                assert_eq!(pasted, renumbered(block_of(&old_text, "FLEX", &f), &f, &t));
+                assert_eq!(
+                    text.replacen(&format!("{pasted}\r\n\r\n"), "", 1),
+                    old_text,
+                    "only the pasted block was added"
+                );
+                for (name, bytes) in &before {
+                    if name.starts_with("bank") || name.starts_with("arr") {
+                        assert_eq!(&after[name], bytes, "{name}");
+                    }
+                }
+                let markers = MarkersFile::from_data_file(&project.file("markers.work")).unwrap();
+                assert_eq!(
+                    markers.flex_slots[to as usize - 1],
+                    markers.flex_slots[from as usize - 1]
+                );
+
+                write_history::undo(&project.path).unwrap();
+                assert_eq!(project.files(), before);
+            }
+
             /// The `[SAMPLE]` block for a slot, exactly as the file holds it.
             fn block_of<'a>(text: &'a str, slot_type: &str, slot: &str) -> &'a str {
                 let head = format!("[SAMPLE]\r\nTYPE={slot_type}\r\nSLOT={slot}\r\n");
@@ -3169,6 +3398,32 @@ mod tests {
             assert!(backups[0].to_string_lossy().ends_with("_sort_flex_slots"));
             let label = write_history::undo(&project.path).unwrap();
             assert_eq!(label.as_deref(), Some("Sort Flex slots by name A to Z"));
+        }
+
+        /// A shuffle runs like any sort: every sample kept, one Undo step, named as a shuffle.
+        #[test]
+        fn a_shuffle_keeps_every_sample_and_is_one_undo_step() {
+            let names = ["a/1.wav", "a/2.wav", "b/1.wav", "b/2.wav", "c/1.wav"];
+            let slots: Vec<(u16, &str)> = (1..).zip(names).collect();
+            let project = project_with("STATIC", &slots);
+            let before = project_files(&project);
+            sort_slots_impl(&project.path, "Static", "shuffle", None).unwrap();
+            let meta = project_reader::read_project_metadata(&project.path).unwrap();
+            let mut after: Vec<String> = meta
+                .sample_slots
+                .static_slots
+                .iter()
+                .take(5)
+                .map(|s| s.path.clone().unwrap())
+                .collect();
+            after.sort();
+            assert_eq!(after, names);
+            let label = write_history::undo(&project.path).unwrap();
+            assert_eq!(
+                label.as_deref(),
+                Some("Sort Static slots by chance, folders kept apart")
+            );
+            assert_eq!(project_files(&project), before);
         }
 
         #[test]

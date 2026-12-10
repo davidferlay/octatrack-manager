@@ -5348,11 +5348,14 @@ test.describe('Parts Editor - LFO design window', () => {
     await expect(page.locator('.modal-overlay')).toHaveCount(1)
     // E switches Edit mode in place: the window stays open and follows
     const invert = dialog(page).getByRole('button', { name: 'Invert' })
+    const reverse = dialog(page).getByRole('button', { name: 'Reverse' })
     const value = dialog(page).getByLabel('Step 1 value')
     await expect(invert).toBeDisabled()
+    await expect(reverse).toBeDisabled()
     await expect(value).toHaveAttribute('readonly', '')
     await page.keyboard.press('e')
     await expect(invert).toBeEnabled()
+    await expect(reverse).toBeEnabled()
     await expect(value).not.toHaveAttribute('readonly', '')
     await page.keyboard.press('e')
     await expect(invert).toBeDisabled()
@@ -5766,26 +5769,32 @@ test.describe('Parts Editor - LFO design tools on a given shape', () => {
     expect((await lastSave(page)).lfos[0].custom_lfo_design.slice(0, 5)).toEqual([128, 255, 127, 0, 191])
     expect((await lastSave(page)).lfos[0].custom_lfo_interpolation).toEqual(Array(16).fill(1))
 
-    await tool('All stepped').click()
+    // Back to front: step 16 becomes step 1, the smooth steps stay smooth
+    await tool('Reverse').click()
     await expect.poll(saves).toBe(3)
+    expect((await lastSave(page)).lfos[0].custom_lfo_design).toEqual([254, ...Array(10).fill(255), 191, 0, 127, 255, 128])
+    expect((await lastSave(page)).lfos[0].custom_lfo_interpolation).toEqual(Array(16).fill(1))
+
+    await tool('All stepped').click()
+    await expect.poll(saves).toBe(4)
     expect((await lastSave(page)).lfos[0].custom_lfo_interpolation).toEqual(Array(16).fill(0))
 
     await tool('Random').click()
-    await expect.poll(saves).toBe(4)
+    await expect.poll(saves).toBe(5)
     const random = (await lastSave(page)).lfos[0]
     expect(random.custom_lfo_design).toHaveLength(16)
     expect(random.custom_lfo_design.every((v: number) => Number.isInteger(v) && v >= 0 && v <= 255)).toBe(true)
     expect(random.custom_lfo_interpolation.every((m: number) => m === 0 || m === 1)).toBe(true)
 
     await tool('Clear').click()
-    await expect.poll(saves).toBe(5)
+    await expect.poll(saves).toBe(6)
     expect((await lastSave(page)).lfos[0].custom_lfo_design).toEqual(Array(16).fill(0))
     expect((await lastSave(page)).lfos[0].custom_lfo_interpolation).toEqual(Array(16).fill(0))
 
     // Cleared again: nothing changes, nothing is written
     await tool('Clear').click()
     await page.waitForTimeout(700)
-    expect(await saves()).toBe(5)
+    expect(await saves()).toBe(6)
   })
 
 

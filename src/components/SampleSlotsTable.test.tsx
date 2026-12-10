@@ -337,6 +337,145 @@ describe('SampleSlotsTable — copy / paste slot', () => {
       expect.objectContaining({ pairs: [[1, 10], [3, 11]], withAttributes: false })))
   })
 
+  it('says what was copied and where it went', async () => {
+    renderWithProvider(
+      <SampleSlotsTable slots={slots128()} slotPrefix="F" tableType="flex" isEditMode projectPath="/proj" />
+    )
+    fireEvent.contextMenu(row('s1.wav'))
+    await userEvent.click(menuItem(/Copy slot/))
+    expect(await screen.findByText('Copied F001')).toBeInTheDocument()
+    fireEvent.contextMenu(row('s5.wav'))
+    await userEvent.click(menuItem(/Paste slot \(sample & attributes\)/))
+    expect(await screen.findByText('Pasted into F005')).toBeInTheDocument()
+
+    fireEvent.click(row('s1.wav'))
+    fireEvent.click(row('s2.wav'), { shiftKey: true })
+    fireEvent.keyDown(document, { key: 'c', metaKey: true })
+    expect(await screen.findByText('Copied 2 slots')).toBeInTheDocument()
+    fireEvent.click(row('s20.wav'))
+    fireEvent.keyDown(document, { key: 'v', metaKey: true })
+    expect(await screen.findByText('Pasted into 2 slots')).toBeInTheDocument()
+  })
+
+  it('has nothing to paste before a copy in this project, and nothing to copy from an empty slot', async () => {
+    renderWithProvider(
+      <SampleSlotsTable slots={mockSlots} slotPrefix="F" tableType="flex" isEditMode projectPath="/another-project" />
+    )
+    fireEvent.contextMenu(row('kick.wav'))
+    expect(menuItem(/Copy slot/)).toBeEnabled()
+    expect(menuItem(/Paste slot/)).toHaveAttribute('title', 'Copy a slot first')
+    expect(menuItem(/Paste sample assignment only/)).toHaveAttribute('title', 'Copy a slot first')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    fireEvent.contextMenu(row('F2'))
+    expect(menuItem(/Copy slot/)).toBeDisabled()
+  })
+
+  it('pastes one copied slot into every slot of the selection, skipping itself', async () => {
+    renderWithProvider(
+      <SampleSlotsTable slots={slots128()} slotPrefix="F" tableType="flex" isEditMode projectPath="/proj" />
+    )
+    fireEvent.contextMenu(row('s2.wav'))
+    await userEvent.click(menuItem(/Copy slot/))
+    fireEvent.click(row('s1.wav'))
+    fireEvent.click(row('s4.wav'), { shiftKey: true })
+    fireEvent.contextMenu(row('s3.wav'))
+    await userEvent.click(menuItem(/Paste sample assignment only/))
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith('paste_sample_slots',
+      expect.objectContaining({ pairs: [[2, 1], [2, 3], [2, 4]], withAttributes: false })))
+  })
+
+  it('pastes a slot holding only attributes with them, never as a sample', async () => {
+    const slots = [{ ...mockSlots[0], path: null, file_exists: false, gain: 60 }, ...mockSlots.slice(1)]
+    renderWithProvider(
+      <SampleSlotsTable slots={slots} slotPrefix="F" tableType="flex" isEditMode projectPath="/proj" />
+    )
+    fireEvent.contextMenu(row('F1'))
+    await userEvent.click(menuItem(/Copy slot/))
+    fireEvent.contextMenu(row('F3'))
+    expect(menuItem(/Paste slot \(sample & attributes\)/)).toBeEnabled()
+    expect(menuItem(/Paste sample assignment only/)).toBeDisabled()
+    expect(menuItem(/Paste sample assignment only/)).toHaveAttribute('title', 'The copied slot has no sample')
+  })
+
+  it('reports a failed paste and still refreshes Undo', async () => {
+    mockInvoke.mockRejectedValue('Failed to write project file: disk full')
+    const onWriteHistoryChanged = vi.fn()
+    const onSlotsUpdated = vi.fn()
+    renderWithProvider(
+      <SampleSlotsTable slots={mockSlots} slotPrefix="F" tableType="flex" isEditMode projectPath="/proj"
+        onWriteHistoryChanged={onWriteHistoryChanged} onSlotsUpdated={onSlotsUpdated} />
+    )
+    fireEvent.contextMenu(row('kick.wav'))
+    await userEvent.click(menuItem(/Copy slot/))
+    fireEvent.contextMenu(row('F3'))
+    await userEvent.click(menuItem(/Paste slot \(sample & attributes\)/))
+    const notice = await screen.findByText(/disk full/)
+    expect(notice.closest('.toast-notification')).toHaveClass('warning')
+    expect(onWriteHistoryChanged).toHaveBeenCalledTimes(1)
+    expect(onSlotsUpdated).not.toHaveBeenCalled()
+  })
+
+  it('passes the Flex RAM left after a paste up to the page', async () => {
+    const onFlexRamUpdated = vi.fn()
+    renderWithProvider(
+      <SampleSlotsTable slots={mockSlots} slotPrefix="F" tableType="flex" isEditMode projectPath="/proj" onFlexRamUpdated={onFlexRamUpdated} />
+    )
+    fireEvent.contextMenu(row('kick.wav'))
+    await userEvent.click(menuItem(/Copy slot/))
+    fireEvent.contextMenu(row('F3'))
+    await userEvent.click(menuItem(/Paste slot \(sample & attributes\)/))
+    await waitFor(() => expect(onFlexRamUpdated).toHaveBeenCalledWith(80, 80 * 1024 * 1024))
+  })
+
+  it('leaves Ctrl+C and Ctrl+V to a text field being typed in, and needs a selection', async () => {
+    renderWithProvider(
+      <SampleSlotsTable slots={slots128()} slotPrefix="F" tableType="flex" isEditMode projectPath="/keys-project" />
+    )
+    // No selection: nothing copied
+    fireEvent.keyDown(document, { key: 'c', ctrlKey: true })
+    fireEvent.contextMenu(row('s9.wav'))
+    expect(menuItem(/Paste slot/)).toHaveAttribute('title', 'Copy a slot first')
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    fireEvent.click(row('s1.wav'))
+    const search = screen.getByPlaceholderText(/search/i)
+    fireEvent.keyDown(search, { key: 'c', ctrlKey: true })
+    fireEvent.contextMenu(row('s9.wav'))
+    expect(menuItem(/Paste slot/)).toHaveAttribute('title', 'Copy a slot first')
+  })
+
+  it('forgets the copy once the list is reorganised, as the slot numbers changed', async () => {
+    mockInvoke.mockImplementation(async (cmd: string) =>
+      cmd === 'sort_sample_slots' ? { moves: [[2, 1], [1, 2]], swapped: null, pushed: [], files_written: [] } : result)
+    const user = userEvent.setup()
+    renderWithProvider(
+      <SampleSlotsTable slots={mockSlots} slotPrefix="F" tableType="flex" isEditMode projectPath="/proj" />
+    )
+    fireEvent.contextMenu(row('kick.wav'))
+    await user.click(menuItem(/Copy slot/))
+    await user.click(screen.getByRole('button', { name: /Tidy/ }))
+    await user.click(screen.getByRole('button', { name: 'Sort' }))
+    await screen.findByText(/renumbered/)
+    fireEvent.contextMenu(row('F3'))
+    expect(menuItem(/Paste slot/)).toHaveAttribute('title', 'Copy a slot first')
+  })
+
+  it('counts a Static source against Flex RAM when pasted into the Flex list', async () => {
+    const memory = { record_24bit: false, reserved_recorder_count: 8, reserved_recorder_length: 16, flex_ram_free_mb: 0, flex_ram_free_bytes: 1000 }
+    const staticSlots = slots128([], 3 * 1024 * 1024)
+    const { unmount } = renderWithProvider(
+      <SampleSlotsTable slots={staticSlots} slotPrefix="S" tableType="static" isEditMode projectPath="/proj" />
+    )
+    fireEvent.contextMenu(row('s1.wav'))
+    await userEvent.click(menuItem(/Copy slot/))
+    unmount()
+    renderWithProvider(
+      <SampleSlotsTable slots={slots128([5])} slotPrefix="F" tableType="flex" isEditMode projectPath="/proj" memorySettings={memory} />
+    )
+    fireEvent.contextMenu(row('F5'))
+    expect(menuItem(/Paste slot/).getAttribute('title')).toMatch(/^Not enough Flex RAM: 3\.0 MB short$/)
+  })
+
   it('disables Paste, saying why, when the block runs past the last slot or Flex RAM is short', async () => {
     const memory = { record_24bit: false, reserved_recorder_count: 8, reserved_recorder_length: 16, flex_ram_free_mb: 0, flex_ram_free_bytes: 500 }
     renderWithProvider(
@@ -1163,6 +1302,24 @@ describe('SampleSlotsTable — reorganising slots', () => {
     await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith('sort_sample_slots', {
       path: '/proj', slotType: 'static', order: 'name-asc', selection: [1, 2, 3],
     }))
+  })
+
+  it('Tidy can shuffle, and says so in its notice', async () => {
+    mockInvoke.mockImplementation(async (cmd: string) =>
+      cmd === 'sort_sample_slots' ? { moves: [[1, 2], [2, 3], [3, 1]], swapped: null, pushed: [], files_written: [] } : [])
+    const user = userEvent.setup()
+    renderWithProvider(
+      <SampleSlotsTable slots={mockSlots} slotPrefix="F" tableType="flex" isEditMode projectPath="/proj" />
+    )
+    await user.click(screen.getByRole('button', { name: /Tidy/ }))
+    const shuffle = screen.getByRole('radio', { name: 'Shuffle' })
+    expect(shuffle.getAttribute('title')).toMatch(/new each time/)
+    await user.click(shuffle)
+    await user.click(screen.getByRole('button', { name: 'Sort' }))
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith('sort_sample_slots', {
+      path: '/proj', slotType: 'flex', order: 'shuffle', selection: null,
+    }))
+    expect(await screen.findByText('3 slots renumbered, shuffled with folders kept apart')).toBeInTheDocument()
   })
 
   it('Tidy sorts the whole list once Only selected slots is unticked', async () => {

@@ -437,6 +437,21 @@ test('clicking the Bookmarked Projects header collapses and expands it, and the 
   await expect(page.locator('.bookmarked-projects-title i')).toHaveClass(/\bfas\b/)
 })
 
+test('a search opens a collapsed Bookmarked Projects section, and clearing it collapses it again', async ({ page }) => {
+  await page.getByText('PROJ_A').click({ button: 'right' })
+  await page.getByText('Bookmark', { exact: true }).click()
+  const content = page.locator('.bookmarked-projects .sets-section')
+  await page.locator('.bookmarked-projects-title').click()
+  await expect(content).toHaveClass(/\bclosed\b/)
+
+  const search = page.getByPlaceholder('Search projects...')
+  await search.fill('PROJ_A')
+  await expect(content).toHaveClass(/\bopen\b/)
+  await expect(page.locator('.bookmarked-projects').getByText('PROJ_A')).toBeVisible()
+  await search.fill('')
+  await expect(content).toHaveClass(/\bclosed\b/)
+})
+
 test('a bookmarked card opens the project', async ({ page }) => {
   await page.getByText('PROJ_A').click({ button: 'right' })
   await page.getByText('Bookmark', { exact: true }).click()

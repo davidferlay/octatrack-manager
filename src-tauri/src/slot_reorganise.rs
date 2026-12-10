@@ -643,6 +643,19 @@ fn moved_markers(path: &Path, pool: Pool, permutation: &[(u8, u8)]) -> Result<Ve
 /// attributes and only its trim follows the new sample, and an empty one is assigned the way
 /// the device assigns a sample. A source that holds nothing, cleared since it was copied, is
 /// skipped. Returns the targets as they now read, and the Flex RAM left when `to_pool` is Flex.
+/// Refuses a paste with nothing to do or a slot number outside 1 to 128, before anything,
+/// even an Undo entry, is written.
+pub fn check_paste_pairs(pairs: &[(u8, u8)]) -> Result<(), String> {
+    let valid = |slot: u8| (1..=MAX_SLOT).contains(&slot);
+    if pairs.is_empty() {
+        return Err("Nothing to paste".to_string());
+    }
+    if pairs.iter().any(|&(from, to)| !valid(from) || !valid(to)) {
+        return Err(format!("Slot numbers run from 1 to {MAX_SLOT}"));
+    }
+    Ok(())
+}
+
 pub fn paste_slots(
     project_path: &str,
     from_pool: Pool,
@@ -650,10 +663,7 @@ pub fn paste_slots(
     pairs: &[(u8, u8)],
     with_attributes: bool,
 ) -> Result<AssignSamplesResult, String> {
-    let valid = |slot: u8| (1..=MAX_SLOT).contains(&slot);
-    if pairs.iter().any(|&(from, to)| !valid(from) || !valid(to)) {
-        return Err(format!("Slot numbers run from 1 to {MAX_SLOT}"));
-    }
+    check_paste_pairs(pairs)?;
     let project_file = project_file_path(project_path)?;
     let (pre, mut blocks, post) = split_sample_blocks(&read_project_text(&project_file)?)?;
     let block_of = |blocks: &[SampleBlock], pool: Pool, slot: u8| {
@@ -1047,6 +1057,27 @@ mod tests {
         assert_eq!(order.len(), 5);
         assert_eq!(order[4], 9);
         assert_eq!(order.iter().copied().collect::<BTreeSet<_>>(), t);
+    }
+
+    #[test]
+    fn a_shuffled_selection_stays_inside_it() {
+        let (t, e) = named(&[
+            (1, "x/a.wav"),
+            (4, "x/b.wav"),
+            (5, "y/c.wav"),
+            (6, "x/d.wav"),
+            (9, "y/e.wav"),
+        ]);
+        for seed in 0..50 {
+            let p = plan_sort(&t, &e, SortOrder::Shuffle(seed), Some(&[4, 5, 6])).unwrap();
+            for (old, new) in &p.moves {
+                assert!(
+                    (4..=6).contains(old) && (4..=6).contains(new),
+                    "seed {seed}: {p:?}"
+                );
+            }
+            assert!(p.pushed.is_empty());
+        }
     }
 
     #[test]
