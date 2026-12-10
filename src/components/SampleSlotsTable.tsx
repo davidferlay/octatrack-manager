@@ -159,7 +159,8 @@ interface SampleSlotsTableProps {
   // opened this tab to show where a sample sits.
   focusSlotId?: number | null;
   // A move or sort renumbered slots: the page reads everything again (as after an Undo).
-  onSlotsReorganised?: () => void;
+  /** Slots were renumbered, old to new (1-based). */
+  onSlotsReorganised?: (moves: [number, number][]) => void;
   /** A move or sort was tried: the undo history may hold a new entry, even after a failure. */
   onWriteHistoryChanged?: () => void;
 }
@@ -881,7 +882,7 @@ export function SampleSlotsTable({ slots, slotPrefix, tableType, projectPath, pr
       setSelectedSlots(new Set());
       setLastClickedSlotId(null);
       if (audioPoolPath) invalidatePoolUsage(audioPoolPath);
-      onSlotsReorganised?.();
+      onSlotsReorganised?.(report.moves);
     } catch (error) {
       showNotice(String(error), 'warning');
     } finally {

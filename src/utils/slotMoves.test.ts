@@ -1,7 +1,18 @@
 import { describe, it, expect } from 'vitest'
 import {
-  canDragSlots, sourcesForDrag, moveForDrop, moveNotice, sortNotice, continuousRun, SORT_ORDERS, type SlotMoveReport,
+  canDragSlots, sourcesForDrag, moveForDrop, moveNotice, sortNotice, continuousRun, carryUsage, SORT_ORDERS, type SlotMoveReport,
 } from './slotMoves'
+
+describe('carryUsage', () => {
+  it('moves each list with its slot and leaves vacated slots without one', () => {
+    const usage = [['a'], ['b'], [], ['d'], ['e']]
+    // 1 -> 3, 4 -> 1 (a sort packing two slots), 5 stays
+    expect(carryUsage(usage, [[1, 3], [4, 1]])).toEqual([['d'], ['b'], ['a'], [], ['e']])
+    // a swap
+    expect(carryUsage(usage, [[1, 2], [2, 1]])).toEqual([['b'], ['a'], [], ['d'], ['e']])
+    expect(usage).toEqual([['a'], ['b'], [], ['d'], ['e']])
+  })
+})
 
 const report = (over: Partial<SlotMoveReport>): SlotMoveReport => ({
   moves: [], swapped: null, pushed: [], files_written: [], ...over,

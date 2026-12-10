@@ -11,6 +11,19 @@ export interface SlotMoveReport {
 
 type Prefix = 'F' | 'S'
 
+/**
+ * One pool's usage lists (index = slot - 1) after a move or sort: each moved slot takes its
+ * list along and a slot left empty has none. That is exact for every reference the backend
+ * renumbers, so the badges can move with their rows at once; the recompute that follows
+ * settles the rare rest (a reference to an empty slot, the untrigged factory default).
+ */
+export function carryUsage<T>(usage: T[][], moves: [number, number][]): T[][] {
+  const next = [...usage]
+  for (const [from] of moves) next[from - 1] = []
+  for (const [from, to] of moves) next[to - 1] = usage[from - 1]
+  return next
+}
+
 /** Sort orders the backend parses; ids must match its parser. */
 export const SORT_ORDERS: { id: string; label: string; hint: string; tip: string; icon: string; notice?: string }[] = [
   {

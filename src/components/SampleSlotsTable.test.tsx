@@ -1371,6 +1371,8 @@ describe('SampleSlotsTable — reorganising slots', () => {
     const notice = await screen.findByText(/F001 moved to F010/)
     expect(notice.closest('.toast-notification')).toHaveClass('info')
     expect(onSlotsReorganised).toHaveBeenCalledTimes(1)
+    // The renumbering goes along, for the page to carry the usage badges with their rows
+    expect(onSlotsReorganised).toHaveBeenCalledWith([[1, 10]])
     expect(onWriteHistoryChanged).toHaveBeenCalledTimes(1)
     // The old numbers are gone, so is a selection made of them
     expect(document.querySelectorAll('.slots-table tr.selected')).toHaveLength(0)

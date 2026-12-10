@@ -449,7 +449,7 @@ test.describe('Reorganising sample slots', () => {
     await row(page, 4).click({ modifiers: ['Shift'] })
     await page.getByRole('button', { name: 'Tidy', exact: true }).click()
     const boxes = await page.getByRole('radio').evaluateAll(els => els.map(e => e.getBoundingClientRect().toJSON()))
-    expect(boxes).toHaveLength(5)
+    expect(boxes).toHaveLength(6)
     expect(boxes[1].top).toBe(boxes[0].top)
     expect(boxes[1].left).toBeGreaterThan(boxes[0].right)
     expect(boxes[2].top).toBeGreaterThan(boxes[0].bottom)

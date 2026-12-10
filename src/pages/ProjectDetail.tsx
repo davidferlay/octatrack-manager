@@ -24,6 +24,7 @@ import { ShortcutsButton } from "../components/ShortcutsButton";
 import { formatMixerLevel, formatMetronomePitch } from "../utils/format";
 import { isModalOpen } from "../hooks/useEscapeClose";
 import { paramLocation } from "../utils/partLocks";
+import { carryUsage } from "../utils/slotMoves";
 import "../App.css";
 
 // Most type definitions are now imported from ProjectsContext via Bank and ProjectMetadata types
@@ -655,7 +656,13 @@ export function ProjectDetail() {
 
   // A slot move or sort renumbered slots under every panel: read it all again, as after an
   // Undo. The table refreshes the history itself, failed or not (onWriteHistoryChanged).
-  const handleSlotsReorganised = handleRestored;
+  // The usage badges move with their rows when those arrive, rather than after the recompute
+  // (a scan of all 16 banks: about 30 ms in a release build, close to a second in a dev build).
+  const carriedUsage = useRef<{ pool: 'flex' | 'static'; moves: [number, number][] } | null>(null);
+  const handleSlotsReorganised = useCallback((pool: 'flex' | 'static', moves: [number, number][]) => {
+    carriedUsage.current = { pool, moves };
+    handleRestored();
+  }, [handleRestored]);
 
   // Toggle edit mode (backup bank file and project.work on entering edit mode)
   const toggleEditMode = useCallback(async () => {
@@ -757,10 +764,17 @@ export function ProjectDetail() {
   // Refresh metadata + reload all banks in-place (without unmounting the UI)
   const refreshProjectData = useCallback(async () => {
     if (!projectPath) return;
+    // Taken now, so a failed reload cannot leave it for a later one
+    const carried = carriedUsage.current;
+    carriedUsage.current = null;
     try {
       // Reload metadata
       const projectMetadata = await invoke<ProjectMetadata>("load_project_metadata", { path: projectPath });
       setMetadata(projectMetadata);
+      if (carried) {
+        const key = carried.pool === 'flex' ? 'flex_usage' : 'static_usage';
+        setSlotUsage(prev => prev && { ...prev, [key]: carryUsage(prev[key], carried.moves) });
+      }
       setUsageRefreshKey((k) => k + 1); // recompute usage in the background
 
       // Reload all banks in-place
@@ -2565,7 +2579,7 @@ export function ProjectDetail() {
                 transfersFailed={hasFailedTransfers}
                 onToggleTransfers={() => setIsTransferQueueOpen(!isTransferQueueOpen)}
                 onDragStateChange={(active) => { isDraggingRef.current = active; }}
-                onSlotsReorganised={handleSlotsReorganised}
+                onSlotsReorganised={(moves) => handleSlotsReorganised('flex', moves)}
                 onWriteHistoryChanged={writeHistory.refresh}
               />
             )}
@@ -2619,7 +2633,7 @@ export function ProjectDetail() {
                 transfersFailed={hasFailedTransfers}
                 onToggleTransfers={() => setIsTransferQueueOpen(!isTransferQueueOpen)}
                 onDragStateChange={(active) => { isDraggingRef.current = active; }}
-                onSlotsReorganised={handleSlotsReorganised}
+                onSlotsReorganised={(moves) => handleSlotsReorganised('static', moves)}
                 onWriteHistoryChanged={writeHistory.refresh}
               />
             )}
