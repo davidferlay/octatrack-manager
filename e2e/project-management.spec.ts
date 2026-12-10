@@ -417,6 +417,26 @@ test('deleting the Set drops the bookmarks of the projects inside it', async ({ 
   await expect(section.getByText('PROJ_C')).toBeVisible()
 })
 
+test('clicking the Bookmarked Projects header collapses and expands it, and the state survives a reload', async ({ page }) => {
+  await page.getByText('PROJ_A').click({ button: 'right' })
+  await page.getByText('Bookmark', { exact: true }).click()
+
+  const title = page.locator('.bookmarked-projects-title')
+  const content = page.locator('.bookmarked-projects .sets-section')
+  await expect(content).toHaveClass(/\bopen\b/)
+
+  await title.click()
+  await expect(content).toHaveClass(/\bclosed\b/)
+  await expect(title.locator('i')).toHaveClass(/\bfar\b/)
+
+  await page.reload()
+  await expect(page.locator('.bookmarked-projects .sets-section')).toHaveClass(/\bclosed\b/)
+
+  await page.locator('.bookmarked-projects-title').click()
+  await expect(page.locator('.bookmarked-projects .sets-section')).toHaveClass(/\bopen\b/)
+  await expect(page.locator('.bookmarked-projects-title i')).toHaveClass(/\bfas\b/)
+})
+
 test('a bookmarked card opens the project', async ({ page }) => {
   await page.getByText('PROJ_A').click({ button: 'right' })
   await page.getByText('Bookmark', { exact: true }).click()

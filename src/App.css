@@ -193,6 +193,11 @@ h1 {
   margin-right: 0.4rem;
 }
 
+/* Collapsible, like the Individual Projects header */
+.bookmarked-projects-title {
+  cursor: pointer;
+}
+
 /* The Set a bookmark belongs to - context the card has no tree to sit in. */
 .bookmarked-set {
   color: var(--elektron-text-secondary);

@@ -492,6 +492,7 @@ interface ProjectsContextType {
   openLocations: Set<number>;
   openSets: Set<string>;
   isIndividualProjectsOpen: boolean;
+  isBookmarksOpen: boolean;
   isLocationsOpen: boolean;
   closedStandaloneGroups: Set<string>;
   searchText: string;
@@ -501,6 +502,7 @@ interface ProjectsContextType {
   setOpenLocations: (openLocs: Set<number> | ((prev: Set<number>) => Set<number>)) => void;
   setOpenSets: (openSets: Set<string> | ((prev: Set<string>) => Set<string>)) => void;
   setIsIndividualProjectsOpen: (open: boolean) => void;
+  setIsBookmarksOpen: (open: boolean) => void;
   setIsLocationsOpen: (open: boolean) => void;
   setClosedStandaloneGroups: (groups: Set<string> | ((prev: Set<string>) => Set<string>)) => void;
   setSearchText: (text: string) => void;
@@ -582,6 +584,16 @@ export function ProjectsProvider({ children }: ProjectsProviderProps) {
     return true;
   });
 
+  const [isBookmarksOpen, setIsBookmarksOpen] = useState<boolean>(() => {
+    try {
+      const stored = sessionStorage.getItem(SESSION_STORAGE_KEY);
+      if (stored) return JSON.parse(stored).isBookmarksOpen ?? true;
+    } catch (error) {
+      console.error("Error loading from sessionStorage:", error);
+    }
+    return true;
+  });
+
   const [openSets, setOpenSetsState] = useState<Set<string>>(() => {
     try {
       const stored = sessionStorage.getItem(SESSION_STORAGE_KEY);
@@ -647,6 +659,7 @@ export function ProjectsProvider({ children }: ProjectsProviderProps) {
         openLocations: Array.from(openLocations),
         openSets: Array.from(openSets),
         isIndividualProjectsOpen,
+        isBookmarksOpen,
         isLocationsOpen,
         closedStandaloneGroups: Array.from(closedStandaloneGroups),
         searchText,
@@ -655,7 +668,7 @@ export function ProjectsProvider({ children }: ProjectsProviderProps) {
     } catch (error) {
       console.error("Error saving to sessionStorage:", error);
     }
-  }, [locations, standaloneProjects, hasScanned, openLocations, openSets, isIndividualProjectsOpen, isLocationsOpen, closedStandaloneGroups, searchText]);
+  }, [locations, standaloneProjects, hasScanned, openLocations, openSets, isIndividualProjectsOpen, isBookmarksOpen, isLocationsOpen, closedStandaloneGroups, searchText]);
 
   const setLocations = (newLocations: OctatrackLocation[] | ((prev: OctatrackLocation[]) => OctatrackLocation[])) => {
     setLocationsState(newLocations);
@@ -700,6 +713,7 @@ export function ProjectsProvider({ children }: ProjectsProviderProps) {
     setOpenLocationsState(new Set());
     setOpenSetsState(new Set());
     setIsIndividualProjectsOpenState(true);
+    setIsBookmarksOpen(true);
     setIsLocationsOpenState(true);
     setClosedStandaloneGroupsState(new Set());
     setSearchTextState("");
@@ -713,6 +727,7 @@ export function ProjectsProvider({ children }: ProjectsProviderProps) {
     openLocations,
     openSets,
     isIndividualProjectsOpen,
+    isBookmarksOpen,
     isLocationsOpen,
     closedStandaloneGroups,
     searchText,
@@ -722,6 +737,7 @@ export function ProjectsProvider({ children }: ProjectsProviderProps) {
     setOpenLocations,
     setOpenSets,
     setIsIndividualProjectsOpen,
+    setIsBookmarksOpen,
     setIsLocationsOpen,
     setClosedStandaloneGroups,
     setSearchText,

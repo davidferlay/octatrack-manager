@@ -107,6 +107,7 @@ export function HomePage() {
     openLocations,
     openSets,
     isIndividualProjectsOpen,
+    isBookmarksOpen,
     isLocationsOpen,
     setLocations,
     setStandaloneProjects,
@@ -114,6 +115,7 @@ export function HomePage() {
     setOpenLocations,
     setOpenSets,
     setIsIndividualProjectsOpen,
+    setIsBookmarksOpen,
     setIsLocationsOpen,
     closedStandaloneGroups,
     setClosedStandaloneGroups,
@@ -144,6 +146,7 @@ export function HomePage() {
     openLocations: Set<number>;
     openSets: Set<string>;
     isIndividualProjectsOpen: boolean;
+    isBookmarksOpen: boolean;
     isLocationsOpen: boolean;
     closedStandaloneGroups: Set<string>;
   } | null>(null);
@@ -155,12 +158,14 @@ export function HomePage() {
         openLocations,
         openSets,
         isIndividualProjectsOpen,
+        isBookmarksOpen,
         isLocationsOpen,
         closedStandaloneGroups,
       };
       setOpenLocations(new Set(locations.map((_, i) => i)));
       setOpenSets(new Set(locations.flatMap((loc, i) => loc.sets.map((set) => `${i}-${set.name}`))));
       setIsIndividualProjectsOpen(true);
+      setIsBookmarksOpen(true);
       setIsLocationsOpen(true);
       setClosedStandaloneGroups(new Set());
     } else if (preSearchOpenState.current) {
@@ -169,6 +174,7 @@ export function HomePage() {
       setOpenLocations(before.openLocations);
       setOpenSets(before.openSets);
       setIsIndividualProjectsOpen(before.isIndividualProjectsOpen);
+      setIsBookmarksOpen(before.isBookmarksOpen);
       setIsLocationsOpen(before.isLocationsOpen);
       setClosedStandaloneGroups(before.closedStandaloneGroups);
     }
@@ -696,9 +702,15 @@ export function HomePage() {
 
       {visibleBookmarks.length > 0 && (
         <div className="bookmarked-projects">
-          <h2 className="bookmarked-projects-title">
-            <i className="fas fa-bookmark"></i> Bookmarked Projects
+          <h2
+            className="bookmarked-projects-title clickable"
+            onClick={() => setIsBookmarksOpen(!isBookmarksOpen)}
+          >
+            {/* Filled when open, outlined when collapsed - the icon is the fold indicator */}
+            <i className={isBookmarksOpen ? 'fas fa-bookmark' : 'far fa-bookmark'}></i> Bookmarked Projects
           </h2>
+          <div className={`sets-section ${isBookmarksOpen ? 'open' : 'closed'}`}>
+          <div className="sets-section-content">
           <div className="projects-grid">
             {visibleBookmarks.map((bookmark) => (
               <div
@@ -734,6 +746,8 @@ export function HomePage() {
                 </div>
               </div>
             ))}
+          </div>
+          </div>
           </div>
         </div>
       )}
