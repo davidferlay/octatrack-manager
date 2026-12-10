@@ -183,6 +183,7 @@ interface TrigStep {
   slide: boolean;
   recorder: boolean;
   recorder_oneshot: boolean;
+  recorder_sources?: string[];
   trig_condition: string | null;
   trig_repeats: number;
   micro_timing: string | null;

@@ -202,15 +202,19 @@ pub struct MidiParams {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TrigStep {
-    pub step: u8,                                  // Step number (0-63)
-    pub trigger: bool,                             // Has trigger trig
-    pub trigless: bool,                            // Has trigless trig
-    pub plock: bool,                               // Has parameter lock
-    pub oneshot: bool,                             // Has oneshot trig (audio only)
-    pub swing: bool,                               // Has swing trig
-    pub slide: bool,                               // Has slide trig (audio only)
-    pub recorder: bool,                            // Has recorder trig (audio only)
-    pub recorder_oneshot: bool,                    // Recorder trig is one-shot (audio only)
+    pub step: u8,               // Step number (0-63)
+    pub trigger: bool,          // Has trigger trig
+    pub trigless: bool,         // Has trigless trig
+    pub plock: bool,            // Has parameter lock
+    pub oneshot: bool,          // Has oneshot trig (audio only)
+    pub swing: bool,            // Has swing trig
+    pub slide: bool,            // Has slide trig (audio only)
+    pub recorder: bool,         // Has recorder trig (audio only)
+    pub recorder_oneshot: bool, // Recorder trig is one-shot (audio only)
+    // Sources the recorder trig samples from, of INAB, INCD and SRC3. All three by
+    // default; the device lets each be switched off per trig ([TRIG] + [REC1/2/3])
+    #[serde(default)]
+    pub recorder_sources: Vec<String>,
     pub trig_condition: Option<String>, // Trig condition (Fill, NotFill, Pre, percentages, etc.)
     pub trig_repeats: u8,               // Number of trig repeats (0-7)
     pub micro_timing: Option<String>,   // Micro-timing offset (e.g., "+1/32", "-1/64")
@@ -1068,24 +1072,16 @@ fn decode_trig_masks(masks: &[u8]) -> [bool; 64] {
     steps
 }
 
+/// The recording sources, in the order of their masks in the recorder trig mask array.
+const RECORDER_SOURCES: [&str; 3] = ["INAB", "INCD", "SRC3"];
+
 /// Decode the 32-byte recorder trig mask array. It holds four 8-byte masks, each
-/// with the standard step encoding: one per recording source (INAB, INCD, SRC3)
-/// plus one marking which recorder trigs are one-shot. A rec trig may be armed
-/// for any subset of sources, so the returned rec trig array is the union of the
-/// three source masks; the second array flags one-shot recorder trigs.
-fn decode_recorder_masks(masks: &[u8]) -> ([bool; 64], [bool; 64]) {
-    let mut recorder = [false; 64];
-    let mut oneshot = [false; 64];
-    for (i, &mask) in masks.iter().take(32).enumerate() {
-        let step_offset = BYTE_TO_STEP_OFFSET[i % 8];
-        let target: &mut [bool; 64] = if i < 24 { &mut recorder } else { &mut oneshot };
-        for bit_pos in 0..8 {
-            if mask & (1 << bit_pos) != 0 {
-                target[step_offset + bit_pos] = true;
-            }
-        }
-    }
-    (recorder, oneshot)
+/// with the standard step encoding: one per recording source (INAB, INCD, SRC3,
+/// as in [`RECORDER_SOURCES`]) plus one marking which recorder trigs are one-shot.
+/// A rec trig records from any subset of the sources, all three by default, so a
+/// step holds a rec trig when any source mask has it.
+fn decode_recorder_masks(masks: &[u8; 32]) -> [[bool; 64]; 4] {
+    std::array::from_fn(|i| decode_trig_masks(&masks[i * 8..]))
 }
 
 /// One place a sample slot is referenced from.
@@ -1957,8 +1953,9 @@ fn read_project_banks_internal(
                             let oneshot_steps = decode_trig_masks(&audio_track.trig_masks.oneshot);
                             let swing_steps = decode_trig_masks(&audio_track.trig_masks.swing);
                             let slide_steps = decode_trig_masks(&audio_track.trig_masks.slide);
-                            let (recorder_steps, recorder_oneshot_steps) =
+                            let [rec_inab, rec_incd, rec_src3, recorder_oneshot_steps] =
                                 decode_recorder_masks(&audio_track.trig_masks.recorder);
+                            let rec_sources = [rec_inab, rec_incd, rec_src3];
                             // Swing trigs with the default swing amount (50 on device,
                             // stored as 0) don't do anything, so don't display them.
                             let swing_active = audio_track.swing_amount > 0;
@@ -2119,8 +2116,14 @@ fn read_project_banks_internal(
                                     oneshot: oneshot_steps[step],
                                     swing: swing_steps[step] && swing_active,
                                     slide: slide_steps[step],
-                                    recorder: recorder_steps[step],
+                                    recorder: rec_sources.iter().any(|m| m[step]),
                                     recorder_oneshot: recorder_oneshot_steps[step],
+                                    recorder_sources: RECORDER_SOURCES
+                                        .iter()
+                                        .zip(&rec_sources)
+                                        .filter(|(_, m)| m[step])
+                                        .map(|(name, _)| name.to_string())
+                                        .collect(),
                                     trig_condition,
                                     trig_repeats,
                                     micro_timing,
@@ -2449,6 +2452,7 @@ fn read_project_banks_internal(
                                     slide: false, // MIDI tracks don't have slide trigs
                                     recorder: false, // MIDI tracks don't have recorder trigs
                                     recorder_oneshot: false, // MIDI tracks don't have recorder trigs
+                                    recorder_sources: Vec::new(),
                                     trig_condition,
                                     trig_repeats,
                                     micro_timing,
@@ -10213,16 +10217,19 @@ pub(crate) mod tests {
         }
 
         #[test]
-        fn decode_recorder_masks_unions_sources_and_flags_oneshot() {
-            // INAB + INCD armed on steps 5-7, SRC3 on steps 5-8, one-shot rec on step 6
+        fn decode_recorder_masks_splits_sources_and_flags_oneshot() {
+            // INAB + INCD armed on steps 5-7, SRC3 on steps 5-8, one-shot rec on step 6.
+            // On step 8 the author switched INAB and INCD off and left SRC3 on.
             let masks: [u8; 32] = [
                 0, 112, 0, 112, 0, 112, 0, 112, // INAB
                 0, 112, 0, 112, 0, 112, 0, 112, // INCD
                 0, 240, 0, 240, 0, 240, 0, 240, // SRC3
                 0, 32, 0, 32, 0, 32, 0, 32, // one-shot flags
             ];
-            let (rec, oneshot) = decode_recorder_masks(&masks);
-            assert_eq!(set_steps(&rec), per_page(&[5, 6, 7, 8]));
+            let [inab, incd, src3, oneshot] = decode_recorder_masks(&masks);
+            assert_eq!(set_steps(&inab), per_page(&[5, 6, 7]));
+            assert_eq!(set_steps(&incd), per_page(&[5, 6, 7]));
+            assert_eq!(set_steps(&src3), per_page(&[5, 6, 7, 8]));
             assert_eq!(set_steps(&oneshot), per_page(&[6]));
         }
     }
@@ -10273,7 +10280,7 @@ pub(crate) mod tests {
         }
 
         #[test]
-        fn recorder_trigs_union_sources_and_expose_oneshot() {
+        fn recorder_trigs_expose_their_sources_and_oneshot() {
             let project = TestProject::with_modified_bank(0, |bank| {
                 bank.patterns.0[0].audio_track_trigs.0[0]
                     .trig_masks
@@ -10293,6 +10300,12 @@ pub(crate) mod tests {
             assert!(s(6).recorder_oneshot);
             assert!(!s(5).recorder_oneshot && !s(8).recorder_oneshot);
             assert!(!s(4).recorder);
+            // the sources each rec trig records from, in the device's order
+            for n in [5, 6, 7] {
+                assert_eq!(s(n).recorder_sources, ["INAB", "INCD", "SRC3"], "step {n}");
+            }
+            assert_eq!(s(8).recorder_sources, ["SRC3"]);
+            assert!(s(4).recorder_sources.is_empty());
         }
 
         #[test]

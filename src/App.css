@@ -4250,21 +4250,55 @@ h1 {
   color: #fff;
 }
 
-/* Recorder trig grid: red accent matching the recorder R. The separator
-   only applies below the track grid, not in Rec-only view */
-.rec-grid:not(:first-child) {
-  margin-top: 0.5rem;
-  border-top: 3px solid rgba(255, 255, 255, 0.08);
-  padding-top: 0.75rem;
-}
-
-.rec-grid .pattern-step.selected {
+/* Recorder trig cells: red accent matching the recorder R */
+.pattern-step.rec-step.selected {
   outline-color: #f44336;
   box-shadow: 0 0 8px rgba(244, 67, 54, 0.6);
 }
 
-.rec-grid .pattern-step.has-trig {
+.pattern-step.rec-step.has-trig {
   background-color: rgba(244, 67, 54, 0.12);
+  border-color: #f44336;
+}
+
+/* Rows layout: a thin rec row above each row of steps, the step number is
+   on the step below */
+.track-grid .rec-step {
+  min-height: 24px;
+  justify-content: center;
+  padding: 0 4px;
+  /* Pulls each rec row away from the row above, onto its own steps */
+  margin-top: 6px;
+}
+
+.track-grid .rec-step:not(.has-trig) {
+  background-color: rgba(244, 67, 54, 0.04);
+}
+
+.track-grid .rec-step .step-number {
+  display: none;
+}
+
+/* Nothing sits below the R in a rec row, so drop the room a step keeps there.
+   This centers the R in the app's WebKit; Chromium draws it ~1.75px higher */
+.track-grid .rec-step .step-indicators {
+  margin-bottom: 0;
+}
+
+/* The sources of a recorder trig that does not record from all three. They sit
+   on the R's baseline, raised by half the cap height difference, so both cap
+   centers line up whatever ascent and descent an engine gives each size */
+.step-indicators .indicator-rec-sources {
+  color: #f44336;
+  font-size: 0.6rem;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  margin-left: 3px;
+  vertical-align: 0.15rem;
+}
+
+/* Merged layout: a step holding only a recorder trig */
+.track-grid .pattern-step.has-rec:not(.has-trig) {
   border-color: #f44336;
 }
 

@@ -20,7 +20,7 @@ async function setupTauriMocks(page: Page) {
 
     // Track 1 (slice mode, slice_count 64):
     // step 1 trigger, step 2 one-shot, step 3 trigless, step 4 trigless lock,
-    // step 5 rec trig, step 6 one-shot rec trig,
+    // step 5 rec trig from all three sources, step 6 one-shot rec trig from SRC3 only,
     // step 13 sample lock only (S, no P), step 15 STRT p-lock (slice 4)
     const t1Steps = Array(64).fill(null).map((_, i) => emptyStep(i)) as any[]
     t1Steps[0].trigger = true
@@ -28,8 +28,10 @@ async function setupTauriMocks(page: Page) {
     t1Steps[2].trigless = true
     t1Steps[3].plock = true
     t1Steps[4].recorder = true
+    t1Steps[4].recorder_sources = ['INAB', 'INCD', 'SRC3']
     t1Steps[5].recorder = true
     t1Steps[5].recorder_oneshot = true
+    t1Steps[5].recorder_sources = ['SRC3']
     t1Steps[12].trigger = true
     t1Steps[12].sample_slot = 1
     t1Steps[12].audio_plocks = { machine: {}, flex_slot_id: 0 }
@@ -163,8 +165,10 @@ test.describe('Patterns tab - step grid indicators', () => {
     await expect(page.locator('.pattern-step').first()).toBeVisible({ timeout: 10000 })
   })
 
-  const stepCell = (page: Page, step: number) => page.locator('.track-grid .pattern-step').nth(step - 1)
-  const recCell = (page: Page, step: number) => page.locator('.rec-grid .pattern-step').nth(step - 1)
+  // Track trig cells, and recorder trig cells: the thin rows in All, the own grid in Rec
+  const stepCell = (page: Page, step: number) => page.locator('.track-grid .pattern-step:not(.rec-step)').nth(step - 1)
+  const recCell = (page: Page, step: number) => page.locator('.rec-step').nth(step - 1)
+  const option = (page: Page, label: string) => page.locator('.tri-toggle-option', { hasText: label })
 
   test('each pattern header names the Part it actually uses', async ({ page }) => {
     // A user reported a slot shown as untriggered because every pattern was
@@ -268,55 +272,172 @@ test.describe('Patterns tab - step grid indicators', () => {
   })
 
   test('one-shot recorder trig is differentiated from recorder trig', async ({ page }) => {
-    // recorder trigs render on their own grid, like on the hardware
     await expect(recCell(page, 5).locator('.indicator-recorder')).toHaveText('R')
     await expect(recCell(page, 5).locator('.indicator-recorder-oneshot')).toHaveCount(0)
 
     await expect(recCell(page, 6).locator('.indicator-recorder-oneshot')).toHaveText('R')
     await expect(recCell(page, 6).locator('.indicator-recorder')).toHaveCount(0)
 
-    // the track grid never shows recorder indicators
-    await expect(page.locator('.track-grid .indicator-recorder')).toHaveCount(0)
+    // in Rows the track trig cells themselves never show a recorder indicator
+    await expect(page.locator('.track-grid .pattern-step:not(.rec-step) .indicator-recorder')).toHaveCount(0)
   })
 
   test('trig view toggle switches between track, all and rec grids', async ({ page }) => {
-    // default "All": track 1 has rec trigs, so both grids show
+    // default "All" in Rows: one grid, a thin rec row above the 16 steps
     await expect(page.locator('.track-grid')).toBeVisible()
-    await expect(page.locator('.rec-grid')).toBeVisible()
-
-    await page.locator('.tri-toggle-option', { hasText: 'Track' }).click()
-    await expect(page.locator('.track-grid')).toBeVisible()
+    await expect(page.locator('.track-grid .rec-step')).toHaveCount(16)
     await expect(page.locator('.rec-grid')).toHaveCount(0)
 
-    await page.locator('.tri-toggle-option', { hasText: 'Rec' }).click()
+    await option(page, 'Track').click()
+    await expect(page.locator('.track-grid')).toBeVisible()
+    await expect(page.locator('.rec-step')).toHaveCount(0)
+    await expect(page.locator('.rec-layout-toggle')).toHaveCount(0)
+
+    // Rec: recorder trigs on their own grid, as on the hardware
+    await option(page, 'Rec').click()
     await expect(page.locator('.track-grid')).toHaveCount(0)
     await expect(page.locator('.rec-grid')).toBeVisible()
+    await expect(page.locator('.rec-layout-toggle')).toHaveCount(0)
 
-    await page.locator('.tri-toggle-option', { hasText: 'All' }).click()
-    await expect(page.locator('.track-grid')).toBeVisible()
-    await expect(page.locator('.rec-grid')).toBeVisible()
+    await option(page, 'All').click()
+    await expect(page.locator('.track-grid .rec-step')).toHaveCount(16)
+    await expect(page.locator('.rec-grid')).toHaveCount(0)
+  })
+
+  test('in All, each rec row sits right above the steps it belongs to', async ({ page }) => {
+    // a 20-step pattern: two rows, the second one short
+    await page.addInitScript(() => {
+      const internals = (window as any).__TAURI_INTERNALS__
+      const orig = internals.invoke
+      internals.invoke = async (cmd: string, args?: any) => {
+        const res = await orig(cmd, args)
+        if (cmd === 'load_single_bank') res.parts[0].patterns.forEach((p: any) => { p.length = 20 })
+        return res
+      }
+    })
+    await page.reload()
+    await page.locator('.header-tab', { hasText: 'Patterns' }).click()
+    await expect(stepCell(page, 20)).toBeVisible({ timeout: 10000 })
+    await expect(page.locator('.track-grid .rec-step')).toHaveCount(20)
+
+    for (const step of [1, 5, 16, 17, 20]) {
+      const rec = (await recCell(page, step).boundingBox())!
+      const trk = (await stepCell(page, step).boundingBox())!
+      expect(Math.abs(rec.x - trk.x)).toBeLessThan(1)
+      expect(rec.y + rec.height).toBeLessThanOrEqual(trk.y)
+      // thin: well under a step's height
+      expect(rec.height).toBeLessThan(trk.height / 2)
+    }
+    // the short second row still starts at the first column, under step 1
+    const first = (await stepCell(page, 1).boundingBox())!
+    const seventeenth = (await stepCell(page, 17).boundingBox())!
+    expect(Math.abs(first.x - seventeenth.x)).toBeLessThan(1)
+    expect(seventeenth.y).toBeGreaterThan(first.y)
+  })
+
+  test('a recorder trig that does not record from all three sources names them', async ({ page }) => {
+    // Rows: the default trig shows a bare R, the SRC3-only one says so
+    await expect(recCell(page, 5).locator('.indicator-rec-sources')).toHaveCount(0)
+    await expect(recCell(page, 6).locator('.indicator-rec-sources')).toHaveText('SRC3')
+    await expect(recCell(page, 6)).toHaveAttribute('title', /One-shot recorder trig, from SRC3 only/)
+    await expect(recCell(page, 5)).not.toHaveAttribute('title', /only/)
+
+    const panel = page.locator('.parameter-details-panel')
+    await recCell(page, 6).click()
+    await expect(panel).toContainText('Rec Sources: SRC3')
+    await recCell(page, 5).click()
+    await expect(panel).toContainText('Rec Sources: INAB, INCD, SRC3')
+    // a step without a recorder trig lists no sources
+    await stepCell(page, 1).click()
+    await expect(panel).not.toContainText('Rec Sources:')
+
+    // Merged: the sources follow the R inside the step
+    await page.locator('.rec-layout-toggle .tri-toggle-option', { hasText: 'Merged' }).click()
+    await expect(stepCell(page, 6).locator('.indicator-rec-sources')).toHaveText('SRC3')
+    await expect(stepCell(page, 6)).toHaveAttribute('title', /from SRC3 only/)
+    await expect(stepCell(page, 5).locator('.indicator-rec-sources')).toHaveCount(0)
+
+    // Rec: on the recorder grid and in its own panel
+    await option(page, 'Rec').click()
+    await expect(recCell(page, 6).locator('.indicator-rec-sources')).toHaveText('SRC3')
+    await recCell(page, 6).click()
+    await expect(page.locator('.parameter-details-panel.rec-details')).toContainText('Rec Sources: SRC3')
+
+    // hiding One-Shot Rec trigs hides their sources too
+    await page.locator('.indicator-filter-chip', { hasText: 'One-Shot Rec' }).click()
+    await expect(recCell(page, 6).locator('.indicator-rec-sources')).toHaveCount(0)
+  })
+
+  test('Merged puts the recorder trigs inside the steps', async ({ page }) => {
+    await page.locator('.rec-layout-toggle .tri-toggle-option', { hasText: 'Merged' }).click()
+    await expect(page.locator('.rec-step')).toHaveCount(0)
+    await expect(page.locator('.rec-grid')).toHaveCount(0)
+
+    await expect(stepCell(page, 5).locator('.indicator-recorder')).toHaveText('R')
+    await expect(stepCell(page, 5)).toHaveAttribute('title', /Recorder trig/)
+    await expect(stepCell(page, 6).locator('.indicator-recorder-oneshot')).toHaveText('R')
+    await expect(stepCell(page, 6)).toHaveAttribute('title', /One-shot recorder trig/)
+    // a step holding only a recorder trig is marked in red
+    await expect(stepCell(page, 5)).toHaveClass(/has-rec/)
+    await expect(stepCell(page, 5)).toHaveCSS('border-top-color', 'rgb(244, 67, 54)')
+    // steps without one are untouched
+    await expect(stepCell(page, 1).locator('.indicator-recorder, .indicator-recorder-oneshot')).toHaveCount(0)
+
+    // Rows again
+    await page.locator('.rec-layout-toggle .tri-toggle-option', { hasText: 'Rows' }).click()
+    await expect(page.locator('.track-grid .rec-step')).toHaveCount(16)
+    await expect(stepCell(page, 5).locator('.indicator-recorder')).toHaveCount(0)
   })
 
   test('empty grids follow the Hide empty toggle', async ({ page }) => {
-    // track 2 has no recorder trigs; with Hide empty off the empty rec grid still shows
+    // track 2 has no recorder trigs; with Hide empty off its empty rec row still shows
     await page.locator('#patterns-track-select').selectOption('1')
     await expect(page.locator('.track-grid')).toBeVisible()
-    await expect(page.locator('.rec-grid')).toBeVisible()
+    await expect(page.locator('.track-grid .rec-step')).toHaveCount(16)
 
-    // Hide empty hides the empty rec grid individually, the track grid stays
+    // Hide empty drops the empty rec row, the track grid stays
     // the checkbox itself is visually hidden behind the slider, click the label
     const hideEmpty = page.locator('.toggle-switch', { hasText: 'Hide empty' })
     await hideEmpty.click()
     await expect(page.locator('.track-grid')).toBeVisible()
-    await expect(page.locator('.rec-grid')).toHaveCount(0)
+    await expect(page.locator('.rec-step')).toHaveCount(0)
 
     // Rec view with Hide empty on: nothing left to display, the card disappears
-    await page.locator('.tri-toggle-option', { hasText: 'Rec' }).click()
+    await option(page, 'Rec').click()
     await expect(page.locator('.pattern-card')).toHaveCount(0)
 
     // Hide empty off again: the empty rec grid comes back
     await hideEmpty.click()
     await expect(page.locator('.rec-grid')).toBeVisible()
+  })
+
+  test('with Hide empty on, a track holding only recorder trigs still shows in All', async ({ page }) => {
+    await page.addInitScript(() => {
+      const internals = (window as any).__TAURI_INTERNALS__
+      const orig = internals.invoke
+      internals.invoke = async (cmd: string, args?: any) => {
+        const res = await orig(cmd, args)
+        if (cmd === 'load_single_bank') {
+          res.parts[0].patterns.forEach((p: any) => p.tracks[0].steps.forEach((s: any) => {
+            s.trigger = s.trigless = s.plock = s.oneshot = false
+          }))
+        }
+        return res
+      }
+    })
+    await page.reload()
+    await page.locator('.header-tab', { hasText: 'Patterns' }).click()
+    await expect(page.locator('.pattern-step').first()).toBeVisible({ timeout: 10000 })
+    await page.locator('.toggle-switch', { hasText: 'Hide empty' }).click()
+
+    // the card stays: its rec row is above steps that have no track trig
+    await expect(page.locator('.pattern-card').first()).toBeVisible()
+    await expect(recCell(page, 5).locator('.indicator-recorder')).toHaveText('R')
+    await expect(stepCell(page, 5)).not.toHaveClass(/has-trig/)
+
+    // Track view: nothing left to display
+    await option(page, 'Track').click()
+    await expect(page.locator('.pattern-card')).toHaveCount(0)
   })
 
   test('pattern header shows the swing amount only when above 50', async ({ page }) => {
@@ -327,7 +448,7 @@ test.describe('Patterns tab - step grid indicators', () => {
     await expect(page.locator('.pattern-tempo-indicator', { hasText: 'Swing: 62%' })).toBeVisible()
   })
 
-  test('selected step on the recorder grid is highlighted in red', async ({ page }) => {
+  test('selected step on a rec row is highlighted in red', async ({ page }) => {
     await recCell(page, 5).click()
     await expect(recCell(page, 5)).toHaveClass(/selected/)
     await expect(recCell(page, 5)).toHaveCSS('outline-color', 'rgb(244, 67, 54)')
@@ -350,14 +471,28 @@ test.describe('Patterns tab - step grid indicators', () => {
   })
 
   test('step details name the trig types', async ({ page }) => {
-    // each grid has its own details panel below it
+    // All: one details panel for the step, recorder trig included
+    const panel = page.locator('.parameter-details-panel')
     await stepCell(page, 4).click()
-    const trackPanel = page.locator('.parameter-details-panel:not(.rec-details)')
-    const recPanel = page.locator('.parameter-details-panel.rec-details')
-    await expect(trackPanel).toContainText('Trigless Lock')
-    await expect(trackPanel).not.toContainText('Recorder Trig:')
-    await expect(recPanel).toContainText('Recorder Trig: No')
+    await expect(panel).toHaveCount(1)
+    await expect(panel).toContainText('Trigless Lock')
+    await expect(panel).not.toContainText('Recorder Trig:')
 
+    await recCell(page, 6).click()
+    await expect(panel).toContainText('Recorder Trig: Yes (One-Shot)')
+    await recCell(page, 5).click()
+    await expect(panel).toContainText('Recorder Trig: Yes')
+    await expect(panel).not.toContainText('One-Shot)')
+
+    // Track: the recorder trig is not part of what is displayed
+    await option(page, 'Track').click()
+    await expect(panel).not.toContainText('Recorder Trig:')
+
+    // Rec: the recorder grid has its own panel
+    await option(page, 'Rec').click()
+    await recCell(page, 4).click()
+    const recPanel = page.locator('.parameter-details-panel.rec-details')
+    await expect(recPanel).toContainText('Recorder Trig: No')
     await recCell(page, 6).click()
     await expect(recPanel).toContainText('recorder details')
     await expect(recPanel).toContainText('Recorder Trig: Yes (One-Shot)')

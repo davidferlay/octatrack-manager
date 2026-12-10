@@ -89,6 +89,7 @@ interface TrigStep {
   slide: boolean;            // Has slide trig (audio only)
   recorder: boolean;         // Has recorder trig (audio only)
   recorder_oneshot: boolean; // Recorder trig is one-shot (audio only)
+  recorder_sources?: string[]; // Sources a recorder trig samples from: INAB, INCD, SRC3 (all three by default)
   trig_condition: string | null; // Trig condition (Fill, NotFill, Pre, percentages, etc.)
   trig_repeats: number;      // Number of trig repeats (0-7)
   micro_timing: string | null;  // Micro-timing offset (e.g., "+1/32", "-1/64")
@@ -190,6 +191,18 @@ function collectUsedIndicators(steps: TrigStep[], trackData: any, into: Set<stri
 // Recorder trigs live on a separate grid, like on the hardware (manual 12.4:
 // sample/note trigs vs recorder trigs, "REC TRIG" in the TRACK TRIG EDIT menu).
 const REC_INDICATOR_KEYS = ['recorder', 'recorder-oneshot'];
+
+// The sources a recorder trig samples from when it does not use all three, the
+// default; each can be switched off per trig on the device (manual 9.2.2).
+const partialRecSources = (step: TrigStep): string | null =>
+  step.recorder && step.recorder_sources && step.recorder_sources.length < 3
+    ? step.recorder_sources.join(' ')
+    : null;
+
+const recTrigLabel = (step: TrigStep): string => {
+  const only = partialRecSources(step);
+  return `${step.recorder_oneshot ? 'One-shot recorder trig' : 'Recorder trig'}${only ? `, from ${only} only` : ''}`;
+};
 
 const HIDDEN_INDICATORS_KEY = 'otm.patterns.hiddenIndicators';
 
@@ -440,6 +453,7 @@ export function ProjectDetail() {
   const [showTrackSettings, setShowTrackSettings] = useState<boolean>(false); // Show track settings in patterns tab
   const [showTrackSettingsVisual, setShowTrackSettingsVisual] = useState<boolean>(false); // Immediate visual state for toggle
   const [trigView, setTrigView] = useState<'track' | 'both' | 'rec'>('both'); // Which trig grids to display
+  const [recLayout, setRecLayout] = useState<'rows' | 'merged'>('rows'); // Where recorder trigs go in the All view
   const [isPending, startTransition] = useTransition(); // For smooth UI updates
   const [isSpinning, setIsSpinning] = useState<boolean>(false); // For refresh button animation
   const [partsWriteStatus, setPartsWriteStatus] = useState<WriteStatus>(IDLE_STATUS); // Parts write status
@@ -1866,7 +1880,7 @@ export function ProjectDetail() {
                     <div className="tri-toggle">
                       {([
                         { value: 'track', label: 'Track', title: 'Sample and note trigs only' },
-                        { value: 'both', label: 'All', title: 'Track and recorder trig grids' },
+                        { value: 'both', label: 'All', title: 'Track and recorder trigs together' },
                         { value: 'rec', label: 'Rec', title: 'Recorder trigs only' },
                       ] as const).map((opt) => (
                         <button
@@ -1881,6 +1895,28 @@ export function ProjectDetail() {
                       ))}
                     </div>
                   </div>
+
+                  {trigView === 'both' && (
+                    <div className="toggle-switch trig-view-toggle rec-layout-toggle">
+                      <span className="toggle-label">Rec trigs</span>
+                      <div className="tri-toggle">
+                        {([
+                          { value: 'rows', label: 'Rows', title: 'Recorder trigs on a thin row above each row of steps' },
+                          { value: 'merged', label: 'Merged', title: 'Recorder trigs inside the steps, with the track trigs' },
+                        ] as const).map((opt) => (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            className={`tri-toggle-option${recLayout === opt.value ? ' active' : ''}`}
+                            title={opt.title}
+                            onClick={() => setRecLayout(opt.value)}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   <label className={`toggle-switch ${isPending ? 'pending' : ''}`}>
                     <span className="toggle-label">Track settings</span>
@@ -2056,16 +2092,21 @@ export function ProjectDetail() {
                                 return tracksToDisplay.map((trackIndex) => {
                                   const trackData = pattern.tracks[trackIndex];
 
-                                  // Recorder trigs render on their own grid, as on the hardware.
-                                  // Hide empty gates each grid individually; with it off both
-                                  // grids are always displayed, even when empty.
+                                  // All shows recorder trigs on the track grid, next to the steps
+                                  // that play what they record: a thin row above each row of
+                                  // steps, or merged into the steps. Rec shows them on their own
+                                  // grid. Hide empty drops the recorder trigs of a track without
+                                  // any, and the card once nothing is left.
                                   const stepsInRange = trackData.steps.slice(0, pattern.length);
                                   const hasTrackTrigs = stepsInRange.some(
                                     (step: TrigStep) => step.trigger || step.trigless || step.oneshot || step.plock
                                   );
                                   const hasRecTrigs = stepsInRange.some((step: TrigStep) => step.recorder);
-                                  const showTrackGrid = trigView !== 'rec' && (!hideEmptyPatterns || hasTrackTrigs);
                                   const showRecGrid = trigView !== 'track' && (!hideEmptyPatterns || hasRecTrigs);
+                                  const showTrackGrid = trigView !== 'rec'
+                                    && (!hideEmptyPatterns || hasTrackTrigs || (trigView === 'both' && hasRecTrigs));
+                                  const recRows = trigView === 'both' && showRecGrid && recLayout === 'rows';
+                                  const recMerged = trigView === 'both' && showRecGrid && recLayout === 'merged';
 
                                   // Skip the card entirely when nothing is left to display
                                   if (!showTrackGrid && !showRecGrid) {
@@ -2213,13 +2254,42 @@ export function ProjectDetail() {
                                   const cardHidden = cardHiddenIndicators[cardKey] ?? [];
                                   const show = (key: string) => !hiddenIndicators.includes(key) && !cardHidden.includes(key);
 
+                                  // A recorder trig's R, followed by its sources when it does not
+                                  // record from all three
+                                  const recMark = (step: TrigStep) => {
+                                    const key = step.recorder_oneshot ? 'recorder-oneshot' : 'recorder';
+                                    if (!step.recorder || !show(key)) return null;
+                                    const only = partialRecSources(step);
+                                    return (
+                                      <span className="rec-mark">
+                                        <span className={`indicator-${key}`}>R</span>
+                                        {only && <span className="indicator-rec-sources">{only}</span>}
+                                      </span>
+                                    );
+                                  };
+
+                                  // A recorder trig cell: on the Rec view's own grid, or on the
+                                  // thin row above each row of steps in All
+                                  const recCell = (step: TrigStep) => (
+                                    <div
+                                      key={`rec-${step.step}`}
+                                      className={`pattern-step rec-step ${step.recorder ? 'has-trig' : ''} ${selectedStepNumber === step.step ? 'selected' : ''}`}
+                                      title={step.recorder ? `Step ${step.step + 1}\n${recTrigLabel(step)}` : `Step ${step.step + 1}`}
+                                      onClick={() => setSelectedStepNumber(step.step)}
+                                      style={{ cursor: 'pointer' }}
+                                    >
+                                      <div className="step-number">{step.step + 1}</div>
+                                      {step.recorder && <div className="step-indicators">{recMark(step)}</div>}
+                                    </div>
+                                  );
+
                                   return (
                                     <>
                                       {showTrackGrid && (
                                       <>
                                       {/* Grid */}
                                       <div className="pattern-grid track-grid">
-                                        {steps.map((step) => {
+                                        {steps.flatMap((step, i) => {
                                           const hasTrig = step.trigger || step.trigless || step.oneshot || step.plock;
                                           const trigTypes = [];
                                           if (step.trigger) trigTypes.push('trigger');
@@ -2245,25 +2315,31 @@ export function ProjectDetail() {
                                     if (step.velocity !== null) tooltipParts.push(`${trackData.track_type === "MIDI" ? "Velocity" : "Volume"}: ${step.velocity}`);
                                     if (step.plock_count > 0) tooltipParts.push(`P-Locks: ${step.plock_count}`);
                                     if (step.sample_slot !== null) tooltipParts.push(`Sample: ${step.sample_slot}`);
+                                    const mergedRec = recMerged && step.recorder;
+                                    if (mergedRec) tooltipParts.push(recTrigLabel(step));
 
                                     // Check if step has any data to display (p-locks, velocity, sample, notes, etc.)
                                     // For MIDI tracks, only show notes if there's a trigger (otherwise it's just showing default note on empty steps)
                                     const hasData = hasTrig || step.plock_count > 0 || step.velocity !== null ||
                                                     step.sample_slot !== null || (allNotes.length > 0 && (hasTrig || trackData.track_type !== "MIDI")) ||
                                                     step.trig_condition || step.trig_repeats > 0 || step.micro_timing ||
-                                                    step.swing || step.slide || step.oneshot;
+                                                    step.swing || step.slide || step.oneshot || mergedRec;
 
-                                    return (
+                                    const cell = (
                                       <div
                                         key={step.step}
-                                        className={`pattern-step ${hasTrig ? 'has-trig' : ''} ${trigTypes.join(' ')} ${selectedStepNumber === step.step ? 'selected' : ''}`}
+                                        className={`pattern-step ${hasTrig ? 'has-trig' : ''} ${mergedRec ? 'has-rec' : ''} ${trigTypes.join(' ')} ${selectedStepNumber === step.step ? 'selected' : ''}`}
                                         title={tooltipParts.join('\n')}
                                         onClick={() => setSelectedStepNumber(step.step)}
-                                        style={{ cursor: 'pointer' }}
+                                        // A row starts at the first column even after a short rec row
+                                        style={{ cursor: 'pointer', gridColumnStart: i % 16 === 0 ? 1 : undefined }}
                                       >
                                         <div className="step-number">{step.step + 1}</div>
                                         {hasData && (
                                           <div className="step-indicators">
+                                            {/* 0. Merged recorder trig, above the track trig as it records first */}
+                                            {mergedRec && recMark(step)}
+
                                             {/* 1. Trig indicators first */}
                                             {show('trigger') && step.trigger && !(trackData.track_type === "MIDI" && allNotes.length > 0) && <span className="indicator-trigger"><i className="fas fa-circle"></i></span>}
                                             {show('oneshot') && step.oneshot && <span className="indicator-oneshot"><i className="fas fa-circle"></i></span>}
@@ -2299,16 +2375,18 @@ export function ProjectDetail() {
                                         )}
                                       </div>
                                     );
+                                    // Rows: each row of 16 steps gets its recorder trigs on a thin row above it
+                                    return recRows && i % 16 === 0 ? [...steps.slice(i, i + 16).map((s) => recCell(s)), cell] : [cell];
                                   })}
                                 </div>
 
                                 {/* Legend: only indicators actually used and not globally
                                     hidden. Clicking a badge hides/shows that indicator for
                                     this pattern card only. */}
-                                {INDICATOR_DEFS.some((def) => usedIndicators.has(def.key) && !REC_INDICATOR_KEYS.includes(def.key)) && (
+                                {INDICATOR_DEFS.some((def) => usedIndicators.has(def.key) && (showRecGrid || !REC_INDICATOR_KEYS.includes(def.key))) && (
                                   <div className="pattern-grid-legend">
                                     {INDICATOR_DEFS
-                                      .filter((def) => usedIndicators.has(def.key) && !REC_INDICATOR_KEYS.includes(def.key) && !hiddenIndicators.includes(def.key))
+                                      .filter((def) => usedIndicators.has(def.key) && (showRecGrid || !REC_INDICATOR_KEYS.includes(def.key)) && !hiddenIndicators.includes(def.key))
                                       .map((def) => (
                                         <button
                                           key={def.key}
@@ -2341,6 +2419,8 @@ export function ProjectDetail() {
                                         {selectedStep.trigless && <div className="param-item"><span>Trig Type:</span> Trigless</div>}
                                         {selectedStep.plock && <div className="param-item"><span>Trig Type:</span> Trigless Lock</div>}
                                         {selectedStep.oneshot && <div className="param-item"><span>One-Shot:</span> Yes</div>}
+                                        {showRecGrid && selectedStep.recorder && <div className="param-item"><span>Recorder Trig:</span> {selectedStep.recorder_oneshot ? 'Yes (One-Shot)' : 'Yes'}</div>}
+                                        {showRecGrid && selectedStep.recorder_sources?.length ? <div className="param-item"><span>Rec Sources:</span> {selectedStep.recorder_sources.join(', ')}</div> : null}
                                         {selectedStep.swing && <div className="param-item"><span>Swing:</span> Yes</div>}
                                         {selectedStep.slide && <div className="param-item"><span>Slide:</span> Yes</div>}
                                         {selectedStep.trig_condition && <div className="param-item"><span>Condition:</span> {selectedStep.trig_condition}</div>}
@@ -2438,30 +2518,11 @@ export function ProjectDetail() {
                                 </>
                                 )}
 
-                                {/* Recorder trig grid: separate from the track trigs,
-                                    as on the hardware */}
-                                {showRecGrid && (
+                                {/* Rec view: recorder trigs on their own grid, as on the hardware */}
+                                {trigView === 'rec' && showRecGrid && (
                                   <>
                                     <div className="pattern-grid rec-grid">
-                                      {steps.map((step) => (
-                                        <div
-                                          key={step.step}
-                                          className={`pattern-step ${step.recorder ? 'has-trig' : ''} ${selectedStepNumber === step.step ? 'selected' : ''}`}
-                                          title={step.recorder
-                                            ? `Step ${step.step + 1}\n${step.recorder_oneshot ? 'One-shot recorder trig' : 'Recorder trig'}`
-                                            : `Step ${step.step + 1}`}
-                                          onClick={() => setSelectedStepNumber(step.step)}
-                                          style={{ cursor: 'pointer' }}
-                                        >
-                                          <div className="step-number">{step.step + 1}</div>
-                                          {step.recorder && (
-                                            <div className="step-indicators">
-                                              {show('recorder') && !step.recorder_oneshot && <span className="indicator-recorder">R</span>}
-                                              {show('recorder-oneshot') && step.recorder_oneshot && <span className="indicator-recorder-oneshot">R</span>}
-                                            </div>
-                                          )}
-                                        </div>
-                                      ))}
+                                      {steps.map((step) => recCell(step))}
                                     </div>
                                     {INDICATOR_DEFS.some((def) => usedIndicators.has(def.key) && REC_INDICATOR_KEYS.includes(def.key)) && (
                                       <div className="pattern-grid-legend rec-grid-legend">
@@ -2496,6 +2557,9 @@ export function ProjectDetail() {
                                               <div className="param-item">
                                                 <span>Recorder Trig:</span> {selectedStep.recorder ? (selectedStep.recorder_oneshot ? 'Yes (One-Shot)' : 'Yes') : 'No'}
                                               </div>
+                                              {selectedStep.recorder_sources?.length ? (
+                                                <div className="param-item"><span>Rec Sources:</span> {selectedStep.recorder_sources.join(', ')}</div>
+                                              ) : null}
                                             </div>
                                           </div>
                                         </div>

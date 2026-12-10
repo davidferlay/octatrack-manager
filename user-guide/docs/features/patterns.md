@@ -22,15 +22,22 @@ Each pattern is displayed as a grid of steps. It matches the global or per-track
 
 ### Recorder Trigs
 
-Just like on the Octatrack itself, recorder trigs are displayed separately from the track's sample/note trigs, on their own grid below the main grid. A red **R** marks a recorder trig; a yellow **R** marks a One-Shot recorder trig.
+A red **R** marks a recorder trig; a yellow **R** marks a One-Shot recorder trig.
 
-The **Trigs** control next to the bank selector picks which grids are displayed:
+A recorder trig samples from all three sources (INAB, INCD and SRC3) unless some are switched off for that trig on the Octatrack (hold its [TRIG] key and press [REC1], [REC2] or [REC3]). Then the sources it still samples from follow the **R** in small letters, for example **R** SRC3. The step's tooltip and details panel (**Rec Sources**) name them too.
+
+The **Trigs** control next to the bank selector picks which trigs are displayed:
 
 - **Track:** Sample and note trigs only.
-- **All:** The track grid plus the recorder grid.
-- **Rec:** Recorder trigs only.
+- **All:** Both, on the same grid, so a recorder trig sits next to the steps that play back what it records.
+- **Rec:** Recorder trigs only, on their own grid, as on the Octatrack itself.
 
-With **Hide empty** off, the selected grids are always displayed, even when empty. With **Hide empty** on, each empty grid is hidden individually (for example an empty recorder grid disappears while the track grid stays), and a pattern vanishes entirely when nothing is left to display.
+In **All**, the **Rec trigs** control picks where the recorder trigs go:
+
+- **Rows:** A thin row above each row of steps, so the two kinds of trig stay apart but line up step by step.
+- **Merged:** Inside the steps, above the track trig indicators. A step holding only a recorder trig gets a red border.
+
+With **Hide empty** off, the selected trigs are always displayed, even when there are none. With **Hide empty** on, the recorder trigs of a track that has none are left out (the rec rows of **All** and the grid of **Rec**), and a pattern vanishes entirely when nothing is left to display. A track holding only recorder trigs still shows in **All**.
 
 ### Specialized Indicators
 - **↗:** Slide trigger
@@ -59,7 +66,7 @@ With every trig type, lock and modifier displayed at once, busy patterns can get
 
 Click on any step in the grid to open the **Parameter Details Panel**. This panel shows you every single piece of data associated with that specific trigger.
 
-Each grid has its own panel below it: the track grid's panel covers the sample/note trig data, while the recorder grid's panel reports the recorder trig state of the selected step. Selecting a step highlights it on both grids - orange on the track grid, red on the recorder grid.
+In **All**, the panel also lists the step's recorder trig, if it has one. In **Rec**, the recorder grid has its own panel, which reports the recorder trig state of the selected step. The selected step is highlighted in orange on the track trigs and in red on the recorder trigs.
 
 - **Notes & Chords:** For MIDI tracks, it shows the exact notes and even detects common chord types.
 - **P-Lock Values:** Lists every parameter lock and its exact value.
