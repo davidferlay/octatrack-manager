@@ -1591,6 +1591,7 @@ fn sort_slots_impl(
         slot_reorganise::SortOrder::DurationDesc => "duration, longest first",
         slot_reorganise::SortOrder::DurationAsc => "duration, shortest first",
         slot_reorganise::SortOrder::FolderThenName => "folder, then name",
+        slot_reorganise::SortOrder::Shuffle(_) => "chance, folders kept apart",
     };
     let words = format!("Sort {} slots by {}", pool_word(pool), by);
     slot_reorganise::apply_plan(path, pool, &plan, |paths| {

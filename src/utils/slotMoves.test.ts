@@ -90,6 +90,10 @@ describe('sortNotice', () => {
       message: '5 slots renumbered, sorted by file name (Z to A), 2 slots pushed down (F006-F007 now F008-F009)', kind: 'warning',
     })
   })
+  it('uses the wording an order brings', () => {
+    expect(sortNotice(report({ moves: [[2, 1], [1, 2]] }), 'Shuffle', 'F', 'shuffled with folders kept apart').message)
+      .toBe('2 slots renumbered, shuffled with folders kept apart')
+  })
   it('counts one renumbered slot in the singular', () => {
     expect(sortNotice(report({ moves: [[2, 1]] }), 'Duration (longest first)', 'S').message).toBe('1 slot renumbered, sorted by duration (longest first)')
   })
@@ -97,7 +101,7 @@ describe('sortNotice', () => {
 
 describe('SORT_ORDERS', () => {
   it('matches the ids the backend parses', () => {
-    expect(SORT_ORDERS.map(o => o.id)).toEqual(['name-asc', 'name-desc', 'duration-desc', 'duration-asc', 'folder-name'])
+    expect(SORT_ORDERS.map(o => o.id)).toEqual(['name-asc', 'name-desc', 'duration-desc', 'duration-asc', 'folder-name', 'shuffle'])
   })
 })
 

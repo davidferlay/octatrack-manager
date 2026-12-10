@@ -1001,9 +1001,9 @@ export function SampleSlotsTable({ slots, slotPrefix, tableType, projectPath, pr
 
   // Tidy sorts the whole list, or only a continuous run of selected slots when asked to.
   const tidySlots = useCallback((orderId: string, onlyRun: boolean) => {
-    const orderLabel = SORT_ORDERS.find(o => o.id === orderId)?.label ?? orderId;
+    const order = SORT_ORDERS.find(o => o.id === orderId);
     const selection = onlyRun && continuousRun(selectedSlots) ? [...selectedSlots].sort((a, b) => a - b) : null;
-    return applyReorganise('sort_sample_slots', { order: orderId, selection }, 'Sorting slots...', r => sortNotice(r, orderLabel, prefix));
+    return applyReorganise('sort_sample_slots', { order: orderId, selection }, 'Sorting slots...', r => sortNotice(r, order?.label ?? orderId, prefix, order?.notice));
   }, [applyReorganise, selectedSlots, prefix]);
 
   // Pressing a row and moving past the drag distance while dragging is off (another sort,

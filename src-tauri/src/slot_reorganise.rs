@@ -130,6 +130,8 @@ pub enum SortOrder {
     DurationDesc,
     DurationAsc,
     FolderThenName,
+    /// Random order, a new one each Sort; the seed makes it testable.
+    Shuffle(u64),
 }
 
 impl SortOrder {
@@ -140,6 +142,10 @@ impl SortOrder {
             "duration-desc" => Some(SortOrder::DurationDesc),
             "duration-asc" => Some(SortOrder::DurationAsc),
             "folder-name" => Some(SortOrder::FolderThenName),
+            "shuffle" => Some(SortOrder::Shuffle(std::hash::BuildHasher::hash_one(
+                &std::collections::hash_map::RandomState::new(),
+                0u8,
+            ))),
             _ => None,
         }
     }
@@ -183,6 +189,7 @@ fn compare(a: &SortEntry, b: &SortEntry, order: SortOrder) -> Ordering {
                 (None, None) => by_name,
             }
         }
+        SortOrder::Shuffle(_) => unreachable!("a shuffle is drawn, not compared"),
     };
     primary.then(a.slot.cmp(&b.slot))
 }
@@ -203,10 +210,92 @@ pub fn plan_sort(
     let Some(first) = chosen.iter().map(|e| e.slot).min() else {
         return Err("No sample slot to sort".to_string());
     };
-    chosen.sort_by(|a, b| compare(a, b, order));
+    match order {
+        SortOrder::Shuffle(seed) => chosen = shuffle_spread(chosen, seed),
+        _ => chosen.sort_by(|a, b| compare(a, b, order)),
+    }
     let block: Vec<u8> = chosen.iter().map(|e| e.slot).collect();
     let target = if selection.is_some() { first } else { 1 };
     place_block(taken, &block, target)
+}
+
+/// splitmix64: plenty for shuffling 128 slots, and no dependency.
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        ((z ^ (z >> 31)) % n as u64) as usize
+    }
+}
+
+/// A random order in which samples from the same folder never sit side by side when that is
+/// possible, so scrolling the list or a sample lock on the device always lands somewhere new.
+/// Each pick is random, weighted by how many samples each folder has left, among the folders
+/// that keep a spread-out finish possible. Slots with only attributes go last, as in every sort.
+fn shuffle_spread(entries: Vec<&SortEntry>, seed: u64) -> Vec<&SortEntry> {
+    let mut rng = Rng(seed);
+    let (named, bare): (Vec<&SortEntry>, Vec<&SortEntry>) =
+        entries.into_iter().partition(|e| e.path.is_some());
+    let mut folders: BTreeMap<String, Vec<&SortEntry>> = BTreeMap::new();
+    for e in named {
+        let folder = split_path(e.path.as_deref().unwrap_or_default()).0;
+        folders.entry(folder).or_default().push(e);
+    }
+    let mut groups: Vec<Vec<&SortEntry>> = folders.into_values().collect();
+    for g in &mut groups {
+        for i in (1..g.len()).rev() {
+            g.swap(i, rng.below(i + 1));
+        }
+    }
+    // Spreading the remaining `n` after taking from `g` is possible when no folder holds more
+    // than half of them, and the one just used (it cannot come next) no more than half rounded down
+    let spreadable = |groups: &[Vec<&SortEntry>], g: usize, n: usize| {
+        groups.iter().enumerate().all(|(h, v)| {
+            let left = v.len() - usize::from(h == g);
+            2 * left <= n - 1 + usize::from(h != g)
+        })
+    };
+    let mut out = Vec::new();
+    let mut last = None;
+    let mut n: usize = groups.iter().map(Vec::len).sum();
+    while n > 0 {
+        let open: Vec<usize> = (0..groups.len())
+            .filter(|&g| !groups[g].is_empty())
+            .collect();
+        let others: Vec<usize> = open.iter().copied().filter(|&g| Some(g) != last).collect();
+        let spread: Vec<usize> = others
+            .iter()
+            .copied()
+            .filter(|&g| spreadable(&groups, g, n))
+            .collect();
+        // Too many from one folder to keep them all apart: still avoid the one just used
+        let pool = [spread, others, open]
+            .into_iter()
+            .find(|c| !c.is_empty())
+            .unwrap_or_default();
+        let mut r = rng.below(pool.iter().map(|&g| groups[g].len()).sum());
+        let g = pool
+            .into_iter()
+            .find(|&g| {
+                let w = groups[g].len();
+                if r < w {
+                    true
+                } else {
+                    r -= w;
+                    false
+                }
+            })
+            .unwrap_or_default();
+        out.extend(groups[g].pop());
+        last = Some(g);
+        n -= 1;
+    }
+    out.extend(bare);
+    out
 }
 
 /// Which of the two sample slot lists a move or sort works on.
@@ -893,6 +982,73 @@ mod tests {
         assert_eq!(p.moves, vec![(2, 1), (3, 2), (4, 3)]);
     }
 
+    fn folder_of(e: &[SortEntry], slot: u8) -> String {
+        let path = e.iter().find(|x| x.slot == slot).unwrap().path.as_deref();
+        split_path(path.unwrap_or_default()).0
+    }
+
+    /// Slot order after a shuffle: old slot numbers in their new order.
+    fn shuffled(t: &BTreeSet<u8>, e: &[SortEntry], seed: u64) -> Vec<u8> {
+        let p = plan_sort(t, e, SortOrder::Shuffle(seed), None).unwrap();
+        let mut at: BTreeMap<u8, u8> = t.iter().map(|&s| (s, s)).collect();
+        for (old, new) in p.moves {
+            at.insert(old, new);
+        }
+        let mut order: Vec<(u8, u8)> = at.into_iter().map(|(old, new)| (new, old)).collect();
+        order.sort();
+        order.into_iter().map(|(_, old)| old).collect()
+    }
+
+    #[test]
+    fn shuffle_keeps_folders_apart_and_varies_with_the_seed() {
+        // 4 kicks, 3 snares, 2 hats, 1 loop: spreadable, 4 <= 10 / 2
+        let mut list = vec![];
+        for (i, f) in [
+            "kick", "kick", "kick", "kick", "snare", "snare", "snare", "hat", "hat", "loop",
+        ]
+        .iter()
+        .enumerate()
+        {
+            list.push((i as u8 * 3 + 2, format!("{f}/{i}.wav")));
+        }
+        let pairs: Vec<(u8, &str)> = list.iter().map(|(s, p)| (*s, p.as_str())).collect();
+        let (t, e) = named(&pairs);
+        let mut orders = BTreeSet::new();
+        for seed in 0..200 {
+            let order = shuffled(&t, &e, seed);
+            let mut sorted = order.clone();
+            sorted.sort();
+            assert_eq!(sorted, t.iter().copied().collect::<Vec<_>>(), "seed {seed}");
+            for w in order.windows(2) {
+                assert_ne!(
+                    folder_of(&e, w[0]),
+                    folder_of(&e, w[1]),
+                    "seed {seed}: {order:?}"
+                );
+            }
+            orders.insert(order);
+        }
+        assert!(orders.len() > 150, "only {} different orders", orders.len());
+        assert_eq!(shuffled(&t, &e, 7), shuffled(&t, &e, 7));
+    }
+
+    #[test]
+    fn shuffle_of_one_crowded_folder_still_uses_every_slot_and_packs_bare_slots_last() {
+        let (t, mut e) = named(&[
+            (1, "a/1.wav"),
+            (2, "a/2.wav"),
+            (3, "a/3.wav"),
+            (4, "b/1.wav"),
+        ]);
+        let mut t = t;
+        t.insert(9);
+        e.push(entry(9, None, None));
+        let order = shuffled(&t, &e, 3);
+        assert_eq!(order.len(), 5);
+        assert_eq!(order[4], 9);
+        assert_eq!(order.iter().copied().collect::<BTreeSet<_>>(), t);
+    }
+
     #[test]
     fn sort_ids_parse() {
         assert_eq!(
@@ -900,6 +1056,13 @@ mod tests {
             Some(SortOrder::FolderThenName)
         );
         assert_eq!(SortOrder::parse("nope"), None);
+        // Each Sort draws a new shuffle
+        let (Some(SortOrder::Shuffle(a)), Some(SortOrder::Shuffle(b))) =
+            (SortOrder::parse("shuffle"), SortOrder::parse("shuffle"))
+        else {
+            panic!("shuffle does not parse");
+        };
+        assert_ne!(a, b);
     }
 }
 

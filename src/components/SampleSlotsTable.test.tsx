@@ -1531,7 +1531,7 @@ describe('SampleSlotsTable — reorganising slots, layout and wording', () => {
     await user.click(screen.getByRole('button', { name: /Tidy/ }))
     const choices = screen.getAllByRole('radio')
     expect(choices.map(c => c.getAttribute('aria-label'))).toEqual([
-      'File name (A to Z)', 'File name (Z to A)', 'Duration (longest first)', 'Duration (shortest first)', 'Folder, then file name',
+      'File name (A to Z)', 'File name (Z to A)', 'Duration (longest first)', 'Duration (shortest first)', 'Folder, then file name', 'Shuffle',
     ])
     choices.forEach(c => expect(c.getAttribute('title')).toBeTruthy())
     expect(choices[0]).toHaveAttribute('aria-checked', 'true')

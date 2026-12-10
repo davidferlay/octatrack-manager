@@ -12,7 +12,7 @@ export interface SlotMoveReport {
 type Prefix = 'F' | 'S'
 
 /** Sort orders the backend parses; ids must match its parser. */
-export const SORT_ORDERS: { id: string; label: string; hint: string; tip: string; icon: string }[] = [
+export const SORT_ORDERS: { id: string; label: string; hint: string; tip: string; icon: string; notice?: string }[] = [
   {
     id: 'name-asc', label: 'File name (A to Z)', hint: 'Alphabetical', icon: 'fa-arrow-down-a-z',
     tip: 'By sample file name, A first. Folders and letter case are ignored.',
@@ -32,6 +32,11 @@ export const SORT_ORDERS: { id: string; label: string; hint: string; tip: string
   {
     id: 'folder-name', label: 'Folder, then file name', hint: 'Grouped by folder', icon: 'fa-folder-tree',
     tip: 'Samples from the same folder side by side, folders A to Z, then file names A to Z inside each folder.',
+  },
+  {
+    id: 'shuffle', label: 'Shuffle', hint: 'Folders kept apart, new draw each time', icon: 'fa-shuffle',
+    notice: 'shuffled with folders kept apart',
+    tip: 'A random order, new each time you sort. Samples from the same folder never sit side by side when that is possible, so scrolling the slots or a sample lock always lands on something from elsewhere. Undo brings the last order back.',
   },
 ]
 
@@ -112,12 +117,16 @@ export function moveNotice(report: SlotMoveReport, prefix: Prefix): { message: s
 }
 
 /**
- * Message for a Tidy; `orderLabel` is the human label from SORT_ORDERS. A selection sort
+ * Message for a Tidy; `orderLabel` is the human label from SORT_ORDERS, `notice` its own wording
+ * when "sorted by <label>" does not read well. A selection sort
  * that pushes slots outside the selection down is a warning, as for a move.
  */
-export function sortNotice(report: SlotMoveReport, orderLabel: string, prefix: Prefix): { message: string; kind: 'info' | 'warning' } {
+export function sortNotice(
+  report: SlotMoveReport, orderLabel: string, prefix: Prefix, notice?: string,
+): { message: string; kind: 'info' | 'warning' } {
   if (report.moves.length === 0) return { message: 'Already in that order', kind: 'info' }
-  const message = `${plural(report.moves.length, 'slot')} renumbered, sorted by ${orderLabel[0].toLowerCase()}${orderLabel.slice(1)}`
+  const how = notice ?? `sorted by ${orderLabel[0].toLowerCase()}${orderLabel.slice(1)}`
+  const message = `${plural(report.moves.length, 'slot')} renumbered, ${how}`
   if (report.pushed.length === 0) return { message, kind: 'info' }
   return { message: message + pushedPart(report.pushed, prefix), kind: 'warning' }
 }

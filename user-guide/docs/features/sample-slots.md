@@ -219,6 +219,7 @@ There are four ways to do it:
     - Hovering or dragging the slider shows the slot it points at, and what it holds, above the thumb. It works with any sort or filter.
 - **Tidy** in the toolbar (Edit mode only) sorts the list:
     - Choose between several sorting modes: File name (A to Z), File name (Z to A), Duration (longest first), Duration (shortest first), or Folder/file name.
+    - Shuffle puts the slots in a random order, a new one each time. Samples from the same folder are kept apart wherever possible, so scrolling the slots or a sample lock on the Octatrack always lands on something different. Undo brings the previous order back.
     - When the selection is one continuous run of slots (for example made with <kbd>Shift</kbd>-click), an option is available to apply sorting only to selection, instead of all slots.
 
 What follows a moved slot:
