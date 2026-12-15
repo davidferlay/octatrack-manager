@@ -69,7 +69,7 @@ pub enum PatternEdit {
 
 /// Stored value = N x 24 + floor(2.5 x d + 0.5) for N.d BPM, big-endian.
 pub fn tempo_bytes(tenths: u16) -> [u8; 2] {
-    let v = (tenths / 10) * 24 + (5 * (tenths % 10) + 1) / 2;
+    let v = (tenths / 10) * 24 + (5 * (tenths % 10)).div_ceil(2);
     v.to_be_bytes()
 }
 

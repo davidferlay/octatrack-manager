@@ -26,6 +26,8 @@ pub struct ProjectMetadata {
     /// playing pattern runs before a cued one starts, for every pattern that has
     /// not unchecked USE PRJ SET. 0 is the device's PAT.LEN default.
     pub pattern_chain_behavior: u8,
+    /// PATTERN_TEMPO_ENABLED: patterns play at their own tempo instead of the project's.
+    pub pattern_tempo_enabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -138,7 +140,7 @@ pub struct PerTrackSettings {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TrackSettings {
-    pub start_silent: bool,
+    pub start_silent: String, // "AUTO" (255), "NO" (0), "YES" (1), else the number
     pub plays_free: bool,
     pub trig_mode: String,  // "ONE", "ONE2", "HOLD"
     pub trig_quant: String, // Quantization setting
@@ -226,6 +228,32 @@ pub struct TrigStep {
     pub midi_plocks: Option<MidiParameterLocks>, // MIDI parameter locks (MIDI tracks only)
 }
 
+/// Per-pattern settings as stored, for the pattern editor.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PatternSettingsRaw {
+    pub part: u8,
+    pub scale_mode: u8,
+    pub master_len: u8,
+    pub master_scale: u8,
+    pub master_len_per_track: Option<u16>, // 2-1024, None = INF
+    pub master_scale_per_track: u8,
+    pub chain: u8,
+    pub tempo_tenths: u16,
+}
+
+/// Per-track pattern settings as stored, for the pattern editor.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TrackSettingsRaw {
+    pub start_silent: u8,
+    pub plays_free: bool,
+    pub trig_mode: u8,
+    pub trig_quant: u8,
+    pub oneshot_trk: bool,
+    pub per_track_len: u8,
+    pub per_track_scale: u8,
+    pub swing: u8,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TrackInfo {
     pub track_id: u8,
@@ -234,6 +262,7 @@ pub struct TrackInfo {
     pub per_track_len: Option<u8>,       // Track length in per-track mode
     pub per_track_scale: Option<String>, // Track scale in per-track mode
     pub pattern_settings: TrackSettings,
+    pub raw_settings: TrackSettingsRaw,
     pub trig_counts: TrigCounts,          // Per-track trig statistics
     pub steps: Vec<TrigStep>,             // Per-step trig information (64 steps)
     pub default_note: Option<u8>,         // Default note for MIDI tracks (0-127)
@@ -253,12 +282,13 @@ pub struct Pattern {
     /// The Pattern's own chain-after value, as stored. `None` when the Pattern
     /// defers to the Project setting (the device writes 255 = N/A there).
     pub chain_after: Option<u8>,
-    pub tempo_info: Option<String>, // Pattern tempo if set, or None if using project tempo
-    pub active_tracks: u8,          // Number of tracks with at least one trigger trig
-    pub trig_counts: TrigCounts,    // Detailed trig statistics
+    pub tempo_info: Option<String>, // Pattern tempo, e.g. "121.5 BPM" (cut to a tenth)
+    pub raw_settings: PatternSettingsRaw,
+    pub active_tracks: u8, // Number of tracks with at least one trigger trig
+    pub trig_counts: TrigCounts, // Detailed trig statistics
     pub per_track_settings: Option<PerTrackSettings>, // Settings for per-track mode
-    pub has_swing: bool,            // Whether pattern has any swing trigs
-    pub tracks: Vec<TrackInfo>,     // Per-track information
+    pub has_swing: bool,   // Whether pattern has any swing trigs
+    pub tracks: Vec<TrackInfo>, // Per-track information
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -631,6 +661,7 @@ pub fn read_project_metadata(project_path: &str) -> Result<ProjectMetadata, Stri
         Ok(project) => {
             // Extract tempo
             let tempo = project.settings.tempo.tempo as f32;
+            let pattern_tempo_enabled = project.settings.tempo.pattern_tempo_enabled;
 
             // Extract time signature
             let numerator = project.settings.control.metronome.metronome_time_signature + 1;
@@ -1014,6 +1045,7 @@ pub fn read_project_metadata(project_path: &str) -> Result<ProjectMetadata, Stri
                 sample_slots,
                 os_version,
                 pattern_chain_behavior,
+                pattern_tempo_enabled,
             })
         }
         Err(e) => Err(format!("Failed to read project file: {:?}", e)),
@@ -1871,15 +1903,29 @@ fn read_project_banks_internal(
                             None
                         };
 
-                        // Calculate BPM from tempo bytes
-                        // Formula: BPM = (tempo_1 + 1) * 10
-                        // Default values are tempo_1: 11, tempo_2: 64 (= 120 BPM)
-                        let bpm = (pattern.tempo_1 as u32 + 1) * 10;
-                        let tempo_info = if pattern.tempo_1 != 11 || pattern.tempo_2 != 64 {
-                            // Pattern has custom tempo
-                            Some(format!("{} BPM", bpm))
-                        } else {
-                            None
+                        let tempo_tenths =
+                            crate::pattern_edit::tempo_tenths([pattern.tempo_1, pattern.tempo_2]);
+                        let tempo_info =
+                            Some(format!("{}.{} BPM", tempo_tenths / 10, tempo_tenths % 10));
+
+                        let raw_settings = PatternSettingsRaw {
+                            part: pattern.part_assignment,
+                            scale_mode: pattern.scale.scale_mode,
+                            master_len: pattern.scale.master_len,
+                            master_scale: pattern.scale.master_scale,
+                            master_len_per_track: match pattern
+                                .scale
+                                .master_len_per_track_multiplier
+                            {
+                                255 => None,
+                                4 => Some(1024),
+                                m => {
+                                    Some(m as u16 * 256 + pattern.scale.master_len_per_track as u16)
+                                }
+                            },
+                            master_scale_per_track: pattern.scale.master_scale_per_track,
+                            chain: pattern.chain_behaviour.use_pattern_setting,
+                            tempo_tenths,
                         };
 
                         // Extract per-track information
@@ -2193,11 +2239,28 @@ fn read_project_banks_internal(
                                 per_track_len,
                                 per_track_scale,
                                 pattern_settings: TrackSettings {
-                                    start_silent: audio_track.pattern_settings.start_silent != 255,
+                                    start_silent: match audio_track.pattern_settings.start_silent {
+                                        255 => "AUTO".to_string(),
+                                        0 => "NO".to_string(),
+                                        1 => "YES".to_string(),
+                                        n => n.to_string(),
+                                    },
                                     plays_free: audio_track.pattern_settings.plays_free != 0,
                                     trig_mode,
                                     trig_quant,
                                     oneshot_trk: audio_track.pattern_settings.oneshot_trk != 0,
+                                },
+                                raw_settings: TrackSettingsRaw {
+                                    start_silent: audio_track.pattern_settings.start_silent,
+                                    plays_free: audio_track.pattern_settings.plays_free != 0,
+                                    trig_mode: audio_track.pattern_settings.trig_mode,
+                                    trig_quant: audio_track.pattern_settings.trig_quant,
+                                    oneshot_trk: audio_track.pattern_settings.oneshot_trk != 0,
+                                    per_track_len: audio_track.scale_per_track_mode.per_track_len,
+                                    per_track_scale: audio_track
+                                        .scale_per_track_mode
+                                        .per_track_scale,
+                                    swing: audio_track.swing_amount,
                                 },
                                 trig_counts: TrigCounts {
                                     trigger: track_trigger_count,
@@ -2483,11 +2546,28 @@ fn read_project_banks_internal(
                                 per_track_len,
                                 per_track_scale,
                                 pattern_settings: TrackSettings {
-                                    start_silent: midi_track.pattern_settings.start_silent != 255,
+                                    start_silent: match midi_track.pattern_settings.start_silent {
+                                        255 => "AUTO".to_string(),
+                                        0 => "NO".to_string(),
+                                        1 => "YES".to_string(),
+                                        n => n.to_string(),
+                                    },
                                     plays_free: midi_track.pattern_settings.plays_free != 0,
                                     trig_mode,
                                     trig_quant,
                                     oneshot_trk: midi_track.pattern_settings.oneshot_trk != 0,
+                                },
+                                raw_settings: TrackSettingsRaw {
+                                    start_silent: midi_track.pattern_settings.start_silent,
+                                    plays_free: midi_track.pattern_settings.plays_free != 0,
+                                    trig_mode: midi_track.pattern_settings.trig_mode,
+                                    trig_quant: midi_track.pattern_settings.trig_quant,
+                                    oneshot_trk: midi_track.pattern_settings.oneshot_trk != 0,
+                                    per_track_len: midi_track.scale_per_track_mode.per_track_len,
+                                    per_track_scale: midi_track
+                                        .scale_per_track_mode
+                                        .per_track_scale,
+                                    swing: midi_track.swing_amount,
                                 },
                                 trig_counts: TrigCounts {
                                     trigger: track_trigger_count,
@@ -2518,6 +2598,7 @@ fn read_project_banks_internal(
                             chain_mode,
                             chain_after,
                             tempo_info,
+                            raw_settings,
                             active_tracks,
                             trig_counts,
                             per_track_settings,
@@ -28164,6 +28245,227 @@ pub(crate) mod tests {
                 permuted,
                 "copy_bank must carry the source's Pattern -> Part mapping across"
             );
+        }
+    }
+
+    mod pattern_settings_reading {
+        use super::*;
+
+        fn pattern(project: &TestProject, n: usize) -> Pattern {
+            read_single_bank(&project.path, 0).unwrap().unwrap().parts[0].patterns[n].clone()
+        }
+
+        #[test]
+        fn raw_pattern_settings_are_the_stored_codes() {
+            let project = TestProject::with_modified_bank(0, |bank| {
+                let p = &mut bank.patterns.0[0];
+                p.part_assignment = 2;
+                p.scale.scale_mode = 1;
+                p.scale.master_len_per_track_multiplier = 1;
+                p.scale.master_len_per_track = 44;
+                p.scale.master_scale_per_track = 5;
+                p.chain_behaviour.use_pattern_setting = 8;
+                p.tempo_1 = 11;
+                p.tempo_2 = 101;
+            });
+            let raw = pattern(&project, 0).raw_settings;
+            assert_eq!(raw.part, 2);
+            assert_eq!(raw.scale_mode, 1);
+            assert_eq!(raw.master_len_per_track, Some(300));
+            assert_eq!(raw.master_scale_per_track, 5);
+            assert_eq!(raw.chain, 8);
+            assert_eq!(raw.tempo_tenths, 1215);
+        }
+
+        #[test]
+        fn master_length_inf_reads_as_none() {
+            let project = TestProject::with_modified_bank(0, |bank| {
+                let s = &mut bank.patterns.0[0].scale;
+                s.master_len_per_track_multiplier = 255;
+                s.master_len_per_track = 255;
+                let s = &mut bank.patterns.0[1].scale;
+                s.master_len_per_track_multiplier = 4;
+                s.master_len_per_track = 0;
+            });
+            assert_eq!(pattern(&project, 0).raw_settings.master_len_per_track, None);
+            assert_eq!(
+                pattern(&project, 1).raw_settings.master_len_per_track,
+                Some(1024)
+            );
+        }
+
+        #[test]
+        fn raw_track_settings_cover_audio_and_midi() {
+            let project = TestProject::with_modified_bank(0, |bank| {
+                let t = &mut bank.patterns.0[0].audio_track_trigs.0[1];
+                t.swing_amount = 15;
+                t.pattern_settings.trig_quant = 255;
+                t.pattern_settings.plays_free = 1;
+                t.pattern_settings.trig_mode = 2;
+                t.pattern_settings.oneshot_trk = 1;
+                t.scale_per_track_mode.per_track_len = 33;
+                t.scale_per_track_mode.per_track_scale = 4;
+                let m = &mut bank.patterns.0[0].midi_track_trigs.0[0];
+                m.pattern_settings.start_silent = 0;
+                m.swing_amount = 20;
+            });
+            let p = pattern(&project, 0);
+            let a = &p.tracks[1];
+            assert_eq!(a.track_id, 1);
+            let r = &a.raw_settings;
+            assert_eq!((r.swing, r.trig_quant, r.plays_free), (15, 255, true));
+            assert_eq!((r.trig_mode, r.oneshot_trk), (2, true));
+            assert_eq!((r.per_track_len, r.per_track_scale), (33, 4));
+            let m = &p.tracks[8];
+            assert_eq!(m.track_id, 8);
+            assert_eq!(m.raw_settings.start_silent, 0);
+            assert_eq!(m.raw_settings.swing, 20);
+            assert_eq!(m.pattern_settings.start_silent, "NO");
+        }
+
+        #[test]
+        fn start_silent_reads_auto_no_yes() {
+            let project = TestProject::with_modified_bank(0, |bank| {
+                let t = &mut bank.patterns.0[0].audio_track_trigs.0;
+                t[0].pattern_settings.start_silent = 255;
+                t[1].pattern_settings.start_silent = 0;
+                t[2].pattern_settings.start_silent = 1;
+            });
+            let p = pattern(&project, 0);
+            let got: Vec<&str> = (0..3)
+                .map(|i| p.tracks[i].pattern_settings.start_silent.as_str())
+                .collect();
+            assert_eq!(got, ["AUTO", "NO", "YES"]);
+        }
+
+        #[test]
+        fn pattern_tempo_is_cut_to_a_tenth() {
+            let project = TestProject::with_modified_bank(0, |bank| {
+                bank.patterns.0[0].tempo_1 = 11;
+                bank.patterns.0[0].tempo_2 = 82;
+            });
+            assert_eq!(
+                pattern(&project, 0).tempo_info.as_deref(),
+                Some("120.7 BPM")
+            );
+            assert_eq!(
+                pattern(&project, 1).tempo_info.as_deref(),
+                Some("120.0 BPM")
+            );
+        }
+
+        #[test]
+        fn metadata_reports_the_tempo_mode() {
+            let project = TestProject::new();
+            assert!(
+                !read_project_metadata(&project.path)
+                    .unwrap()
+                    .pattern_tempo_enabled
+            );
+            save_pattern_tempo_mode(&project.path, true).unwrap();
+            assert!(
+                read_project_metadata(&project.path)
+                    .unwrap()
+                    .pattern_tempo_enabled
+            );
+        }
+
+        #[test]
+        #[ignore]
+        fn ptntest_device_project_reads_as_set_on_the_device() {
+            let base = "/home/dferlay/Downloads/ATOOLSTEST/OKTEST/PTNTEST";
+            if !Path::new(base).exists() {
+                eprintln!("PTNTEST missing, skipping");
+                return;
+            }
+            let bank = |i: u8| read_single_bank(base, i).unwrap().unwrap();
+            let (a, b, c) = (bank(0), bank(1), bank(2));
+            let pat = |bk: &Bank, n: usize| bk.parts[0].patterns[n - 1].clone();
+
+            let p = pat(&a, 1);
+            let ss = |i: usize| p.tracks[i].raw_settings.start_silent;
+            assert_eq!([ss(0), ss(1), ss(2)], [0, 1, 255]);
+            assert_eq!([ss(8), ss(9), ss(10)], [0, 1, 255]);
+            assert_eq!(pat(&a, 2).raw_settings.master_len, 2);
+            let p = pat(&a, 4);
+            assert_eq!(p.tracks[0].raw_settings.per_track_len, 2);
+            assert_eq!(p.tracks[1].raw_settings.per_track_len, 64);
+            let masters: Vec<Option<u16>> = (5..=11)
+                .map(|n| pat(&a, n).raw_settings.master_len_per_track)
+                .collect();
+            assert_eq!(
+                masters,
+                [
+                    Some(16),
+                    Some(255),
+                    Some(256),
+                    Some(300),
+                    Some(1024),
+                    None,
+                    Some(2)
+                ]
+            );
+            assert_eq!(pat(&a, 12).tracks[0].raw_settings.trig_quant, 255);
+
+            let p = pat(&b, 1);
+            assert_eq!(p.raw_settings.part, 3);
+            assert_eq!(p.raw_settings.master_scale, 3);
+            assert_eq!(p.tracks[0].raw_settings.swing, 30);
+            assert_eq!(p.tracks[1].raw_settings.swing, 15);
+            let p = pat(&b, 2);
+            let scales: Vec<u8> = (0..7)
+                .map(|i| p.tracks[i].raw_settings.per_track_scale)
+                .collect();
+            assert_eq!(scales, [0, 1, 2, 3, 4, 5, 6]);
+            assert_eq!(p.raw_settings.master_scale_per_track, 1);
+            let p = pat(&b, 3);
+            let modes: Vec<u8> = (0..3).map(|i| p.tracks[i].raw_settings.trig_mode).collect();
+            assert_eq!(modes, [0, 1, 2]);
+            assert!(p.tracks[0].raw_settings.plays_free);
+            assert!(p.tracks[1].raw_settings.oneshot_trk);
+            let p = pat(&c, 1);
+            let quants: Vec<u8> = (0..5)
+                .map(|i| p.tracks[i].raw_settings.trig_quant)
+                .collect();
+            assert_eq!(quants, [0, 0, 1, 5, 16]);
+
+            let mut cases: Vec<(&Bank, usize, u16)> = vec![
+                (&b, 4, 300),
+                (&b, 5, 1215),
+                (&b, 6, 3000),
+                (&b, 7, 1201),
+                (&c, 2, 1200),
+                (&c, 11, 2003),
+            ];
+            for (i, n) in (3..=10).enumerate() {
+                cases.push((&c, n, 1202 + i as u16));
+            }
+            let raw_banks = [
+                (
+                    &b,
+                    BankFile::from_data_file(&bank_file_path(base, "B").unwrap()).unwrap(),
+                ),
+                (
+                    &c,
+                    BankFile::from_data_file(&bank_file_path(base, "C").unwrap()).unwrap(),
+                ),
+            ];
+            for (bk, n, tenths) in cases {
+                assert_eq!(
+                    pat(bk, n).raw_settings.tempo_tenths,
+                    tenths,
+                    "{} {n}",
+                    bk.id
+                );
+                let raw = &raw_banks.iter().find(|(x, _)| x.id == bk.id).unwrap().1;
+                let stored = &raw.patterns.0[n - 1];
+                assert_eq!(
+                    crate::pattern_edit::tempo_bytes(tenths),
+                    [stored.tempo_1, stored.tempo_2],
+                    "{} {n}",
+                    bk.id
+                );
+            }
         }
     }
 
