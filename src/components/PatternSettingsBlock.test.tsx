@@ -117,6 +117,20 @@ describe('PatternSettingsBlock', () => {
     expect(onEdit).toHaveBeenCalledWith({ kind: 'track_speed', track: 0, scale: 4 })
   })
 
+  it('shows the stored value again when fresh identical data arrives after a write', async () => {
+    const onEdit = vi.fn()
+    const user = userEvent.setup()
+    const props = { patternIndex: 0, trackIndices: [0], partNames: ['', '', '', ''], isEditMode: true, patternTempoEnabled: true, onEdit }
+    const { rerender } = render(<PatternSettingsBlock pattern={makePattern()} {...props} />)
+    const input = screen.getByLabelText('Length')
+    await user.clear(input)
+    await user.type(input, '24{Enter}')
+    expect(onEdit).toHaveBeenCalledWith({ kind: 'length', steps: 24 })
+    expect(input).toHaveValue('24')
+    rerender(<PatternSettingsBlock pattern={makePattern()} {...props} />)
+    expect(screen.getByLabelText('Length')).toHaveValue('16')
+  })
+
   it('NORMAL has no Len and Speed columns', () => {
     setup(makePattern())
     expect(screen.queryByLabelText('Len T1')).toBeNull()
@@ -146,6 +160,8 @@ describe('PatternSettingsBlock', () => {
     const used = setup(makePattern({ chain: 255 }))
     const box = screen.getByLabelText('Use project chain')
     expect(box).toBeChecked()
+    expect(screen.queryByLabelText('Chain after')).toBeNull()
+    expect(used.view.container.querySelector('.setting-na')).toHaveTextContent('-')
     await used.user.click(box)
     expect(used.onEdit).toHaveBeenCalledWith({ kind: 'chain', value: 0 })
     used.view.unmount()

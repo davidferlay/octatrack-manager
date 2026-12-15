@@ -29,8 +29,10 @@ interface PatternSettingsBlockProps {
 const NA = <span className="setting-na">-</span>
 
 /** Text field that writes on Enter or blur only when the typed value parses and differs; otherwise shows the stored value again. */
-function NumberField({ label, value, format, parse, onCommit, disabled }: {
+function NumberField({ label, value, format, parse, onCommit, disabled, fresh }: {
   label: string
+  /** Changes identity whenever fresh data arrives, so a draft left by a refused write is dropped */
+  fresh: unknown
   value: number
   format: (n: number) => string
   parse: (text: string) => number | null
@@ -39,7 +41,7 @@ function NumberField({ label, value, format, parse, onCommit, disabled }: {
 }) {
   const stored = format(value)
   const [text, setText] = useState(stored)
-  useEffect(() => setText(stored), [stored])
+  useEffect(() => setText(stored), [stored, fresh])
 
   const commit = () => {
     const parsed = parse(text)
@@ -127,6 +129,7 @@ export function PatternSettingsBlock({
       ? (
         <>
           <NumberField
+            fresh={pattern}
             label="Master length"
             value={raw.master_len_per_track ?? raw.master_len}
             format={masterInf ? () => 'INF' : asText}
@@ -146,6 +149,7 @@ export function PatternSettingsBlock({
       )
       : (
         <NumberField
+            fresh={pattern}
           label="Length"
           value={raw.master_len}
           format={asText}
@@ -175,6 +179,7 @@ export function PatternSettingsBlock({
         {field('Tempo', isEditMode
           ? (
             <NumberField
+            fresh={pattern}
               label="Tempo"
               value={raw.tempo_tenths}
               format={formatTempo}
@@ -195,15 +200,16 @@ export function PatternSettingsBlock({
                 />
                 USE PRJ SET
               </label>
-              <select
-                className="setting-select"
-                aria-label="Chain after"
-                value={useProjectChain ? '' : raw.chain}
-                onChange={(e) => onEdit({ kind: 'chain', value: parseInt(e.target.value, 10) })}
-              >
-                {useProjectChain && <option value="">-</option>}
-                {CHAIN_VALUES.map((v) => <option key={v} value={v}>{formatChainAfter(v)}</option>)}
-              </select>
+              {useProjectChain ? NA : (
+                <select
+                  className="setting-select"
+                  aria-label="Chain after"
+                  value={raw.chain}
+                  onChange={(e) => onEdit({ kind: 'chain', value: parseInt(e.target.value, 10) })}
+                >
+                  {CHAIN_VALUES.map((v) => <option key={v} value={v}>{formatChainAfter(v)}</option>)}
+                </select>
+              )}
             </>
           )
           : (useProjectChain ? 'USE PRJ SET' : formatChainAfter(raw.chain)))}
@@ -234,7 +240,7 @@ export function PatternSettingsBlock({
               <tr key={t}>
                 <td><TrackBadge trackId={t} /></td>
                 {perTrack && <td>{isEditMode
-                  ? <NumberField label={`Len ${name}`} value={s.per_track_len} format={asText} parse={lengthParse}
+                  ? <NumberField fresh={pattern} label={`Len ${name}`} value={s.per_track_len} format={asText} parse={lengthParse}
                       onCommit={(steps) => onEdit({ kind: 'track_length', track: t, steps })} />
                   : s.per_track_len}</td>}
                 {perTrack && <td>{isEditMode
@@ -242,7 +248,7 @@ export function PatternSettingsBlock({
                       onChange={(scale) => onEdit({ kind: 'track_speed', track: t, scale })} />
                   : (SPEED_LABELS[s.per_track_scale] ?? s.per_track_scale)}</td>}
                 <td>{isEditMode
-                  ? <NumberField label={`Swing ${name}`} value={s.swing + 50} format={asText} parse={swingParse}
+                  ? <NumberField fresh={pattern} label={`Swing ${name}`} value={s.swing + 50} format={asText} parse={swingParse}
                       onCommit={(n) => onEdit({ kind: 'swing', track: t, amount: n - 50 })} />
                   : s.swing + 50}</td>
                 <td>{isEditMode
