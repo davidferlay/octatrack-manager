@@ -228,6 +228,34 @@ pub struct TrigStep {
     pub midi_plocks: Option<MidiParameterLocks>, // MIDI parameter locks (MIDI tracks only)
 }
 
+/// START SILENT as the device shows it: 255 AUTO, 0 NO, 1 YES.
+fn start_silent_label(code: u8) -> String {
+    match code {
+        255 => "AUTO".to_string(),
+        0 => "NO".to_string(),
+        1 => "YES".to_string(),
+        n => n.to_string(),
+    }
+}
+
+fn track_settings_raw(
+    settings: &ot_tools_io::patterns::TrackPatternSettings,
+    per_track_len: u8,
+    per_track_scale: u8,
+    swing: u8,
+) -> TrackSettingsRaw {
+    TrackSettingsRaw {
+        start_silent: settings.start_silent,
+        plays_free: settings.plays_free != 0,
+        trig_mode: settings.trig_mode,
+        trig_quant: settings.trig_quant,
+        oneshot_trk: settings.oneshot_trk != 0,
+        per_track_len,
+        per_track_scale,
+        swing,
+    }
+}
+
 /// Per-pattern settings as stored, for the pattern editor.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PatternSettingsRaw {
@@ -2239,29 +2267,20 @@ fn read_project_banks_internal(
                                 per_track_len,
                                 per_track_scale,
                                 pattern_settings: TrackSettings {
-                                    start_silent: match audio_track.pattern_settings.start_silent {
-                                        255 => "AUTO".to_string(),
-                                        0 => "NO".to_string(),
-                                        1 => "YES".to_string(),
-                                        n => n.to_string(),
-                                    },
+                                    start_silent: start_silent_label(
+                                        audio_track.pattern_settings.start_silent,
+                                    ),
                                     plays_free: audio_track.pattern_settings.plays_free != 0,
                                     trig_mode,
                                     trig_quant,
                                     oneshot_trk: audio_track.pattern_settings.oneshot_trk != 0,
                                 },
-                                raw_settings: TrackSettingsRaw {
-                                    start_silent: audio_track.pattern_settings.start_silent,
-                                    plays_free: audio_track.pattern_settings.plays_free != 0,
-                                    trig_mode: audio_track.pattern_settings.trig_mode,
-                                    trig_quant: audio_track.pattern_settings.trig_quant,
-                                    oneshot_trk: audio_track.pattern_settings.oneshot_trk != 0,
-                                    per_track_len: audio_track.scale_per_track_mode.per_track_len,
-                                    per_track_scale: audio_track
-                                        .scale_per_track_mode
-                                        .per_track_scale,
-                                    swing: audio_track.swing_amount,
-                                },
+                                raw_settings: track_settings_raw(
+                                    &audio_track.pattern_settings,
+                                    audio_track.scale_per_track_mode.per_track_len,
+                                    audio_track.scale_per_track_mode.per_track_scale,
+                                    audio_track.swing_amount,
+                                ),
                                 trig_counts: TrigCounts {
                                     trigger: track_trigger_count,
                                     trigless: track_trigless_count,
@@ -2546,29 +2565,20 @@ fn read_project_banks_internal(
                                 per_track_len,
                                 per_track_scale,
                                 pattern_settings: TrackSettings {
-                                    start_silent: match midi_track.pattern_settings.start_silent {
-                                        255 => "AUTO".to_string(),
-                                        0 => "NO".to_string(),
-                                        1 => "YES".to_string(),
-                                        n => n.to_string(),
-                                    },
+                                    start_silent: start_silent_label(
+                                        midi_track.pattern_settings.start_silent,
+                                    ),
                                     plays_free: midi_track.pattern_settings.plays_free != 0,
                                     trig_mode,
                                     trig_quant,
                                     oneshot_trk: midi_track.pattern_settings.oneshot_trk != 0,
                                 },
-                                raw_settings: TrackSettingsRaw {
-                                    start_silent: midi_track.pattern_settings.start_silent,
-                                    plays_free: midi_track.pattern_settings.plays_free != 0,
-                                    trig_mode: midi_track.pattern_settings.trig_mode,
-                                    trig_quant: midi_track.pattern_settings.trig_quant,
-                                    oneshot_trk: midi_track.pattern_settings.oneshot_trk != 0,
-                                    per_track_len: midi_track.scale_per_track_mode.per_track_len,
-                                    per_track_scale: midi_track
-                                        .scale_per_track_mode
-                                        .per_track_scale,
-                                    swing: midi_track.swing_amount,
-                                },
+                                raw_settings: track_settings_raw(
+                                    &midi_track.pattern_settings,
+                                    midi_track.scale_per_track_mode.per_track_len,
+                                    midi_track.scale_per_track_mode.per_track_scale,
+                                    midi_track.swing_amount,
+                                ),
                                 trig_counts: TrigCounts {
                                     trigger: track_trigger_count,
                                     trigless: track_trigless_count,
