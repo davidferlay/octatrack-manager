@@ -7917,6 +7917,16 @@ pub fn save_memory_settings_data(
     Ok(flex_ram_free_mb)
 }
 
+/// Switches the project between its own tempo and per-pattern tempo, touching only
+/// the PATTERN_TEMPO_ENABLED line of project.work.
+pub fn save_pattern_tempo_mode(project_path: &str, enabled: bool) -> Result<(), String> {
+    let file = project_file_path(project_path)?;
+    replace_settings_fields_surgical(
+        &file,
+        &[("PATTERN_TEMPO_ENABLED", (enabled as u8).to_string())],
+    )
+}
+
 /// Validate whether the destination project has enough free slots to accommodate
 /// the source bank's sample slots. Returns validation result without writing anything.
 pub fn validate_bank_sample_slots(
@@ -25611,6 +25621,24 @@ pub(crate) mod tests {
         .unwrap();
         let settings = read_project_memory_settings(project_path).expect("should read from .strd");
         assert_eq!(settings.reserved_recorder_count, 8);
+    }
+
+    #[test]
+    fn save_pattern_tempo_mode_changes_only_that_line() {
+        let project = TestProject::new();
+        let file = Path::new(&project.path).join("project.work");
+        let before = std::fs::read_to_string(&file).unwrap();
+        save_pattern_tempo_mode(&project.path, true).unwrap();
+        let after = std::fs::read_to_string(&file).unwrap();
+        let (b, a): (Vec<&str>, Vec<&str>) = (before.lines().collect(), after.lines().collect());
+        assert_eq!(b.len(), a.len());
+        let changed: Vec<&str> = a
+            .iter()
+            .zip(&b)
+            .filter(|(x, y)| x != y)
+            .map(|(x, _)| *x)
+            .collect();
+        assert_eq!(changed, vec!["PATTERN_TEMPO_ENABLED=1"]);
     }
 
     // ============================================================================

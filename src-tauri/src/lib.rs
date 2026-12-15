@@ -21,6 +21,7 @@ use audio_pool::{
     remove_cancellation_token, rename_file as rename_file_impl, AudioFileInfo,
 };
 use device_detection::{discover_devices, scan_directory, ScanResult};
+use ot_tools_io::{BankFile, HasChecksumField, OctatrackFileIO};
 use project_reader::{
     are_projects_in_same_set,
     assign_samples_to_slots as assign_samples_to_slots_impl,
@@ -244,6 +245,38 @@ fn save_scene_impl(
     Ok(())
 }
 
+fn edit_pattern_impl(
+    path: &str,
+    bank_id: &str,
+    pattern: u8,
+    edit: &pattern_edit::PatternEdit,
+) -> Result<(), String> {
+    let _files = slot_files_lock();
+    let bank_path = project_reader::bank_file_path(path, bank_id)?;
+    let mut bank = BankFile::from_data_file(&bank_path)
+        .map_err(|e| format!("Failed to read bank file: {:?}", e))?;
+    let label = pattern_edit::apply_pattern_edit(&mut bank, pattern, edit)?;
+    make_bank_undoable(path, bank_id, &label)?;
+    bank.checksum = bank
+        .calculate_checksum()
+        .map_err(|e| format!("Failed to compute bank checksum: {:?}", e))?;
+    bank.to_data_file(&bank_path)
+        .map_err(|e| format!("Failed to write bank file: {:?}", e))
+}
+
+fn set_pattern_tempo_mode_impl(path: &str, enabled: bool) -> Result<(), String> {
+    let _files = slot_files_lock();
+    make_project_undoable(
+        path,
+        if enabled {
+            "Switch patterns to their own tempo"
+        } else {
+            "Switch patterns to the project tempo"
+        },
+    )?;
+    project_reader::save_pattern_tempo_mode(path, enabled)
+}
+
 fn save_crossfader_impl(
     path: &str,
     bank_id: &str,
@@ -399,6 +432,25 @@ async fn save_scene(
     })
     .await
     .unwrap()
+}
+
+#[tauri::command]
+async fn edit_pattern(
+    path: String,
+    bank_id: String,
+    pattern: u8,
+    edit: pattern_edit::PatternEdit,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || edit_pattern_impl(&path, &bank_id, pattern, &edit))
+        .await
+        .unwrap()
+}
+
+#[tauri::command]
+async fn set_pattern_tempo_mode(path: String, enabled: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || set_pattern_tempo_mode_impl(&path, enabled))
+        .await
+        .unwrap()
 }
 
 #[tauri::command]
@@ -2161,6 +2213,8 @@ pub fn run() {
             load_parts_data,
             load_scenes,
             save_scene,
+            edit_pattern,
+            set_pattern_tempo_mode,
             save_crossfader,
             save_scene_mute,
             load_bank_scenes,
@@ -2358,6 +2412,58 @@ mod tests {
         let read = read_text_file(path.to_string_lossy().into_owned());
         writer.join().unwrap();
         assert_eq!(read.map(|s| s.len()), Err("File too large".to_string()));
+    }
+
+    mod pattern_edit_commands {
+        use super::*;
+        use crate::pattern_edit::PatternEdit;
+        use crate::project_reader::tests::TestProject;
+        use ot_tools_io::OctatrackFileIO;
+
+        fn bank_bytes(project: &TestProject) -> Vec<u8> {
+            std::fs::read(project_reader::bank_file_path(&project.path, "A").unwrap()).unwrap()
+        }
+
+        #[test]
+        fn edit_pattern_writes_and_undo_puts_the_bytes_back() {
+            let project = TestProject::new();
+            let before = bank_bytes(&project);
+            edit_pattern_impl(&project.path, "A", 2, &PatternEdit::Part { part: 1 }).unwrap();
+            let bank = BankFile::from_data_file(
+                &project_reader::bank_file_path(&project.path, "A").unwrap(),
+            )
+            .unwrap();
+            assert_eq!(bank.patterns.0[2].part_assignment, 1);
+            assert_ne!(bank_bytes(&project), before);
+            assert!(write_history::undo(&project.path).unwrap().is_some());
+            assert_eq!(bank_bytes(&project), before);
+        }
+
+        #[test]
+        fn a_rejected_edit_writes_nothing_and_cannot_be_undone() {
+            let project = TestProject::new();
+            let before = bank_bytes(&project);
+            assert!(
+                edit_pattern_impl(&project.path, "A", 0, &PatternEdit::Length { steps: 1 })
+                    .is_err()
+            );
+            assert_eq!(bank_bytes(&project), before);
+            assert!(!write_history::state(&project.path).can_undo);
+        }
+
+        #[test]
+        fn pattern_tempo_mode_switch_is_undoable() {
+            let project = TestProject::new();
+            let file = std::path::Path::new(&project.path).join("project.work");
+            set_pattern_tempo_mode_impl(&project.path, true).unwrap();
+            assert!(std::fs::read_to_string(&file)
+                .unwrap()
+                .contains("PATTERN_TEMPO_ENABLED=1"));
+            assert!(write_history::undo(&project.path).unwrap().is_some());
+            assert!(std::fs::read_to_string(&file)
+                .unwrap()
+                .contains("PATTERN_TEMPO_ENABLED=0"));
+        }
     }
 
     mod part_lock_commands {
