@@ -12,13 +12,23 @@ const MOCK_MACHINE_TYPES = ['Flex', 'Static', 'Thru', 'Neighbor', 'Pickup', 'Fle
 
 async function setupTauriMocks(page: Page) {
   await page.addInitScript((machineTypes: string[]) => {
-    (window as any).__TAURI_INTERNALS__ = {
+    // Raw stored settings the pattern settings block reads
+    const rawPattern = {
+      part: 0, scale_mode: 0, master_len: 16, master_scale: 2,
+      master_len_per_track: 16, master_scale_per_track: 2, chain: 255, tempo_tenths: 1200,
+    }
+    const rawTrack = {
+      start_silent: 255, plays_free: false, trig_mode: 0, trig_quant: 255, oneshot_trk: false,
+      per_track_len: 16, per_track_scale: 2, swing: 0,
+    }
+    ;(window as any).__TAURI_INTERNALS__ = {
       invoke: async (cmd: string, args?: any) => {
         switch (cmd) {
           case 'load_project_metadata':
             return {
               name: 'TestProject',
               tempo: 120.0,
+              pattern_tempo_enabled: false,
               time_signature: '4/4',
               pattern_length: 16,
               os_version: '1.40F',
@@ -58,7 +68,7 @@ async function setupTauriMocks(page: Page) {
               name: `BANK ${String.fromCharCode(65 + bankIndex)}`,
               index: bankIndex,
               parts: [
-                { id: 0, name: 'PART 1', patterns: Array(16).fill(null).map((_, j) => ({ id: j, name: `Pattern ${j + 1}`, part_assignment: 0, length: 16, scale_mode: 'Normal', master_scale: '1x', chain_mode: 'OFF', tempo_info: null, active_tracks: 0, trig_counts: { trigger: 0, trigless: 0, plock: 0, oneshot: 0, swing: 0, slide: 0, total: 0 }, per_track_settings: null, has_swing: false, tracks: Array(16).fill(null).map((_, k) => ({ track_id: k, track_type: k < 8 ? 'Audio' : 'MIDI', steps: [], swing_amount: 0, per_track_len: null, per_track_scale: null, default_note: null, pattern_settings: { trig_mode: 'ONE', trig_quant: 'DIRECT', start_silent: false, plays_free: false, oneshot_trk: false }, trig_counts: { trigger: 0, trigless: 0, plock: 0, oneshot: 0, swing: 0, slide: 0, total: 0 } })) })) },
+                { id: 0, name: 'PART 1', patterns: Array(16).fill(null).map((_, j) => ({ id: j, name: `Pattern ${j + 1}`, part_assignment: 0, length: 16, scale_mode: 'Normal', master_scale: '1x', chain_mode: 'OFF', tempo_info: null, active_tracks: 0, trig_counts: { trigger: 0, trigless: 0, plock: 0, oneshot: 0, swing: 0, slide: 0, total: 0 }, per_track_settings: null, has_swing: false, raw_settings: rawPattern, tracks: Array(16).fill(null).map((_, k) => ({ track_id: k, track_type: k < 8 ? 'Audio' : 'MIDI', steps: [], swing_amount: 0, per_track_len: null, per_track_scale: null, default_note: null, pattern_settings: { trig_mode: 'ONE', trig_quant: 'DIRECT', start_silent: false, plays_free: false, oneshot_trk: false }, raw_settings: rawTrack, trig_counts: { trigger: 0, trigless: 0, plock: 0, oneshot: 0, swing: 0, slide: 0, total: 0 } })) })) },
                 { id: 1, name: 'PART 2', patterns: [] },
                 { id: 2, name: 'PART 3', patterns: [] },
                 { id: 3, name: 'PART 4', patterns: [] },

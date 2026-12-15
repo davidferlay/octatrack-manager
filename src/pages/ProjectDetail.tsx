@@ -1,4 +1,4 @@
-import { useState, useEffect, useTransition, useCallback, useMemo, useRef, type ReactNode } from "react";
+import { Fragment, useState, useEffect, useTransition, useCallback, useMemo, useRef, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import type { ProjectMetadata, Bank, PartsDataResponse, SampleSlotUsage } from "../context/ProjectsContext";
@@ -16,7 +16,7 @@ import { OverwriteModal } from "../components/OverwriteModal";
 import { TransferProgressPanel } from "../components/TransferProgressPanel";
 import { useAudioPoolTransfer, type CopiedFile } from "../hooks/useAudioPoolTransfer";
 import { invalidatePoolUsage } from "../hooks/usePoolUsage";
-import { WriteStatus, IDLE_STATUS } from "../types/writeStatus";
+import { WriteStatus, IDLE_STATUS, writeStatus } from "../types/writeStatus";
 import { TrackBadge } from "../components/TrackBadge";
 import { ScrollToTop } from "../components/ScrollToTop";
 import { Version } from "../components/Version";
@@ -25,7 +25,8 @@ import { formatMixerLevel, formatMetronomePitch } from "../utils/format";
 import { isModalOpen } from "../hooks/useEscapeClose";
 import { paramLocation } from "../utils/partLocks";
 import { carryUsage } from "../utils/slotMoves";
-import { isPatternEmpty } from "../utils/patternSettings";
+import { isPatternEmpty, type PatternEdit } from "../utils/patternSettings";
+import { PatternSettingsBlock } from "../components/PatternSettingsBlock";
 import "../App.css";
 
 // Most type definitions are now imported from ProjectsContext via Bank and ProjectMetadata types
@@ -204,6 +205,9 @@ const recTrigLabel = (step: TrigStep): string => {
   const only = partialRecSources(step);
   return `${step.recorder_oneshot ? 'One-shot recorder trig' : 'Recorder trig'}${only ? `, from ${only} only` : ''}`;
 };
+
+// The device's TEMPO menu, [FUNC] + [YES] (manual 8.9)
+const TEMPO_MODE_TITLE = 'PROJECT: every pattern plays at the project tempo. PATTERN: each pattern plays at its own tempo.';
 
 const HIDDEN_INDICATORS_KEY = 'otm.patterns.hiddenIndicators';
 
@@ -451,8 +455,8 @@ export function ProjectDetail() {
   // Pattern display settings
   const [hideEmptyPatterns, setHideEmptyPatterns] = useState<boolean>(false); // Hide patterns with no trigs
   const [hideEmptyPatternsVisual, setHideEmptyPatternsVisual] = useState<boolean>(false); // Immediate visual state for toggle
-  const [showTrackSettings, setShowTrackSettings] = useState<boolean>(false); // Show track settings in patterns tab
-  const [showTrackSettingsVisual, setShowTrackSettingsVisual] = useState<boolean>(false); // Immediate visual state for toggle
+  const [showTrackSettings, setShowTrackSettings] = useState<boolean>(true); // Show the pattern settings block in patterns tab
+  const [showTrackSettingsVisual, setShowTrackSettingsVisual] = useState<boolean>(true); // Immediate visual state for toggle
   const [trigView, setTrigView] = useState<'track' | 'both' | 'rec'>('both'); // Which trig grids to display
   const [recLayout, setRecLayout] = useState<'rows' | 'merged'>('rows'); // Where recorder trigs go in the All view
   const [isPending, startTransition] = useTransition(); // For smooth UI updates
@@ -679,10 +683,15 @@ export function ProjectDetail() {
     handleRestored();
   }, [handleRestored]);
 
+  // Banks backed up in this Edit mode session: a pattern edit backs up any other bank
+  // before its first write
+  const backedUpBanks = useRef<Set<number>>(new Set());
+
   // Toggle edit mode (backup bank file and project.work on entering edit mode)
   const toggleEditMode = useCallback(async () => {
     if (!isEditMode && projectPath) {
       const bankFile = `bank${String(selectedBankIndex + 1).padStart(2, '0')}.work`;
+      backedUpBanks.current = new Set([selectedBankIndex]);
       try {
         await invoke("backup_project_files", {
           projectPath,
@@ -834,6 +843,68 @@ export function ProjectDetail() {
       console.error(`Failed to reload bank ${bankIndex}:`, err);
     }
   }, [projectPath]);
+
+  /**
+   * One pattern settings change: one write, one Undo step, then the bank is read again,
+   * written or refused, so the block shows what the file holds.
+   *
+   * Writes wait for the one before, so two quick changes land in the order made.
+   */
+  const editQueue = useRef<Promise<void>>(Promise.resolve());
+  const editPattern = useCallback((bankIndex: number, patternIndex: number, edit: PatternEdit): Promise<void> => {
+    const write = async () => {
+      if (!projectPath) return;
+      if (!backedUpBanks.current.has(bankIndex)) {
+        try {
+          await invoke("backup_project_files", {
+            projectPath,
+            files: [`bank${String(bankIndex + 1).padStart(2, '0')}.work`],
+            label: "edit_mode",
+          });
+          backedUpBanks.current.add(bankIndex);
+        } catch (err) {
+          console.error("Backup failed:", err);
+        }
+      }
+      handleWriteStatusChange(writeStatus.writing());
+      try {
+        await invoke("edit_pattern", {
+          path: projectPath,
+          bankId: String.fromCharCode(65 + bankIndex),
+          pattern: patternIndex,
+          edit,
+        });
+        handleWriteStatusChange(writeStatus.success());
+        setTimeout(() => handleWriteStatusChange(writeStatus.idle()), 2000);
+      } catch (err) {
+        handleWriteStatusChange(writeStatus.error(String(err)));
+        setTimeout(() => handleWriteStatusChange(writeStatus.idle()), 3000);
+      }
+      await reloadBank(bankIndex);
+    };
+    const done = editQueue.current.then(write);
+    editQueue.current = done.catch(() => {});
+    return done;
+  }, [projectPath, handleWriteStatusChange, reloadBank]);
+
+  // PROJECT or PATTERN tempo mode, then the metadata is read again either way
+  const setPatternTempoMode = useCallback(async (enabled: boolean): Promise<void> => {
+    if (!projectPath) return;
+    handleWriteStatusChange(writeStatus.writing());
+    try {
+      await invoke("set_pattern_tempo_mode", { path: projectPath, enabled });
+      handleWriteStatusChange(writeStatus.success());
+      setTimeout(() => handleWriteStatusChange(writeStatus.idle()), 2000);
+    } catch (err) {
+      handleWriteStatusChange(writeStatus.error(String(err)));
+      setTimeout(() => handleWriteStatusChange(writeStatus.idle()), 3000);
+    }
+    try {
+      setMetadata(await invoke<ProjectMetadata>("load_project_metadata", { path: projectPath }));
+    } catch (err) {
+      console.error("Failed to reload project metadata:", err);
+    }
+  }, [projectPath, handleWriteStatusChange]);
 
   useEffect(() => {
     if (!projectPath) return;
@@ -1920,7 +1991,7 @@ export function ProjectDetail() {
                   )}
 
                   <label className={`toggle-switch ${isPending ? 'pending' : ''}`}>
-                    <span className="toggle-label">Track settings</span>
+                    <span className="toggle-label">Settings</span>
                     <div className="toggle-slider-container">
                       <input
                         type="checkbox"
@@ -1936,6 +2007,24 @@ export function ProjectDetail() {
                       <span className="toggle-slider"></span>
                     </div>
                   </label>
+
+                  {/* PROJECT or PATTERN tempo mode: one setting for the whole project */}
+                  {isEditMode ? (
+                    <select
+                      className="setting-select"
+                      aria-label="Tempo mode"
+                      title={TEMPO_MODE_TITLE}
+                      value={metadata.pattern_tempo_enabled ? 'pattern' : 'project'}
+                      onChange={(e) => { void setPatternTempoMode(e.target.value === 'pattern'); }}
+                    >
+                      <option value="project">Tempo: Project</option>
+                      <option value="pattern">Tempo: Pattern</option>
+                    </select>
+                  ) : (
+                    <span className="toggle-label" aria-label="Tempo mode" title={TEMPO_MODE_TITLE}>
+                      {metadata.pattern_tempo_enabled ? 'Tempo: Pattern' : 'Tempo: Project'}
+                    </span>
+                  )}
 
                   <TrackSelector
                     id="patterns-track-select"
@@ -2018,56 +2107,6 @@ export function ProjectDetail() {
                               emptyPatterns={bank.parts[0]?.patterns.map(isPatternEmpty)}
                             />
                           </div>
-                          {/* Track Settings Section */}
-                          {showTrackSettings && (() => {
-                            // Get pattern 0 for track settings (they're the same across patterns)
-                            const pattern0 = bank.parts[0]?.patterns[0];
-                            if (!pattern0) return null;
-
-                            // Determine which tracks to display
-                            let tracksForSettings: number[];
-                            if (selectedTrackIndex === ALL_AUDIO_TRACKS) {
-                              tracksForSettings = [0, 1, 2, 3, 4, 5, 6, 7];
-                            } else if (selectedTrackIndex === ALL_MIDI_TRACKS) {
-                              tracksForSettings = [8, 9, 10, 11, 12, 13, 14, 15];
-                            } else {
-                              tracksForSettings = [selectedTrackIndex];
-                            }
-
-                            return tracksForSettings.map((trackIndex) => {
-                              const trackData = pattern0.tracks[trackIndex];
-                              return (
-                                <div key={`track-settings-${bankIndex}-${trackIndex}`} className="track-settings-card">
-                                  <div className="track-settings-header">
-                                    <span className="track-settings-title">Track Settings</span>
-                                    <TrackBadge trackId={trackData.track_id} />
-                                  </div>
-                                  <div className="pattern-detail-group track-settings-row">
-                                    <div className="pattern-detail-item">
-                                      <span className="pattern-detail-label">Trig Mode:</span>
-                                      <span className="pattern-detail-value">{trackData.pattern_settings.trig_mode}</span>
-                                    </div>
-                                    <div className="pattern-detail-item">
-                                      <span className="pattern-detail-label">Trig Quantization:</span>
-                                      <span className="pattern-detail-value">{trackData.pattern_settings.trig_quant}</span>
-                                    </div>
-                                    <div className="pattern-detail-item">
-                                      <span className="pattern-detail-label">Start Silent:</span>
-                                      <span className="pattern-detail-value">{trackData.pattern_settings.start_silent}</span>
-                                    </div>
-                                    <div className="pattern-detail-item">
-                                      <span className="pattern-detail-label">Plays Free:</span>
-                                      <span className="pattern-detail-value">{trackData.pattern_settings.plays_free ? 'Yes' : 'No'}</span>
-                                    </div>
-                                    <div className="pattern-detail-item">
-                                      <span className="pattern-detail-label">One-Shot Track:</span>
-                                      <span className="pattern-detail-value">{trackData.pattern_settings.oneshot_trk ? 'Yes' : 'No'}</span>
-                                    </div>
-                                  </div>
-                                </div>
-                              );
-                            });
-                          })()}
                           <div className="patterns-list">
                             {(() => {
                               // Determine which patterns to display
@@ -2091,7 +2130,7 @@ export function ProjectDetail() {
                           }
 
                                 // Render pattern card for each track
-                                return tracksToDisplay.map((trackIndex) => {
+                                const cards = tracksToDisplay.map((trackIndex) => {
                                   const trackData = pattern.tracks[trackIndex];
 
                                   // All shows recorder trigs on the track grid, next to the steps
@@ -2128,7 +2167,8 @@ export function ProjectDetail() {
                                 })()
                               }>→ Part {pattern.part_assignment + 1}</span>
                               <TrackBadge trackId={trackData.track_id} />
-                              {pattern.tempo_info && <span className="pattern-tempo-indicator">{pattern.tempo_info}</span>}
+                              {/* A pattern's own tempo only plays in PATTERN tempo mode */}
+                              {metadata.pattern_tempo_enabled && pattern.tempo_info && <span className="pattern-tempo-indicator">{pattern.tempo_info}</span>}
                               <span className="pattern-tempo-indicator">Scale Mode: {pattern.scale_mode === "Normal" ? "Pattern" : pattern.scale_mode}</span>
                               {(() => {
                                 // CHAIN AFTER decides how long this pattern plays before a cued
@@ -2577,6 +2617,25 @@ export function ProjectDetail() {
                       </div>
                       );
                     });
+
+                                // Hide empty can leave a pattern without any card: its settings go with them
+                                if (!cards.some(Boolean)) return null;
+                                return (
+                                  <Fragment key={`pattern-${patternIndex}`}>
+                                    {showTrackSettings && (
+                                      <PatternSettingsBlock
+                                        pattern={pattern}
+                                        patternIndex={patternIndex}
+                                        trackIndices={tracksToDisplay}
+                                        partNames={[0, 1, 2, 3].map((i) => bank.parts[i]?.name ?? '')}
+                                        isEditMode={isEditMode}
+                                        patternTempoEnabled={metadata.pattern_tempo_enabled}
+                                        onEdit={(edit) => { void editPattern(bankIndex, patternIndex, edit); }}
+                                      />
+                                    )}
+                                    {cards}
+                                  </Fragment>
+                                );
                   });
                 })()}
               </div>

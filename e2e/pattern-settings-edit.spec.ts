@@ -1,0 +1,308 @@
+import { test, expect, Page } from '@playwright/test'
+
+/**
+ * Pattern settings in the Patterns tab: the settings block above each pattern's cards,
+ * the writes its controls make, the backup before a bank's first edit, the order of
+ * quick edits, refused writes, and the project tempo mode switch.
+ *
+ * Every test mocks for itself (no mocking beforeEach): a second mock inside a test is
+ * ignored once one is installed.
+ */
+
+interface MockOptions {
+  /** edit_pattern throws, as the backend does when the card is gone */
+  editFails?: boolean
+  /** The first edit_pattern takes this long to land */
+  firstEditDelayMs?: number
+}
+
+async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
+  await page.addInitScript((o: MockOptions) => {
+    const w = window as any
+    // Every call as made; edit_pattern parts in the order the writes land; the Part
+    // each pattern holds, as the mocked card stores it; the project tempo mode
+    w.__invokes = []
+    w.__written = []
+    const parts: Record<string, number> = {}
+    let tempoEnabled = false
+    let edits = 0
+
+    const emptyStep = (n: number) => ({
+      step: n, trigger: n === 0, trigless: false, plock: false, oneshot: false, swing: false,
+      slide: false, recorder: false, recorder_oneshot: false, trig_condition: null, trig_repeats: 0,
+      micro_timing: null, notes: [], velocity: null, plock_count: 0, sample_slot: null,
+      audio_plocks: null, midi_plocks: null,
+    })
+    const emptyCounts = { trigger: 0, trigless: 0, plock: 0, oneshot: 0, swing: 0, slide: 0, total: 0 }
+    const makeTrack = (k: number) => ({
+      track_id: k,
+      track_type: k < 8 ? 'Audio' : 'MIDI',
+      steps: Array(64).fill(null).map((_, i) => emptyStep(i)),
+      swing_amount: 0, per_track_len: null, per_track_scale: null, default_note: null,
+      assigned_sample_slot: null, slice_count: null,
+      pattern_settings: { trig_mode: 'ONE', trig_quant: 'DIRECT', start_silent: 'AUTO', plays_free: false, oneshot_trk: false },
+      raw_settings: {
+        start_silent: 255, plays_free: false, trig_mode: 0, trig_quant: 255, oneshot_trk: false,
+        per_track_len: 16, per_track_scale: 2, swing: 0,
+      },
+      trig_counts: emptyCounts,
+    })
+    const makeBank = (bankIndex: number) => {
+      const letter = String.fromCharCode(65 + bankIndex)
+      return {
+        id: letter, name: `BANK ${letter}`, index: bankIndex,
+        parts: [0, 1, 2, 3].map((p) => ({
+          id: p, name: `PART ${p + 1}`,
+          patterns: p !== 0 ? [] : Array(16).fill(null).map((_, j) => {
+            const part = parts[`${letter}-${j}`] ?? 0
+            return {
+              id: j, name: `Pattern ${j + 1}`, part_assignment: part, length: 16,
+              scale_mode: 'Normal', master_scale: '1x', chain_mode: 'Project', chain_after: null,
+              tempo_info: '120.0 BPM',
+              active_tracks: 1, trig_counts: emptyCounts, per_track_settings: null, has_swing: false,
+              raw_settings: {
+                part, scale_mode: 0, master_len: 16, master_scale: 2,
+                master_len_per_track: 16, master_scale_per_track: 2, chain: 255, tempo_tenths: 1200,
+              },
+              tracks: Array(16).fill(null).map((_, k) => makeTrack(k)),
+            }
+          }),
+        })),
+      }
+    }
+    const metadata = () => ({
+      name: 'TestProject', tempo: 120.0, pattern_chain_behavior: 0, pattern_tempo_enabled: tempoEnabled,
+      time_signature: '4/4', pattern_length: 16, os_version: '1.40F',
+      current_state: {
+        bank: 0, bank_name: 'BANK A', pattern: 0, part: 0, track: 0,
+        midi_mode: 0, track_othermode: 0,
+        audio_muted_tracks: [], audio_soloed_tracks: [], audio_cued_tracks: [],
+        midi_muted_tracks: [], midi_soloed_tracks: [],
+      },
+      mixer_settings: { gain_ab: 0, gain_cd: 0, dir_ab: 0, dir_cd: 0, phones_mix: 0, main_level: 100, cue_level: 100 },
+      memory_settings: { load_24bit_flex: false, dynamic_recorders: false, record_24bit: false, reserved_recorder_count: 8, reserved_recorder_length: 16, flex_ram_free_mb: 85.5 },
+      midi_settings: { trig_channels: [1, 2, 3, 4, 5, 6, 7, 8], auto_channel: 10, clock_send: true, clock_receive: true, transport_send: true, transport_receive: true, prog_change_send: false, prog_change_send_channel: 1, prog_change_receive: false, prog_change_receive_channel: 1 },
+      metronome_settings: { enabled: false, main_volume: 64, cue_volume: 64, pitch: 64, tonal: false, preroll: 0, time_signature_numerator: 4, time_signature_denominator: 4 },
+      sample_slots: {
+        flex_slots: Array(128).fill(null).map((_, i) => ({ slot_id: i, slot_type: 'Flex', path: null, gain: null, loop_mode: null, timestretch_mode: null, source_location: null, file_exists: false, compatibility: null, file_format: null, bit_depth: null, sample_rate: null })),
+        static_slots: Array(128).fill(null).map((_, i) => ({ slot_id: i, slot_type: 'Static', path: null, gain: null, loop_mode: null, timestretch_mode: null, source_location: null, file_exists: false, compatibility: null, file_format: null, bit_depth: null, sample_rate: null })),
+      },
+    })
+
+    w.__TAURI_INTERNALS__ = {
+      invoke: async (cmd: string, args?: any) => {
+        w.__invokes.push({ cmd, args })
+        switch (cmd) {
+          case 'load_project_metadata':
+            return metadata()
+          case 'get_existing_banks':
+            return [0, 1]
+          case 'load_single_bank':
+            return makeBank(args?.bankIndex ?? 0)
+          case 'edit_pattern': {
+            if (o.editFails) throw 'Bank A is no longer on the card'
+            if (edits++ === 0 && o.firstEditDelayMs) {
+              await new Promise((r) => setTimeout(r, o.firstEditDelayMs))
+            }
+            if (args.edit.kind === 'part') {
+              parts[`${args.bankId}-${args.pattern}`] = args.edit.part
+              w.__written.push(args.edit.part)
+            }
+            return null
+          }
+          case 'set_pattern_tempo_mode':
+            tempoEnabled = args.enabled
+            return null
+          case 'backup_project_files':
+            return '1 file(s) backed up'
+          case 'load_parts_data':
+            return {
+              parts: Array(4).fill(null).map((_, partId) => ({
+                part_id: partId,
+                machines: Array(8).fill(null).map((_, i) => ({
+                  track_id: i,
+                  machine_type: 'Flex',
+                  machine_params: { ptch: null, strt: null, len: null, rate: null, rtrg: null, rtim: null, in_ab: null, vol_ab: null, in_cd: null, vol_cd: null, dir: null, gain: null, op: null },
+                  machine_setup: { xloop: null, slic: null, len: null, rate: null, tstr: null, tsns: null },
+                })),
+                amps: [], lfos: [], fxs: [],
+                midi_notes: [], midi_arps: [], midi_lfos: [], midi_ctrl1s: [], midi_ctrl2s: [],
+              })),
+              parts_edited_bitmask: 0,
+              parts_saved_state: [0, 0, 0, 0],
+            }
+          case 'get_system_resources':
+            return { cpu_cores: 4, available_memory_mb: 8000, recommended_concurrency: 4 }
+          case 'check_missing_source_files':
+            return 0
+          case 'get_audio_pool_status':
+            return { exists: false, path: null, set_path: '/test/set' }
+          case 'check_project_in_set':
+            return true
+          case 'get_slot_audio_paths':
+            return []
+          case 'plugin:app|version':
+            return '1.0.0'
+          default:
+            return null
+        }
+      },
+      transformCallback: () => {},
+    }
+    w.__TAURI__ = { invoke: w.__TAURI_INTERNALS__.invoke }
+  }, opts)
+}
+
+async function openPatterns(page: Page, opts: MockOptions = {}) {
+  await setupTauriMocks(page, opts)
+  await page.goto('/#/project?path=/test/project&name=TestProject')
+  const patternsTab = page.locator('.header-tab', { hasText: 'Patterns' })
+  await expect(patternsTab).toBeVisible({ timeout: 10000 })
+  await patternsTab.click()
+  await expect(page.locator('.pattern-step').first()).toBeVisible({ timeout: 10000 })
+}
+
+const block = (page: Page) => page.locator('.pattern-settings-block[data-pattern="0"]')
+const partSelect = (page: Page) => block(page).getByLabel('Part', { exact: true })
+const invokes = (page: Page) => page.evaluate(() => (window as any).__invokes as { cmd: string; args: any }[])
+const clearInvokes = (page: Page) => page.evaluate(() => { (window as any).__invokes = [] })
+
+async function enterEditMode(page: Page) {
+  await page.locator('.mode-toggle').click()
+  await expect(partSelect(page)).toBeVisible()
+}
+
+test.describe('Patterns tab - pattern settings', () => {
+  test('View mode shows the settings as text, Edit mode as controls', async ({ page }) => {
+    await openPatterns(page)
+
+    // View: plain text, no control
+    await expect(block(page)).toBeVisible()
+    await expect(block(page)).toContainText('Part 1: PART 1')
+    await expect(block(page)).toContainText('NORMAL')
+    await expect(block(page)).toContainText('120.0')
+    await expect(block(page).locator('select, input')).toHaveCount(0)
+    // T1 does not play free: its Trig quant does not apply
+    const t1 = block(page).locator('tbody tr').first()
+    await expect(t1.locator('td').last().locator('.setting-na')).toHaveText('-')
+
+    await enterEditMode(page)
+    await expect(partSelect(page)).toHaveValue('0')
+    await expect(block(page).getByLabel('Scale mode', { exact: true })).toHaveValue('0')
+    await expect(block(page).getByLabel('Length', { exact: true })).toHaveValue('16')
+    await expect(block(page).getByLabel('Tempo', { exact: true })).toHaveValue('120.0')
+    await expect(block(page).getByLabel('Plays free T1')).not.toBeChecked()
+    await expect(block(page).getByLabel('Trig quant T1')).toHaveCount(0)
+    await expect(t1.locator('td').last().locator('.setting-na')).toHaveText('-')
+  })
+
+  test('changing Part writes edit_pattern, then reads the bank again', async ({ page }) => {
+    await openPatterns(page)
+    await enterEditMode(page)
+    await clearInvokes(page)
+
+    await partSelect(page).selectOption('1')
+    // The select follows what the bank holds once it is read again
+    await expect(partSelect(page)).toHaveValue('1')
+
+    const calls = await invokes(page)
+    const edit = calls.findIndex((c) => c.cmd === 'edit_pattern')
+    expect(calls[edit]).toEqual({
+      cmd: 'edit_pattern',
+      args: { path: '/test/project', bankId: 'A', pattern: 0, edit: { kind: 'part', part: 1 } },
+    })
+    const reload = calls.findIndex((c, i) => i > edit && c.cmd === 'load_single_bank')
+    expect(reload).toBeGreaterThan(edit)
+    expect(calls[reload].args).toMatchObject({ path: '/test/project', bankIndex: 0 })
+  })
+
+  test('the first edit to another bank backs it up once', async ({ page }) => {
+    await openPatterns(page)
+    // Entering Edit mode on bank A backs bank A up
+    await enterEditMode(page)
+    await page.locator('#patterns-bank-select').selectOption('1')
+    await expect(page.locator('.bank-card-header h3')).toContainText('BANK B')
+    await clearInvokes(page)
+
+    await partSelect(page).selectOption('1')
+    await expect(partSelect(page)).toHaveValue('1')
+    await partSelect(page).selectOption('2')
+    await expect(partSelect(page)).toHaveValue('2')
+
+    const calls = await invokes(page)
+    const backups = calls.filter((c) => c.cmd === 'backup_project_files')
+    expect(backups).toEqual([{
+      cmd: 'backup_project_files',
+      args: { projectPath: '/test/project', files: ['bank02.work'], label: 'edit_mode' },
+    }])
+    const edits = calls.flatMap((c, i) => c.cmd === 'edit_pattern' ? [i] : [])
+    expect(edits).toHaveLength(2)
+    expect(edits.every((i) => i > calls.indexOf(backups[0]) && calls[i].args.bankId === 'B')).toBe(true)
+
+    // Bank A was backed up on entering Edit mode: its edits back nothing up
+    await page.locator('#patterns-bank-select').selectOption('0')
+    await expect(page.locator('.bank-card-header h3')).toContainText('BANK A')
+    await clearInvokes(page)
+    await partSelect(page).selectOption('3')
+    await expect(partSelect(page)).toHaveValue('3')
+    const after = await invokes(page)
+    expect(after.some((c) => c.cmd === 'edit_pattern' && c.args.bankId === 'A')).toBe(true)
+    expect(after.filter((c) => c.cmd === 'backup_project_files')).toEqual([])
+  })
+
+  test('a refused write shows an error and the stored value', async ({ page }) => {
+    await openPatterns(page, { editFails: true })
+    await enterEditMode(page)
+
+    await partSelect(page).selectOption('1')
+    await expect(page.locator('.save-status-indicator.error')).toBeVisible()
+    await expect(page.locator('.save-status-indicator.error')).toContainText('no longer on the card')
+    await expect(partSelect(page)).toHaveValue('0')
+
+    // A typed value the backend refuses gives way to what the file holds
+    const length = block(page).getByLabel('Length', { exact: true })
+    await length.fill('24')
+    await length.press('Enter')
+    await expect.poll(async () =>
+      (await invokes(page)).filter((c) => c.cmd === 'edit_pattern' && c.args.edit.kind === 'length').length,
+    ).toBe(1)
+    await expect(length).toHaveValue('16')
+  })
+
+  test('two quick edits reach the backend in order', async ({ page }) => {
+    await openPatterns(page, { firstEditDelayMs: 300 })
+    await enterEditMode(page)
+
+    await partSelect(page).selectOption('1')
+    await partSelect(page).selectOption('2')
+
+    await expect.poll(() => page.evaluate(() => (window as any).__written)).toEqual([1, 2])
+    // The file ends on Part 3
+    await expect(partSelect(page)).toHaveValue('2')
+  })
+
+  test('the tempo mode switch writes the project and shows pattern tempos', async ({ page }) => {
+    await openPatterns(page)
+    const tempoMode = page.locator('[aria-label="Tempo mode"]')
+    const tempoChip = page.locator('.pattern-header .pattern-tempo-indicator', { hasText: '120.0 BPM' })
+
+    // PROJECT tempo mode: no pattern tempo in the headers
+    await expect(tempoMode).toHaveText('Tempo: Project')
+    await expect(tempoChip).toHaveCount(0)
+    await expect(block(page).locator('.tempo-note')).toBeVisible()
+
+    await enterEditMode(page)
+    await clearInvokes(page)
+    await tempoMode.selectOption({ label: 'Tempo: Pattern' })
+
+    await expect(tempoChip.first()).toBeVisible()
+    await expect(block(page).locator('.tempo-note')).toHaveCount(0)
+    expect(await invokes(page)).toContainEqual({
+      cmd: 'set_pattern_tempo_mode',
+      args: { path: '/test/project', enabled: true },
+    })
+
+    await page.locator('.mode-toggle').click()
+    await expect(tempoMode).toHaveText('Tempo: Pattern')
+  })
+})

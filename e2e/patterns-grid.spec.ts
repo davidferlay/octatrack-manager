@@ -46,6 +46,15 @@ async function setupTauriMocks(page: Page) {
     t2Steps[14].audio_plocks = { machine: { param2: 6 } }
 
     const emptyCounts = { trigger: 0, trigless: 0, plock: 0, oneshot: 0, swing: 0, slide: 0, total: 0 }
+    // Raw stored settings the pattern settings block reads
+    const rawPattern = {
+      part: 0, scale_mode: 0, master_len: 16, master_scale: 2,
+      master_len_per_track: 16, master_scale_per_track: 2, chain: 255, tempo_tenths: 1200,
+    }
+    const rawTrack = {
+      start_silent: 255, plays_free: false, trig_mode: 0, trig_quant: 255, oneshot_trk: false,
+      per_track_len: 16, per_track_scale: 2, swing: 0,
+    }
     const makeTrack = (k: number) => ({
       track_id: k,
       track_type: k < 8 ? 'Audio' : 'MIDI',
@@ -57,6 +66,7 @@ async function setupTauriMocks(page: Page) {
       assigned_sample_slot: k === 0 ? 1 : null,
       slice_count: k === 0 ? 64 : null,
       pattern_settings: { trig_mode: 'ONE', trig_quant: 'DIRECT', start_silent: false, plays_free: false, oneshot_trk: false },
+      raw_settings: rawTrack,
       trig_counts: emptyCounts,
     })
 
@@ -69,6 +79,7 @@ async function setupTauriMocks(page: Page) {
               tempo: 120.0,
               // Project CHAIN AFTER: 0 is the device's PAT.LEN default
               pattern_chain_behavior: 0,
+              pattern_tempo_enabled: false,
               time_signature: '4/4',
               pattern_length: 16,
               os_version: '1.40F',
@@ -104,6 +115,7 @@ async function setupTauriMocks(page: Page) {
                     chain_mode: j === 0 ? 'Pattern' : 'Project', chain_after: j === 0 ? 4 : null,
                     tempo_info: null,
                     active_tracks: 1, trig_counts: emptyCounts, per_track_settings: null, has_swing: false,
+                    raw_settings: rawPattern,
                     tracks: Array(16).fill(null).map((_, k) => makeTrack(k)),
                   })),
                 },
@@ -402,9 +414,11 @@ test.describe('Patterns tab - step grid indicators', () => {
     await expect(page.locator('.track-grid')).toBeVisible()
     await expect(page.locator('.rec-step')).toHaveCount(0)
 
-    // Rec view with Hide empty on: nothing left to display, the card disappears
+    // Rec view with Hide empty on: nothing left to display, the card disappears,
+    // and the pattern's settings block with it
     await option(page, 'Rec').click()
     await expect(page.locator('.pattern-card')).toHaveCount(0)
+    await expect(page.locator('.pattern-settings-block')).toHaveCount(0)
 
     // Hide empty off again: the empty rec grid comes back
     await hideEmpty.click()

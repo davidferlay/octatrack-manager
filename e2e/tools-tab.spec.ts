@@ -13,8 +13,17 @@ async function setupTauriMocks(page: Page, overrides?: { sameSet?: boolean; with
   const withOtherProject = overrides?.withOtherProject ?? false
   const withAudioPool = overrides?.withAudioPool ?? false
   await page.addInitScript((opts: { sameSet: boolean; withOtherProject: boolean; withAudioPool: boolean }) => {
+    // Raw stored settings the pattern settings block reads
+    const rawPattern = {
+      part: 0, scale_mode: 0, master_len: 16, master_scale: 2,
+      master_len_per_track: 16, master_scale_per_track: 2, chain: 255, tempo_tenths: 1200,
+    }
+    const rawTrack = {
+      start_silent: 255, plays_free: false, trig_mode: 0, trig_quant: 255, oneshot_trk: false,
+      per_track_len: 16, per_track_scale: 2, swing: 0,
+    }
     // Mock Tauri internals
-    (window as any).__TAURI_INTERNALS__ = {
+    ;(window as any).__TAURI_INTERNALS__ = {
       invoke: async (cmd: string, args?: any) => {
         console.log('Mock Tauri invoke:', cmd, args)
 
@@ -23,6 +32,7 @@ async function setupTauriMocks(page: Page, overrides?: { sameSet?: boolean; with
             return {
               name: 'TestProject',
               tempo: 120.0,
+              pattern_tempo_enabled: false,
               time_signature: '4/4',
               pattern_length: 16,
               os_version: '1.40F',
@@ -125,12 +135,14 @@ async function setupTauriMocks(page: Page, overrides?: { sameSet?: boolean; with
                   scale_mode: 'Normal',
                   master_scale: '1x',
                   chain_mode: 'OFF',
+                  raw_settings: rawPattern,
                   tracks: Array(16).fill(null).map((_, k) => ({
                     track_id: k < 8 ? `T${k + 1}` : `M${k - 7}`,
                     track_type: k < 8 ? 'Audio' : 'MIDI',
                     steps: [],
                     swing_amount: 0,
                     pattern_settings: { trig_mode: 'ONE', trig_quant: 'DIRECT', start_silent: false, plays_free: false, oneshot_trk: false },
+                    raw_settings: rawTrack,
                   }))
                 })) },
                 { name: 'PART 2', patterns: [] },
@@ -229,12 +241,14 @@ async function setupTauriMocks(page: Page, overrides?: { sameSet?: boolean; with
                     scale_mode: 'Normal',
                     master_scale: '1x',
                     chain_mode: 'OFF',
+                    raw_settings: rawPattern,
                     tracks: Array(16).fill(null).map((_, k) => ({
                       track_id: k < 8 ? `T${k + 1}` : `M${k - 7}`,
                       track_type: k < 8 ? 'Audio' : 'MIDI',
                       steps: [],
                       swing_amount: 0,
                       pattern_settings: { trig_mode: 'ONE', trig_quant: 'DIRECT', start_silent: false, plays_free: false, oneshot_trk: false },
+                      raw_settings: rawTrack,
                     }))
                   }))
                 },

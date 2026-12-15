@@ -2090,42 +2090,6 @@ h1 {
   padding: 0.2rem 0.5rem 0.2rem 0;
 }
 
-/* Single compact row: label + badge inline with the settings values */
-.track-settings-card {
-  background-color: var(--elektron-dark-gray);
-  border: 1px solid var(--elektron-border-gray);
-  border-radius: 4px;
-  padding: 0.5rem 1rem;
-  margin-bottom: 0.75rem;
-  display: flex;
-  align-items: center;
-  gap: 3.5rem;
-}
-
-.track-settings-header {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex-shrink: 0;
-}
-
-.track-settings-title {
-  font-size: 0.8rem;
-  color: var(--elektron-text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
-/* Flex with space-between: equal spacing between items regardless of
-   their width (the 1fr grid columns made the gaps look uneven) */
-.track-settings-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0 1rem 0 0;
-  flex: 1;
-}
-
 .trig-stats-row {
   grid-template-columns: repeat(8, 1fr);
   gap: 1rem;
