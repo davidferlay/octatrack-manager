@@ -25,6 +25,7 @@ import { formatMixerLevel, formatMetronomePitch } from "../utils/format";
 import { isModalOpen } from "../hooks/useEscapeClose";
 import { paramLocation } from "../utils/partLocks";
 import { carryUsage } from "../utils/slotMoves";
+import { isPatternEmpty } from "../utils/patternSettings";
 import "../App.css";
 
 // Most type definitions are now imported from ProjectsContext via Bank and ProjectMetadata types
@@ -2014,11 +2015,7 @@ export function ProjectDetail() {
                               value={selectedPatternIndex}
                               onChange={setSelectedPatternIndex}
                               currentPattern={metadata?.current_state.pattern}
-                              emptyPatterns={bank.parts[0]?.patterns.map((pattern) => !pattern.tracks.some(
-                                (track) => track.steps.slice(0, pattern.length).some(
-                                  (step: TrigStep) => step.trigger || step.trigless || step.oneshot || step.plock || step.recorder
-                                )
-                              ))}
+                              emptyPatterns={bank.parts[0]?.patterns.map(isPatternEmpty)}
                             />
                           </div>
                           {/* Track Settings Section */}
@@ -2056,7 +2053,7 @@ export function ProjectDetail() {
                                     </div>
                                     <div className="pattern-detail-item">
                                       <span className="pattern-detail-label">Start Silent:</span>
-                                      <span className="pattern-detail-value">{trackData.pattern_settings.start_silent ? 'Yes' : 'No'}</span>
+                                      <span className="pattern-detail-value">{trackData.pattern_settings.start_silent}</span>
                                     </div>
                                     <div className="pattern-detail-item">
                                       <span className="pattern-detail-label">Plays Free:</span>

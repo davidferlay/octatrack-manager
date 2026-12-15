@@ -97,6 +97,8 @@ export interface ProjectMetadata {
   sample_slots: SampleSlots;
   /** Project-level CHAIN AFTER, followed by every pattern that keeps USE PRJ SET on. */
   pattern_chain_behavior: number;
+  /** Project-level pattern tempo switch. */
+  pattern_tempo_enabled: boolean;
   os_version: string;
 }
 
@@ -116,7 +118,7 @@ interface PerTrackSettings {
 }
 
 interface TrackSettings {
-  start_silent: boolean;
+  start_silent: string;
   plays_free: boolean;
   trig_mode: string;
   trig_quant: string;
@@ -211,13 +213,38 @@ export interface SampleSlotUsage {
   flex_usage: SlotUsageEntry[][];
 }
 
-interface TrackInfo {
+/** Raw stored codes of a pattern's settings, as the device keeps them. */
+export interface PatternSettingsRaw {
+  part: number;
+  scale_mode: number;
+  master_len: number;
+  master_scale: number;
+  /** 2-1024, null = INF */
+  master_len_per_track: number | null;
+  master_scale_per_track: number;
+  chain: number;
+  tempo_tenths: number;
+}
+
+export interface TrackSettingsRaw {
+  start_silent: number;
+  plays_free: boolean;
+  trig_mode: number;
+  trig_quant: number;
+  oneshot_trk: boolean;
+  per_track_len: number;
+  per_track_scale: number;
+  swing: number;
+}
+
+export interface TrackInfo {
   track_id: number;
   track_type: string;
   swing_amount: number;
   per_track_len: number | null;
   per_track_scale: string | null;
   pattern_settings: TrackSettings;
+  raw_settings: TrackSettingsRaw;
   trig_counts: TrigCounts;
   steps: TrigStep[];
   default_note: number | null;
@@ -225,7 +252,7 @@ interface TrackInfo {
   slice_count: number | null;
 }
 
-interface Pattern {
+export interface Pattern {
   id: number;
   name: string;
   length: number;
@@ -240,6 +267,7 @@ interface Pattern {
   trig_counts: TrigCounts;
   per_track_settings: PerTrackSettings | null;
   has_swing: boolean;
+  raw_settings: PatternSettingsRaw;
   tracks: TrackInfo[];
 }
 
