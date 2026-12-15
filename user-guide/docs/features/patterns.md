@@ -7,7 +7,7 @@ sidebar_label: View Patterns
 
 The Patterns tab provides a visual representation of the sequencer data. It allows to inspect triggers, parameter locks, and trig conditions of every step in projects - all at a glance.
 
-![Patterns - Track Settings](/img/screenshots/patterns-audio-tracks-bis.png)
+![Patterns](/img/screenshots/patterns-audio-tracks-bis.png)
 
 ## Visualizing Triggers
 
@@ -106,16 +106,54 @@ When viewing a single pattern, moving past its last step continues into the next
 
 ---
 
-## Track Settings
+## Pattern Settings
 
-Toggle **Track settings** in the header to see the configuration for each track within the bank.
+Above each pattern's tracks, a settings block lists the pattern's own settings and, per track, the settings of the PATTERN SETTINGS and SCALE SETUP menus of the Octatrack. The Settings toggle in the header shows or hides these blocks; it is on by default.
 
-This section shows:
-- **Trig Mode:** The track's trig mode (e.g., Plays Free, One-Shot).
-- **Quantization:** The trig quantization settings.
-- **Start Silent:** Whether the track starts silently.
+The pattern row shows:
 
-![Patterns - Track Settings toggle](/img/screenshots/patterns-details-track-settings.png)
+- Part: The part the pattern is linked to, with its name when it has one
+- Scale mode: NORMAL or PER TRACK
+- Length and Speed: In NORMAL scale mode, the length in steps and the speed multiplier. In PER TRACK scale mode they become Master length (a step count, or INF) and Master speed
+- Tempo: The pattern's own tempo, shown cut to one decimal as the device shows it. While the project is in PROJECT tempo mode, a dimmed "project tempo in use" note sits next to it
+- Chain: USE PRJ SET, or the pattern's own CHAIN AFTER value
+
+The table below it has one row per displayed track, following the Track selector (T1 to T8, M1 to M8, or a single track):
+
+- Len and Speed: PER TRACK scale mode only
+- Swing: 50 to 80
+- Start silent: AUTO, NO or YES
+- Plays free: YES or NO
+- 1-shot trk, Trig mode and Trig quant: Only apply while Plays free is on; otherwise their cells show a dimmed "-". The stored values are kept when Plays free is switched off
+
+Settings are stored per pattern, so each pattern shows its own.
+
+### Editing patterns
+
+In Edit mode, every value of the block becomes a control: a list for choices, a check box for on/off values, and a number field for lengths, swing and tempo (the tempo takes at most one decimal). A number field writes when Enter is pressed or when the field is left; a value that is out of range or cannot be read is dropped and the stored value is shown again.
+
+- Each change is written to the bank file at once, with no Apply or Cancel
+- Each change is one step in Undo and Redo, as for Parts and Scenes edits, see [Undo / Redo](./undo-redo.md)
+- The first change to a bank in an Edit mode session backs that bank up, as entering Edit mode does for the selected bank
+- If a change is refused, nothing is written and the save indicator shows an error
+- After each write the bank is read again, so the block always shows what is in the file
+
+What the controls accept:
+
+- Start silent: AUTO, NO or YES
+- Length: 2 to 64 steps in NORMAL scale mode, and 2 to 64 steps for each track in PER TRACK scale mode
+- Master length: 2 to 1024 steps, or INF, in PER TRACK scale mode
+- Total pattern length: Follows the length, 16, 32, 48 or 64 steps; it is derived, not stored
+- Tempo: 30.0 to 300.0 BPM in tenths
+- Swing: 50 to 80
+
+Changing a length in the app only changes the length. It never copies trigs the way the device's page autocopy does, and trigs past the new length are kept, so lengthening the pattern back brings them back.
+
+Switching the scale mode only changes the mode. The other scale values keep what they held.
+
+#### Tempo mode
+
+A pattern's tempo is only played when the project is in PATTERN tempo mode. The Tempo control next to the Settings toggle shows the project's mode, Tempo: Project or Tempo: Pattern, and can be changed in Edit mode. It is one setting for the whole project, and its change is one Undo step as well. In PROJECT tempo mode the pattern tempos can still be edited, they are stored whatever the mode.
 
 ---
 
