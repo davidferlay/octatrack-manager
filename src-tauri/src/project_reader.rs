@@ -10806,7 +10806,7 @@ pub(crate) mod tests {
     const PATTERN_HEADER: [u8; 8] = [0x50, 0x54, 0x52, 0x4e, 0, 0, 0, 0];
 
     /// Byte offsets of every `[PTRN]` block in a raw bank file.
-    fn pattern_block_starts(raw: &[u8]) -> Vec<usize> {
+    pub(crate) fn pattern_block_starts(raw: &[u8]) -> Vec<usize> {
         let starts: Vec<usize> = raw
             .windows(PATTERN_HEADER.len())
             .enumerate()

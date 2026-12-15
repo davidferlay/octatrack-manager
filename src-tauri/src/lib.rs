@@ -5,6 +5,7 @@ mod audio_pool;
 mod device_detection;
 mod ot_sidecar;
 mod part_locks;
+mod pattern_edit;
 pub mod project_manager;
 mod project_reader;
 mod purge;
