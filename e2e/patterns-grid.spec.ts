@@ -440,6 +440,32 @@ test.describe('Patterns tab - step grid indicators', () => {
     await expect(page.locator('.pattern-card')).toHaveCount(0)
   })
 
+  test('the Pattern list tags patterns without any trig as Empty', async ({ page }) => {
+    await page.addInitScript(() => {
+      const internals = (window as any).__TAURI_INTERNALS__
+      const orig = internals.invoke
+      internals.invoke = async (cmd: string, args?: any) => {
+        const res = await orig(cmd, args)
+        if (cmd === 'load_single_bank') {
+          const patterns = res.parts[0].patterns
+          // pattern 3 has nothing at all; pattern 4 keeps only its recorder trigs, so it is not empty
+          patterns[2].tracks = patterns[2].tracks.map((t: any) => ({ ...t, steps: [] }))
+          patterns[3].tracks = patterns[3].tracks.map((t: any) => ({
+            ...t,
+            steps: t.steps.map((s: any) => ({ ...s, trigger: false, trigless: false, plock: false, oneshot: false })),
+          }))
+        }
+        return res
+      }
+    })
+    await page.reload()
+    await page.locator('.header-tab', { hasText: 'Patterns' }).click()
+    const select = page.locator('select[id^="pattern-select"]')
+    await expect(select.locator('option[value="2"]')).toHaveText('Pattern 3 (Empty)')
+    await expect(select.locator('option[value="3"]')).toHaveText('Pattern 4')
+    await expect(select.locator('option[value="0"]')).toHaveText('Pattern 1 (Active)')
+  })
+
   test('pattern header shows the swing amount only when above 50', async ({ page }) => {
     // track 1 has swing_amount 0 (device 50, off): no chip
     await expect(page.locator('.pattern-tempo-indicator', { hasText: 'Swing:' })).toHaveCount(0)

@@ -2014,6 +2014,11 @@ export function ProjectDetail() {
                               value={selectedPatternIndex}
                               onChange={setSelectedPatternIndex}
                               currentPattern={metadata?.current_state.pattern}
+                              emptyPatterns={bank.parts[0]?.patterns.map((pattern) => !pattern.tracks.some(
+                                (track) => track.steps.slice(0, pattern.length).some(
+                                  (step: TrigStep) => step.trigger || step.trigless || step.oneshot || step.plock || step.recorder
+                                )
+                              ))}
                             />
                           </div>
                           {/* Track Settings Section */}

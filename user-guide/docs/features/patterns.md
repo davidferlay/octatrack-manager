@@ -101,7 +101,7 @@ When viewing a single pattern, moving past its last step continues into the next
 
 ## Pattern Navigation
 
-- **Single Pattern:** Select a specific pattern (1–16) from the selector.
+- **Single Pattern:** Select a specific pattern (1–16) from the selector. Patterns with no trig at all, recorder trigs included, are marked **(Empty)**.
 - **All Patterns:** View all sequences in a bank at once by selecting **All** from the pattern selector.
 
 ---
