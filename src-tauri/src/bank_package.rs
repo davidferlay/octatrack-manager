@@ -2,9 +2,10 @@ use crate::project_manager::{create_project_sync, FS_FORBIDDEN, MAX_NAME_LEN, OT
 use crate::project_reader::{copy_bank, CopyBankResult};
 use chrono::{Datelike, NaiveDateTime, Timelike};
 use serde::Serialize;
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// One bank written as a standalone package.
@@ -48,10 +49,7 @@ pub(crate) fn export_banks_impl(
             dest_dir.display()
         ));
     }
-    let project_name = source_project
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let project_name = file_name(source_project);
 
     bank_indices
         .iter()
@@ -121,11 +119,7 @@ fn export_zip(
 ) -> Result<(PathBuf, CopyBankResult), String> {
     let zip_path = dest_dir.join(format!("{name}.zip"));
     refuse_existing(&zip_path)?;
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or_default();
-    let work = dest_dir.join(format!(".otm-export-{}-{}", std::process::id(), nanos));
+    let work = dest_dir.join(format!(".otm-export-{}", unique_suffix()));
     fs::create_dir(&work)
         .map_err(|e| format!("Failed to create staging folder {}: {}", work.display(), e))?;
 
@@ -133,6 +127,15 @@ fn export_zip(
         .and_then(|(package, copied)| write_zip(&package, name, &zip_path, now).map(|()| copied));
     let _ = fs::remove_dir_all(&work);
     Ok((zip_path, built?))
+}
+
+/// `<pid>-<nanos>`, to name a working folder no other run uses
+fn unique_suffix() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    format!("{}-{}", std::process::id(), nanos)
 }
 
 fn refuse_existing(zip_path: &Path) -> Result<(), String> {
@@ -144,7 +147,8 @@ fn refuse_existing(zip_path: &Path) -> Result<(), String> {
 }
 
 /// Zips `package` to `zip_path` with its entries under `<name>/`, through `<zip_path>.part`
-/// so a failed write never leaves a half zip under the final name.
+/// so a failed write never leaves a half zip under the final name. A `.part` already there
+/// is another export of the same bank in the same second: left alone, and this one fails.
 fn write_zip(
     package: &Path,
     name: &str,
@@ -154,8 +158,13 @@ fn write_zip(
     let mut part = zip_path.as_os_str().to_owned();
     part.push(".part");
     let part = PathBuf::from(part);
+    let out = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&part)
+        .map_err(|e| format!("Failed to write {}: {}", part.display(), e))?;
 
-    let written = zip_folder(package, name, &part, now)
+    let written = zip_folder(package, name, out, now)
         .map_err(|e| format!("Failed to write {}: {}", zip_path.display(), e))
         .and_then(|()| refuse_existing(zip_path))
         .and_then(|()| {
@@ -171,7 +180,7 @@ fn write_zip(
 fn zip_folder(
     folder: &Path,
     name: &str,
-    out: &Path,
+    out: fs::File,
     now: NaiveDateTime,
 ) -> zip::result::ZipResult<()> {
     // Dated at export time: without the zip crate's `time` feature an entry is dated 1980
@@ -188,7 +197,7 @@ fn zip_folder(
         .compression_method(zip::CompressionMethod::Deflated)
         .last_modified_time(modified);
 
-    let mut zip = zip::ZipWriter::new(fs::File::create(out)?);
+    let mut zip = zip::ZipWriter::new(out);
     for entry in walkdir::WalkDir::new(folder).sort_by_file_name() {
         let entry = entry.map_err(io::Error::from)?;
         // Zip entry names always use '/', whatever the platform's separator
@@ -224,6 +233,190 @@ pub async fn export_banks(
             zip,
             chrono::Local::now().naive_local(),
         )
+    })
+    .await
+    .map_err(|e| format!("Background task failed: {}", e))?
+}
+
+/// A bank package opened for import: the project whose bank A is copied in.
+#[derive(Debug, Serialize)]
+pub struct BankPackage {
+    pub project_path: String,
+    /// The folder's name, or the zip's file name without `.zip`
+    pub name: String,
+    /// `project_path` was extracted from a zip to a temp folder, which
+    /// `discard_bank_package` removes
+    pub temp: bool,
+}
+
+/// Prefix of the temp folders zips are extracted to
+const IMPORT_DIR_PREFIX: &str = "otm-import-";
+
+/// Opens a bank package: a folder is used where it is, a zip is extracted to a fresh temp
+/// folder (see [`open_zip`]).
+pub(crate) fn open_bank_package_impl(path: &Path) -> Result<BankPackage, String> {
+    if !path.is_dir() {
+        // ponytail: extracted to the system temp folder, as the zip may sit somewhere
+        // read-only; on a tmpfs /tmp the whole package is held in RAM until discarded, and
+        // the unpacked size is not capped. Upgrade path: extract next to the destination
+        // project
+        return open_zip(path, &std::env::temp_dir());
+    }
+    let name = file_name(path);
+    if !is_package(path) {
+        return Err(format!("Not an Octatrack bank package: {}", name));
+    }
+    Ok(BankPackage {
+        project_path: path.to_string_lossy().into_owned(),
+        name,
+        temp: false,
+    })
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// A project file and a bank A file, working or saved copy
+fn is_package(dir: &Path) -> bool {
+    let has = |stem: &str| {
+        ["work", "strd"]
+            .iter()
+            .any(|ext| dir.join(format!("{stem}.{ext}")).is_file())
+    };
+    has("project") && has("bank01")
+}
+
+/// Extracts `zip_path` to a fresh `otm-import-<pid>-<nanos>` folder in `temp_root` and
+/// returns the one project in it. That folder is removed again on any error.
+fn open_zip(zip_path: &Path, temp_root: &Path) -> Result<BankPackage, String> {
+    let file = file_name(zip_path);
+    let dir = temp_root.join(format!("{IMPORT_DIR_PREFIX}{}", unique_suffix()));
+    fs::create_dir(&dir)
+        .map_err(|e| format!("Failed to create temp folder {}: {}", dir.display(), e))?;
+
+    let opened = extract_zip(zip_path, &file, &dir)
+        .and_then(|()| find_project(&dir, &file))
+        .and_then(|project| {
+            if is_package(&project) {
+                Ok(project)
+            } else {
+                Err(format!("Not an Octatrack bank package: {}", file))
+            }
+        });
+    match opened {
+        Ok(project) => Ok(BankPackage {
+            project_path: project.to_string_lossy().into_owned(),
+            name: zip_path
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            temp: true,
+        }),
+        Err(e) => {
+            let _ = fs::remove_dir_all(&dir);
+            Err(e)
+        }
+    }
+}
+
+/// Extracts every entry of the zip into `dir`, but those under `__MACOSX/` (macOS resource
+/// forks). A zip may come from anyone: the first entry that would land outside `dir` (zip
+/// slip) or is a symlink fails the whole zip, since a symlink can point outside and a later
+/// entry write through it. Only Stored and Deflated entries can be read.
+fn extract_zip(zip_path: &Path, file: &str, dir: &Path) -> Result<(), String> {
+    let failed = |e: &dyn std::fmt::Display| format!("Failed to extract {}: {}", file, e);
+    let mut archive = fs::File::open(zip_path)
+        .map_err(|e| failed(&e))
+        .and_then(|f| zip::ZipArchive::new(f).map_err(|e| failed(&e)))?;
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).map_err(|e| failed(&e))?;
+        let rel = match entry.enclosed_name() {
+            Some(rel) if !entry.is_symlink() => rel,
+            _ => return Err(format!("Unsafe path in zip: {}", entry.name())),
+        };
+        if rel.components().next() == Some(Component::Normal(OsStr::new("__MACOSX"))) {
+            continue;
+        }
+        let out = dir.join(rel);
+        if entry.is_dir() {
+            fs::create_dir_all(&out)
+        } else {
+            out.parent()
+                .map_or(Ok(()), fs::create_dir_all)
+                .and_then(|()| {
+                    fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(&out)
+                })
+                .and_then(|mut f| io::copy(&mut entry, &mut f).map(drop))
+        }
+        .map_err(|e| failed(&e))?;
+    }
+    Ok(())
+}
+
+/// The one folder of `dir` holding a project file, `__MACOSX` folders aside
+fn find_project(dir: &Path, file: &str) -> Result<PathBuf, String> {
+    let mut found: Vec<PathBuf> = walkdir::WalkDir::new(dir)
+        .into_iter()
+        .filter_entry(|e| e.file_name() != "__MACOSX")
+        .flatten()
+        .filter(|e| {
+            e.file_type().is_file()
+                && (e.file_name() == "project.work" || e.file_name() == "project.strd")
+        })
+        .filter_map(|e| e.path().parent().map(Path::to_path_buf))
+        .collect();
+    found.sort();
+    found.dedup();
+    match found.len() {
+        0 => Err(format!("No Octatrack project in {}", file)),
+        1 => Ok(found.remove(0)),
+        _ => Err(format!("{} contains several projects", file)),
+    }
+}
+
+/// Removes the temp folder a zip package was extracted to: the `otm-import-*` folder right
+/// under the system temp folder that `project_path` lies in. Any other path, a package
+/// folder the user picked included, is left alone. Removing it twice is fine.
+pub(crate) fn discard_bank_package_impl(project_path: &Path) -> Result<(), String> {
+    let temp = std::env::temp_dir();
+    let Ok(rel) = project_path.strip_prefix(&temp) else {
+        return Ok(());
+    };
+    let Some(Component::Normal(top)) = rel.components().next() else {
+        return Ok(());
+    };
+    if !top.to_string_lossy().starts_with(IMPORT_DIR_PREFIX) {
+        return Ok(());
+    }
+    let dir = temp.join(top);
+    match fs::remove_dir_all(&dir) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => {
+            Err(format!("Failed to remove {}: {}", dir.display(), e))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Runs [`open_bank_package_impl`] on the blocking thread pool: a zip may take a while to
+/// extract.
+#[tauri::command]
+pub async fn open_bank_package(path: String) -> Result<BankPackage, String> {
+    tauri::async_runtime::spawn_blocking(move || open_bank_package_impl(Path::new(&path)))
+        .await
+        .map_err(|e| format!("Background task failed: {}", e))?
+}
+
+/// Runs [`discard_bank_package_impl`] on the blocking thread pool.
+#[tauri::command]
+pub async fn discard_bank_package(project_path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        discard_bank_package_impl(Path::new(&project_path))
     })
     .await
     .map_err(|e| format!("Background task failed: {}", e))?
@@ -335,14 +528,14 @@ mod tests {
         use std::path::PathBuf;
         use tempfile::TempDir;
 
-        fn now() -> NaiveDateTime {
+        pub(super) fn now() -> NaiveDateTime {
             at(2026, 11, 24, 23, 30, 12)
         }
 
         /// `<set>/<name>/`, built as `copy_bank_sample_tests::build` builds its source: bank
         /// `bank_index` set up by `bank_setup`, the others default, default markers, and a raw
         /// project.work holding `samples`. The audio files are the test's to create
-        fn source_project(
+        pub(super) fn source_project(
             set: &Path,
             name: &str,
             bank_index: u8,
@@ -371,7 +564,7 @@ mod tests {
 
         /// Part 1 track 1 plays static slot 5 and track 2 flex slot 9, so "referenced_only"
         /// picks both up whatever the default machines point at
-        fn plays_static_5_and_flex_9(bank: &mut BankFile) {
+        pub(super) fn plays_static_5_and_flex_9(bank: &mut BankFile) {
             let part = &mut bank.parts.unsaved.0[0];
             part.audio_track_machine_types[0] = 0;
             part.audio_track_machine_slots[0].static_slot_id = 4;
@@ -396,7 +589,7 @@ mod tests {
                 .collect()
         }
 
-        fn dir_names(dir: &Path) -> Vec<String> {
+        pub(super) fn dir_names(dir: &Path) -> Vec<String> {
             let mut names: Vec<String> = fs::read_dir(dir)
                 .unwrap()
                 .flatten()
@@ -406,7 +599,7 @@ mod tests {
             names
         }
 
-        fn attributes() -> Vec<String> {
+        pub(super) fn attributes() -> Vec<String> {
             ALL_ATTRIBUTES.iter().map(|s| s.to_string()).collect()
         }
 
@@ -428,6 +621,10 @@ mod tests {
             );
             fs::write(src.join("a.wav"), b"local audio").unwrap();
             fs::write(src.join("a.ot"), b"a sidecar").unwrap();
+            let mut markers = MarkersFile::default();
+            markers.static_slots[4].trim_end = 12_345;
+            markers.flex_slots[8].trim_end = 54_321;
+            markers.to_data_file(&src.join("markers.work")).unwrap();
             let src_bank = fs::read(src.join("bank03.work")).unwrap();
             assert_ne!(
                 src_bank,
@@ -455,6 +652,11 @@ mod tests {
             let raw = read_raw_project_work(&pkg);
             assert_eq!(assigned(&raw, "STATIC"), vec![(5, "a.wav".to_string())]);
             assert_eq!(assigned(&raw, "FLEX"), vec![(9, "p.wav".to_string())]);
+
+            // The Audio Editor settings travel with the samples
+            let pkg_markers = MarkersFile::from_data_file(&pkg.join("markers.work")).unwrap();
+            assert_eq!(pkg_markers.static_slots[4].trim_end, 12_345);
+            assert_eq!(pkg_markers.flex_slots[8].trim_end, 54_321);
 
             for i in 2..=16 {
                 assert_eq!(
@@ -578,6 +780,24 @@ mod tests {
             );
         }
 
+        /// `<name>.zip.part` belongs to another export of the same bank in the same second:
+        /// this export fails and leaves it alone
+        #[test]
+        fn export_zip_leaves_existing_part_file_alone() {
+            let tmp = TempDir::new().unwrap();
+            let src = source_project(tmp.path(), "SRC", 2, &[], |_| {});
+            let dest = tmp.path().join("OUT");
+            fs::create_dir(&dest).unwrap();
+            let part = format!("{}.zip.part", package_name("SRC", 2, now()));
+            fs::write(dest.join(&part), b"keep me").unwrap();
+
+            let err = export_banks_impl(&src, &[2], &dest, true, now()).unwrap_err();
+
+            assert!(err.starts_with("Bank C: "), "{err}");
+            assert_eq!(dir_names(&dest), vec![part.clone()]);
+            assert_eq!(fs::read(dest.join(&part)).unwrap(), b"keep me");
+        }
+
         /// Bank D's file is missing, so its copy fails after its package folder was created:
         /// that folder (or zip) goes, bank A's package stays
         #[test]
@@ -640,6 +860,385 @@ mod tests {
                 &attributes(),
             )
             .unwrap();
+        }
+    }
+
+    mod import_tests {
+        use super::export_tests::{
+            attributes, dir_names, now, plays_static_5_and_flex_9, source_project,
+        };
+        use super::*;
+        use crate::project_manager::create_project_sync;
+        use crate::project_reader::copy_bank;
+        use crate::project_reader::tests::copy_bank_sample_tests::assigned;
+        use crate::project_reader::tests::surgical_write_tests::read_raw_project_work;
+        use ot_tools_io::{MarkersFile, OctatrackFileIO};
+        use std::fs;
+        use std::io::Write;
+        use std::path::PathBuf;
+        use tempfile::TempDir;
+
+        /// A zip at `path` holding `entries` (name, bytes), stored uncompressed
+        fn zip_with(path: &Path, entries: &[(&str, &[u8])]) {
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+            let mut zip = zip::ZipWriter::new(fs::File::create(path).unwrap());
+            for (name, bytes) in entries {
+                zip.start_file(*name, options).unwrap();
+                zip.write_all(bytes).unwrap();
+            }
+            zip.finish().unwrap();
+        }
+
+        /// `<tmp>/TEMP`, standing in for the system temp folder
+        fn temp_root(tmp: &TempDir) -> PathBuf {
+            let root = tmp.path().join("TEMP");
+            fs::create_dir(&root).unwrap();
+            root
+        }
+
+        /// A folder `dir/name` holding `files`
+        fn folder_with(dir: &Path, name: &str, files: &[&str]) -> PathBuf {
+            let folder = dir.join(name);
+            fs::create_dir_all(&folder).unwrap();
+            for f in files {
+                fs::write(folder.join(f), b"x").unwrap();
+            }
+            folder
+        }
+
+        /// The folder `project_path` sits in directly under the system temp folder
+        fn import_dir(project_path: &str) -> PathBuf {
+            let temp = std::env::temp_dir();
+            let rel = Path::new(project_path).strip_prefix(&temp).unwrap();
+            temp.join(rel.components().next().unwrap())
+        }
+
+        #[test]
+        fn open_folder_package() {
+            let tmp = TempDir::new().unwrap();
+            for (name, files) in [
+                ("Song", ["project.work", "bank01.work"]),
+                ("Saved", ["project.strd", "bank01.strd"]),
+            ] {
+                let folder = folder_with(tmp.path(), name, &files);
+
+                let pkg = open_bank_package_impl(&folder).unwrap();
+
+                assert_eq!(PathBuf::from(&pkg.project_path), folder);
+                assert_eq!(pkg.name, name);
+                assert!(!pkg.temp);
+            }
+        }
+
+        #[test]
+        fn open_folder_without_project_errors() {
+            let tmp = TempDir::new().unwrap();
+            for (name, files) in [
+                ("Empty", &[][..]),
+                ("NoBank", &["project.work"][..]),
+                ("NoProject", &["bank01.work", "bank02.work"][..]),
+            ] {
+                let folder = folder_with(tmp.path(), name, files);
+
+                let err = open_bank_package_impl(&folder).unwrap_err();
+
+                assert_eq!(err, format!("Not an Octatrack bank package: {name}"));
+            }
+        }
+
+        #[test]
+        fn open_zip_round_trip() {
+            let tmp = TempDir::new().unwrap();
+            let root = temp_root(&tmp);
+            let src = source_project(tmp.path(), "SRC", 0, &[], |_| {});
+            let dest = tmp.path().join("OUT");
+            fs::create_dir(&dest).unwrap();
+            let out = export_banks_impl(&src, &[0], &dest, true, now()).unwrap();
+
+            let pkg = open_zip(Path::new(&out[0].path), &root).unwrap();
+
+            let name = package_name("SRC", 0, now());
+            assert!(pkg.temp);
+            assert_eq!(pkg.name, name);
+            let imports = dir_names(&root);
+            assert_eq!(imports.len(), 1, "{imports:?}");
+            assert!(imports[0].starts_with("otm-import-"), "{imports:?}");
+            let project = PathBuf::from(&pkg.project_path);
+            assert_eq!(project, root.join(&imports[0]).join(&name));
+            assert!(project.join("project.work").is_file());
+            assert_eq!(
+                fs::read(project.join("bank01.work")).unwrap(),
+                fs::read(src.join("bank01.work")).unwrap()
+            );
+        }
+
+        #[test]
+        fn macos_zip_with_macosx_folder_is_found() {
+            let tmp = TempDir::new().unwrap();
+            let root = temp_root(&tmp);
+            let zip = tmp.path().join("Song.zip");
+            zip_with(
+                &zip,
+                &[
+                    ("Song/project.work", b"p"),
+                    ("Song/bank01.work", b"b"),
+                    ("__MACOSX/Song/._project.work", b"resource fork"),
+                ],
+            );
+
+            let pkg = open_zip(&zip, &root).unwrap();
+
+            assert_eq!(pkg.name, "Song");
+            let import = root.join(&dir_names(&root)[0]);
+            assert_eq!(PathBuf::from(&pkg.project_path), import.join("Song"));
+            assert_eq!(dir_names(&import), vec!["Song".to_string()]);
+        }
+
+        /// A device-saved project holds both project.work and project.strd: one project
+        #[test]
+        fn zip_with_saved_and_working_files_is_one_project() {
+            let tmp = TempDir::new().unwrap();
+            let root = temp_root(&tmp);
+            let zip = tmp.path().join("Song.zip");
+            zip_with(
+                &zip,
+                &[
+                    ("Song/project.work", b"p"),
+                    ("Song/project.strd", b"p"),
+                    ("Song/bank01.work", b"b"),
+                ],
+            );
+
+            let pkg = open_zip(&zip, &root).unwrap();
+
+            assert!(pkg.project_path.ends_with("Song"), "{}", pkg.project_path);
+        }
+
+        #[test]
+        fn zip_slip_entry_is_rejected() {
+            for evil in ["../evil.txt", "Song/../../evil.txt", "/evil.txt"] {
+                let tmp = TempDir::new().unwrap();
+                let root = temp_root(&tmp);
+                let zip = tmp.path().join("Song.zip");
+                zip_with(
+                    &zip,
+                    &[
+                        ("Song/project.work", b"p"),
+                        ("Song/bank01.work", b"b"),
+                        (evil, b"evil"),
+                    ],
+                );
+
+                let err = open_zip(&zip, &root).unwrap_err();
+
+                assert_eq!(err, format!("Unsafe path in zip: {evil}"));
+                // The temp dir is gone, and nothing landed in its parent
+                assert!(dir_names(&root).is_empty(), "{:?}", dir_names(&root));
+                assert!(!tmp.path().join("evil.txt").exists());
+            }
+        }
+
+        /// A symlink entry could point outside, and a later entry write through it
+        #[test]
+        fn zip_symlink_entry_is_rejected() {
+            let tmp = TempDir::new().unwrap();
+            let root = temp_root(&tmp);
+            let zip_path = tmp.path().join("Song.zip");
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+            let mut zip = zip::ZipWriter::new(fs::File::create(&zip_path).unwrap());
+            zip.start_file("Song/project.work", options).unwrap();
+            zip.start_file("Song/bank01.work", options).unwrap();
+            zip.add_symlink("Song/out", "../..", options).unwrap();
+            zip.start_file("Song/out/evil.txt", options).unwrap();
+            zip.write_all(b"evil").unwrap();
+            zip.finish().unwrap();
+
+            let err = open_zip(&zip_path, &root).unwrap_err();
+
+            assert_eq!(err, "Unsafe path in zip: Song/out");
+            assert!(dir_names(&root).is_empty(), "{:?}", dir_names(&root));
+            assert!(!tmp.path().join("evil.txt").exists());
+        }
+
+        #[test]
+        fn zip_without_project_errors() {
+            let tmp = TempDir::new().unwrap();
+            let root = temp_root(&tmp);
+            let zip = tmp.path().join("Song.zip");
+            zip_with(
+                &zip,
+                &[("Song/readme.txt", b"r"), ("Song/bank01.work", b"b")],
+            );
+
+            let err = open_zip(&zip, &root).unwrap_err();
+
+            assert_eq!(err, "No Octatrack project in Song.zip");
+            assert!(dir_names(&root).is_empty(), "{:?}", dir_names(&root));
+        }
+
+        #[test]
+        fn zip_with_two_projects_errors() {
+            let tmp = TempDir::new().unwrap();
+            let root = temp_root(&tmp);
+            let zip = tmp.path().join("Two.zip");
+            zip_with(
+                &zip,
+                &[
+                    ("A/project.work", b"p"),
+                    ("A/bank01.work", b"b"),
+                    ("B/project.strd", b"p"),
+                    ("B/bank01.strd", b"b"),
+                ],
+            );
+
+            let err = open_zip(&zip, &root).unwrap_err();
+
+            assert_eq!(err, "Two.zip contains several projects");
+            assert!(dir_names(&root).is_empty(), "{:?}", dir_names(&root));
+        }
+
+        /// The one project of the zip must be a package too: bank A is what import reads
+        #[test]
+        fn zip_project_without_bank_errors() {
+            let tmp = TempDir::new().unwrap();
+            let root = temp_root(&tmp);
+            let zip = tmp.path().join("Song.zip");
+            zip_with(&zip, &[("Song/project.work", b"p")]);
+
+            let err = open_zip(&zip, &root).unwrap_err();
+
+            assert_eq!(err, "Not an Octatrack bank package: Song.zip");
+            assert!(dir_names(&root).is_empty(), "{:?}", dir_names(&root));
+        }
+
+        /// Only Stored and Deflated entries can be read
+        #[test]
+        fn zip_with_unsupported_compression_errors() {
+            let tmp = TempDir::new().unwrap();
+            let root = temp_root(&tmp);
+            let zip = tmp.path().join("Song.zip");
+            zip_with(
+                &zip,
+                &[("Song/project.work", b"p"), ("Song/bank01.work", b"b")],
+            );
+            // Mark the first entry bzip2 (method 12), in its local header (offset 8) and its
+            // central directory header (offset 10)
+            let mut bytes = fs::read(&zip).unwrap();
+            assert_eq!(&bytes[..4], b"PK\x03\x04");
+            bytes[8..10].copy_from_slice(&12u16.to_le_bytes());
+            let central = bytes.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+            bytes[central + 10..central + 12].copy_from_slice(&12u16.to_le_bytes());
+            fs::write(&zip, &bytes).unwrap();
+
+            let err = open_zip(&zip, &root).unwrap_err();
+
+            assert!(err.contains("Song.zip"), "{err}");
+            assert!(err.contains("not supported"), "{err}");
+            assert!(dir_names(&root).is_empty(), "{:?}", dir_names(&root));
+        }
+
+        #[test]
+        fn discard_removes_only_import_temp_dirs() {
+            let tmp = TempDir::new().unwrap();
+            let zip = tmp.path().join("Song.zip");
+            zip_with(
+                &zip,
+                &[("Song/project.work", b"p"), ("Song/bank01.work", b"b")],
+            );
+            let folder = folder_with(tmp.path(), "Folder", &["project.work", "bank01.work"]);
+            // Under the temp folder and inside an otm-import- folder, but not one of ours
+            let decoy = folder_with(
+                &tmp.path().join("otm-import-decoy"),
+                "Song",
+                &["project.work", "bank01.work"],
+            );
+            let pkg = open_bank_package_impl(&zip).unwrap();
+            let import = import_dir(&pkg.project_path);
+            assert!(pkg.temp);
+            assert!(
+                import
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("otm-import-"),
+                "{}",
+                import.display()
+            );
+            assert!(import.is_dir());
+
+            discard_bank_package_impl(&folder).unwrap();
+            discard_bank_package_impl(&decoy).unwrap();
+            discard_bank_package_impl(Path::new(&pkg.project_path)).unwrap();
+
+            let removed = !import.exists();
+            let _ = fs::remove_dir_all(&import);
+            assert!(removed, "{} is still there", import.display());
+            assert!(folder.join("project.work").is_file());
+            assert!(decoy.join("project.work").is_file());
+            // Discarding it again is a no-op
+            discard_bank_package_impl(Path::new(&pkg.project_path)).unwrap();
+        }
+
+        #[test]
+        fn importing_same_package_twice_reuses_slots() {
+            let tmp = TempDir::new().unwrap();
+            let src = source_project(
+                tmp.path(),
+                "SRC",
+                2,
+                &[
+                    ("STATIC", 5, "a.wav", None, None, None),
+                    ("FLEX", 9, "b.wav", None, None, None),
+                ],
+                plays_static_5_and_flex_9,
+            );
+            fs::write(src.join("a.wav"), b"audio a").unwrap();
+            fs::write(src.join("b.wav"), b"audio b").unwrap();
+            let mut markers = MarkersFile::default();
+            markers.static_slots[4].trim_end = 12_345;
+            markers.flex_slots[8].trim_end = 54_321;
+            markers.to_data_file(&src.join("markers.work")).unwrap();
+            let out_dir = tmp.path().join("OUT");
+            fs::create_dir(&out_dir).unwrap();
+            let out = export_banks_impl(&src, &[2], &out_dir, false, now()).unwrap();
+            let pkg = open_bank_package_impl(Path::new(&out[0].path)).unwrap();
+            let set = tmp.path().join("SET");
+            fs::create_dir(&set).unwrap();
+            let dest = create_project_sync(&set, "DST").unwrap();
+            let import = |bank: u8| {
+                copy_bank(
+                    &pkg.project_path,
+                    0,
+                    &dest,
+                    &[bank],
+                    true,
+                    "referenced_only",
+                    "copy",
+                    "keep_position",
+                    true,
+                    &attributes(),
+                )
+                .unwrap()
+            };
+
+            let first = import(0);
+            let second = import(1);
+
+            assert_eq!(first.slots_deduplicated, 0);
+            assert_eq!(second.slots_deduplicated, 2);
+            let dest = Path::new(&dest);
+            let raw = read_raw_project_work(dest);
+            assert_eq!(assigned(&raw, "STATIC"), vec![(5, "a.wav".to_string())]);
+            assert_eq!(assigned(&raw, "FLEX"), vec![(9, "b.wav".to_string())]);
+            assert!(!dest.join("a-2.wav").exists());
+            assert!(!dest.join("b-2.wav").exists());
+            // Both banks play the same slots
+            assert_eq!(
+                fs::read(dest.join("bank02.work")).unwrap(),
+                fs::read(dest.join("bank01.work")).unwrap()
+            );
         }
     }
 }
