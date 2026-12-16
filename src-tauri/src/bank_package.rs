@@ -1,10 +1,12 @@
-use crate::project_manager::{create_project_sync, FS_FORBIDDEN, MAX_NAME_LEN, OT_CHARSET};
+use crate::project_manager::{
+    check_free_space, create_project_sync, FS_FORBIDDEN, MAX_NAME_LEN, OT_CHARSET,
+};
 use crate::project_reader::{copy_bank, CopyBankResult};
 use chrono::{Datelike, NaiveDateTime, Timelike};
 use serde::Serialize;
 use std::ffi::OsStr;
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -257,9 +259,10 @@ const IMPORT_DIR_PREFIX: &str = "otm-import-";
 pub(crate) fn open_bank_package_impl(path: &Path) -> Result<BankPackage, String> {
     if !path.is_dir() {
         // ponytail: extracted to the system temp folder, as the zip may sit somewhere
-        // read-only; on a tmpfs /tmp the whole package is held in RAM until discarded, and
-        // the unpacked size is not capped. Upgrade path: extract next to the destination
-        // project
+        // read-only; on a tmpfs /tmp the whole package is held in RAM until discarded. Its
+        // declared unpacked size must fit the temp folder's free space and no entry may
+        // exceed its own, but a package that fits may still take most of the RAM. Upgrade
+        // path: extract next to the destination project
         return open_zip(path, &std::env::temp_dir());
     }
     let name = file_name(path);
@@ -325,12 +328,22 @@ fn open_zip(zip_path: &Path, temp_root: &Path) -> Result<BankPackage, String> {
 /// Extracts every entry of the zip into `dir`, but those under `__MACOSX/` (macOS resource
 /// forks). A zip may come from anyone: the first entry that would land outside `dir` (zip
 /// slip) or is a symlink fails the whole zip, since a symlink can point outside and a later
-/// entry write through it. Only Stored and Deflated entries can be read.
+/// entry write through it. Nothing is written unless `dir`'s disk can hold the sizes the
+/// entries declare, and an entry that inflates past its declared size (a zip bomb) fails the
+/// zip one byte later: the zip reader does not hold entries to their sizes. Only Stored and
+/// Deflated entries can be read.
 fn extract_zip(zip_path: &Path, file: &str, dir: &Path) -> Result<(), String> {
     let failed = |e: &dyn std::fmt::Display| format!("Failed to extract {}: {}", file, e);
     let mut archive = fs::File::open(zip_path)
         .map_err(|e| failed(&e))
         .and_then(|f| zip::ZipArchive::new(f).map_err(|e| failed(&e)))?;
+    let mut declared_total: u64 = 0;
+    for i in 0..archive.len() {
+        let size = archive.by_index_raw(i).map_err(|e| failed(&e))?.size();
+        declared_total = declared_total.saturating_add(size);
+    }
+    check_free_space(dir, declared_total)?;
+
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|e| failed(&e))?;
         let rel = match entry.enclosed_name() {
@@ -342,19 +355,30 @@ fn extract_zip(zip_path: &Path, file: &str, dir: &Path) -> Result<(), String> {
         }
         let out = dir.join(rel);
         if entry.is_dir() {
-            fs::create_dir_all(&out)
-        } else {
-            out.parent()
-                .map_or(Ok(()), fs::create_dir_all)
-                .and_then(|()| {
-                    fs::OpenOptions::new()
-                        .write(true)
-                        .create_new(true)
-                        .open(&out)
-                })
-                .and_then(|mut f| io::copy(&mut entry, &mut f).map(drop))
+            fs::create_dir_all(&out).map_err(|e| failed(&e))?;
+            continue;
         }
-        .map_err(|e| failed(&e))?;
+        let declared = entry.size();
+        let copied = out
+            .parent()
+            .map_or(Ok(()), fs::create_dir_all)
+            .and_then(|()| {
+                fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&out)
+            })
+            .and_then(|mut f| {
+                io::copy(&mut entry.by_ref().take(declared.saturating_add(1)), &mut f)
+            })
+            .map_err(|e| failed(&e))?;
+        if copied > declared {
+            return Err(format!(
+                "{} is damaged: {} is larger than declared",
+                file,
+                entry.name()
+            ));
+        }
     }
     Ok(())
 }
@@ -1136,6 +1160,43 @@ mod tests {
 
             assert!(err.contains("Song.zip"), "{err}");
             assert!(err.contains("not supported"), "{err}");
+            assert!(dir_names(&root).is_empty(), "{:?}", dir_names(&root));
+        }
+
+        /// A deflate bomb declares a small size and inflates far past it: extraction stops
+        /// one byte past the declared size instead of filling the temp folder
+        #[test]
+        fn zip_entry_larger_than_declared_is_rejected() {
+            let tmp = TempDir::new().unwrap();
+            let root = temp_root(&tmp);
+            let zip_path = tmp.path().join("Song.zip");
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            let mut zip = zip::ZipWriter::new(fs::File::create(&zip_path).unwrap());
+            zip.start_file("Song/project.work", options).unwrap();
+            zip.write_all(&vec![0u8; 1024 * 1024]).unwrap();
+            zip.start_file("Song/bank01.work", options).unwrap();
+            zip.finish().unwrap();
+            // Declare the first entry 10 bytes long, in its local header (offset 22) and its
+            // central directory header (offset 24), found through the end of central
+            // directory record (the last 22 bytes, no comment)
+            let mut bytes = fs::read(&zip_path).unwrap();
+            assert_eq!(&bytes[..4], b"PK\x03\x04");
+            bytes[22..26].copy_from_slice(&10u32.to_le_bytes());
+            let eocd = bytes.len() - 22;
+            assert_eq!(&bytes[eocd..eocd + 4], b"PK\x05\x06");
+            let central =
+                u32::from_le_bytes(bytes[eocd + 16..eocd + 20].try_into().unwrap()) as usize;
+            assert_eq!(&bytes[central..central + 4], b"PK\x01\x02");
+            bytes[central + 24..central + 28].copy_from_slice(&10u32.to_le_bytes());
+            fs::write(&zip_path, &bytes).unwrap();
+
+            let err = open_zip(&zip_path, &root).unwrap_err();
+
+            assert_eq!(
+                err,
+                "Song.zip is damaged: Song/project.work is larger than declared"
+            );
             assert!(dir_names(&root).is_empty(), "{:?}", dir_names(&root));
         }
 
