@@ -115,7 +115,7 @@ The pattern row shows:
 - Part: The part the pattern is linked to, with its name when it has one
 - Scale mode: NORMAL or PER TRACK
 - Length and Speed: In NORMAL scale mode, the length in steps and the speed multiplier. In PER TRACK scale mode they become Master length and Master speed. Master length is a step count with an INF box next to it; while INF is lit, the step count reads a dimmed "-"
-- Tempo: The pattern's own tempo, shown cut to one decimal as the device shows it. The icon next to it shows which tempo plays: a dimmed folder while the project is in PROJECT tempo mode, where the pattern keeps its tempo but plays at the project's, and a lit step grid in PATTERN tempo mode. Hovering the tempo says which one is in use
+- Tempo: The pattern's own tempo, shown cut to one decimal as the device shows it. The icon next to it shows which tempo plays: a folder while the project is in PROJECT tempo mode, where the pattern keeps its tempo but plays at the project's, and a step grid in PATTERN tempo mode. Hovering the tempo says which one is in use
 - Use prj set and Chain after: YES when the pattern follows the project's CHAIN AFTER setting, its own Chain after value then reads a dimmed "-"; NO with the pattern's own Chain after value
 
 The track table sits beside the pattern row when the window is wide enough and below it otherwise. It has one row per displayed track, following the Track selector (T1 to T8, M1 to M8, or a single track):

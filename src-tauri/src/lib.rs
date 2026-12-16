@@ -4222,6 +4222,213 @@ mod tests {
         std::fs::write(&file, b"x").unwrap();
         assert!(!is_project_dir(file.to_str().unwrap()));
     }
+
+    /// Device check PT73-PT79 (docs/patterns-test-cases.md): copies the device-made
+    /// "BLANK copy" project and writes every value through the functions the app's Edit
+    /// mode calls, so the device reads exactly what the app writes.
+    /// Run: cargo test --lib build_ptnapptest -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn build_ptnapptest_device_project() {
+        use pattern_edit::PatternEdit::*;
+        let set = std::path::Path::new("/home/dferlay/Downloads/ATOOLSTEST/OKTEST");
+        let base = set.join("BLANK copy");
+        let dir = set.join("PTNAPPTEST");
+        assert!(base.is_dir(), "{} missing", base.display());
+        assert!(!dir.exists(), "{} exists, remove it first", dir.display());
+        std::fs::create_dir(&dir).unwrap();
+        for entry in std::fs::read_dir(&base).unwrap() {
+            let entry = entry.unwrap();
+            std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+        }
+        let path = dir.to_str().unwrap();
+
+        let pat = |n: usize| {
+            project_reader::read_single_bank(path, 0)
+                .unwrap()
+                .unwrap()
+                .parts[0]
+                .patterns[n - 1]
+                .clone()
+        };
+        // The base is fresh: every value below is a change, so the device cannot show it by chance
+        for n in 1..=12 {
+            let (p, t) = (pat(n).raw_settings, &pat(n).tracks);
+            assert_eq!(
+                (p.part, p.chain, p.scale_mode, p.tempo_tenths),
+                (0, 0, 0, 1200)
+            );
+            assert_eq!((p.master_len, p.master_len_per_track), (16, Some(16)));
+            assert_eq!((p.master_scale, p.master_scale_per_track), (2, 2));
+            for s in t.iter().map(|t| &t.raw_settings) {
+                assert_eq!(
+                    (s.start_silent, s.swing, s.per_track_len, s.per_track_scale),
+                    (255, 0, 16, 2)
+                );
+                assert_eq!(
+                    (s.plays_free, s.oneshot_trk, s.trig_mode, s.trig_quant),
+                    (false, false, 0, 0)
+                );
+            }
+        }
+
+        // (pattern 1-16, edit); T1-T8 are tracks 0-7, M1-M8 tracks 8-15
+        let edits = [
+            // PT78: pattern 1 is the one the device opens on ([STATES] BANK=0 PATTERN=0)
+            (1, Part { part: 3 }),
+            (1, Chain { value: 8 }),
+            (2, Part { part: 3 }),
+            (2, Chain { value: 8 }),
+            (3, Part { part: 1 }),
+            (3, Chain { value: 255 }),
+            // PT73
+            (4, StartSilent { track: 0, value: 0 }),
+            (4, StartSilent { track: 1, value: 1 }),
+            (4, StartSilent { track: 8, value: 0 }),
+            (4, StartSilent { track: 9, value: 1 }),
+            // PT74
+            (5, Length { steps: 12 }),
+            (6, ScaleMode { per_track: true }),
+            (6, TrackLength { track: 0, steps: 2 }),
+            (6, MasterLength { steps: Some(1024) }),
+            (7, ScaleMode { per_track: true }),
+            (7, MasterLength { steps: None }),
+            // PT75
+            (8, Tempo { tenths: 300 }),
+            (9, Tempo { tenths: 1215 }),
+            (10, Tempo { tenths: 3000 }),
+            // PT76
+            (11, ScaleMode { per_track: true }),
+            (11, MasterSpeed { scale: 1 }),
+            (11, TrackSpeed { track: 0, scale: 0 }),
+            (11, TrackSpeed { track: 1, scale: 1 }),
+            (11, TrackSpeed { track: 3, scale: 3 }),
+            (11, TrackSpeed { track: 4, scale: 4 }),
+            (11, TrackSpeed { track: 5, scale: 5 }),
+            (11, TrackSpeed { track: 6, scale: 6 }),
+            (11, TrackSpeed { track: 8, scale: 4 }),
+            // PT77
+            (
+                12,
+                Swing {
+                    track: 0,
+                    amount: 15,
+                },
+            ),
+            (12, PlaysFree { track: 0, on: true }),
+            (12, OneshotTrack { track: 0, on: true }),
+            (12, TrigMode { track: 0, mode: 1 }),
+            (12, TrigQuant { track: 0, quant: 1 }),
+            (
+                12,
+                Swing {
+                    track: 1,
+                    amount: 30,
+                },
+            ),
+            (12, PlaysFree { track: 1, on: true }),
+            (12, TrigMode { track: 1, mode: 2 }),
+            (
+                12,
+                TrigQuant {
+                    track: 1,
+                    quant: 255,
+                },
+            ),
+            (12, PlaysFree { track: 2, on: true }),
+            (
+                12,
+                TrigQuant {
+                    track: 2,
+                    quant: 16,
+                },
+            ),
+            (
+                12,
+                Swing {
+                    track: 8,
+                    amount: 5,
+                },
+            ),
+            (12, PlaysFree { track: 8, on: true }),
+            (12, TrigMode { track: 8, mode: 2 }),
+            (12, TrigQuant { track: 8, quant: 5 }),
+        ];
+        for (n, edit) in &edits {
+            edit_pattern_impl(path, "A", n - 1, edit).unwrap();
+        }
+        // PT79
+        let before = std::fs::read_to_string(dir.join("project.work")).unwrap();
+        set_pattern_tempo_mode_impl(path, true).unwrap();
+        let after = std::fs::read_to_string(dir.join("project.work")).unwrap();
+        assert_eq!(
+            after,
+            before.replace("PATTERN_TEMPO_ENABLED=0", "PATTERN_TEMPO_ENABLED=1"),
+            "the tempo mode switch changes that one line only"
+        );
+
+        // Read back with the app's reader
+        let (p, t) = (pat(1).raw_settings, pat(1));
+        assert_eq!((p.part, p.chain), (3, 8));
+        assert_eq!(t.tracks.len(), 16);
+        assert_eq!(
+            (pat(2).raw_settings.part, pat(2).raw_settings.chain),
+            (3, 8)
+        );
+        assert_eq!(
+            (pat(3).raw_settings.part, pat(3).raw_settings.chain),
+            (1, 255)
+        );
+        let ss: Vec<u8> = pat(4)
+            .tracks
+            .iter()
+            .map(|t| t.raw_settings.start_silent)
+            .collect();
+        assert_eq!(ss[..3], [0, 1, 255]);
+        assert_eq!(ss[8..11], [0, 1, 255]);
+        assert_eq!(pat(5).raw_settings.master_len, 12);
+        let p = pat(6);
+        assert_eq!(p.raw_settings.scale_mode, 1);
+        assert_eq!(p.raw_settings.master_len_per_track, Some(1024));
+        assert_eq!(p.tracks[0].raw_settings.per_track_len, 2);
+        assert_eq!(pat(7).raw_settings.master_len_per_track, None);
+        let tempos: Vec<u16> = (8..=10).map(|n| pat(n).raw_settings.tempo_tenths).collect();
+        assert_eq!(tempos, [300, 1215, 3000]);
+        let p = pat(11);
+        assert_eq!(
+            (
+                p.raw_settings.scale_mode,
+                p.raw_settings.master_scale_per_track
+            ),
+            (1, 1)
+        );
+        let speeds: Vec<u8> = p
+            .tracks
+            .iter()
+            .map(|t| t.raw_settings.per_track_scale)
+            .collect();
+        assert_eq!(speeds[..9], [0, 1, 2, 3, 4, 5, 6, 2, 4]);
+        let s = |i: usize| {
+            let s = &pat(12).tracks[i].raw_settings;
+            (
+                s.swing,
+                s.plays_free,
+                s.oneshot_trk,
+                s.trig_mode,
+                s.trig_quant,
+            )
+        };
+        assert_eq!(s(0), (15, true, true, 1, 1));
+        assert_eq!(s(1), (30, true, false, 2, 255));
+        assert_eq!(s(2), (0, true, false, 0, 16));
+        assert_eq!(s(8), (5, true, false, 2, 5));
+        assert!(
+            project_reader::read_project_metadata(path)
+                .unwrap()
+                .pattern_tempo_enabled
+        );
+        println!("Written {}", dir.display());
+    }
 }
 
 /// Byte buffers for the default Octatrack files that test fixtures write

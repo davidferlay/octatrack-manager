@@ -2161,17 +2161,12 @@ select.setting-value {
   background-color: transparent;
 }
 
-/* Which tempo plays: a folder for the project's, the step grid lit for the pattern's; the field's hover says it */
+/* Which tempo plays: a folder for the project's, a step grid for the pattern's; the field's hover says it */
 .tempo-source {
   width: 1.25em;
   text-align: center;
   font-size: 0.85rem;
   color: var(--elektron-text-dim);
-  cursor: help;
-}
-
-.tempo-source.pattern {
-  color: var(--elektron-orange);
 }
 
 .tempo-mode {

@@ -364,7 +364,7 @@ test.describe('Patterns tab - pattern settings', () => {
     await expect(tempoChip).toHaveCount(0)
     await expect(block(page).locator('.tempo-source')).toHaveClass(/fa-folder/)
     await expect(block(page).locator('.setting-field', { has: page.locator('.tempo-source') }))
-      .toHaveAttribute('title', /^Project tempo in use/)
+      .toHaveAttribute('title', 'Project tempo in use')
 
     await enterEditMode(page)
     await clearInvokes(page)
@@ -373,7 +373,7 @@ test.describe('Patterns tab - pattern settings', () => {
     await expect(tempoChip.first()).toBeVisible()
     await expect(block(page).locator('.tempo-source')).toHaveClass(/fa-table-cells/)
     await expect(block(page).locator('.setting-field', { has: page.locator('.tempo-source') }))
-      .toHaveAttribute('title', /^Pattern tempo in use/)
+      .toHaveAttribute('title', 'Pattern tempo in use')
     expect(await invokes(page)).toContainEqual({
       cmd: 'set_pattern_tempo_mode',
       args: { path: '/test/project', enabled: true },

@@ -205,11 +205,11 @@ describe('PatternSettingsBlock', () => {
   it('the tempo icon shows which tempo plays, and the hover says it', () => {
     const { view } = setup(makePattern(), { tempo: false })
     const field = () => screen.getByLabelText('Tempo').closest('.setting-field') as HTMLElement
-    expect(field()).toHaveAttribute('title', expect.stringMatching(/^Project tempo in use/))
+    expect(field()).toHaveAttribute('title', 'Project tempo in use')
     expect(field().querySelector('.tempo-source')).toHaveClass('fa-folder')
     view.unmount()
     setup(makePattern(), { tempo: true })
-    expect(field()).toHaveAttribute('title', expect.stringMatching(/^Pattern tempo in use/))
+    expect(field()).toHaveAttribute('title', 'Pattern tempo in use')
     expect(field().querySelector('.tempo-source')).toHaveClass('fa-table-cells')
   })
 

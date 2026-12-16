@@ -361,13 +361,11 @@ export function PatternSettingsBlock({
                     format={formatTempo} parse={parseTempo} step={10} onCommit={(tenths) => onEdit({ kind: 'tempo', tenths })} />
                 : <Value chars={CHARS.tempo}>{formatTempo(raw.tempo_tenths)}</Value>}
               <i
-                className={`fa-solid ${patternTempoEnabled ? 'fa-table-cells pattern' : 'fa-folder'} tempo-source`}
+                className={`fa-solid ${patternTempoEnabled ? 'fa-table-cells' : 'fa-folder'} tempo-source`}
                 aria-hidden="true"
               />
             </>
-          ), patternTempoEnabled
-            ? 'Pattern tempo in use: the pattern plays at this tempo'
-            : 'Project tempo in use: the pattern keeps this tempo but plays at the project tempo')}
+          ), patternTempoEnabled ? 'Pattern tempo in use' : 'Project tempo in use')}
           {field('Use prj set', (
             <Toggle label="Use project chain" on={useProjectChain} isEditMode={isEditMode}
               onChange={(on) => onEdit({ kind: 'chain', value: on ? 255 : 0 })} />
