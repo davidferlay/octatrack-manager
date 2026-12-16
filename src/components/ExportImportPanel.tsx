@@ -166,7 +166,7 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
   const destIndices = destSelection.selection;
   const importBlocker = count === 0
     ? "Open at least one package"
-    : destIndices.length !== count
+    : (count === 1 ? destIndices.length === 0 : destIndices.length !== count)
       ? count === 1 ? "Select at least one destination bank" : `Select the first of ${count} consecutive destination banks`
       : packages.some((p) => validations[p.project_path] && !validations[p.project_path].is_valid)
         ? "A package cannot be imported (see above)"
@@ -253,6 +253,7 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
         projectPath,
         files: [...destIndices.map(bankFile), "project.work", "markers.work"],
         label: "import_bank",
+        strict: true,
       });
       const options = {
         copySamples: true,
@@ -262,18 +263,34 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
         copyAttributes: true,
         attributeSelection: [...ALL_ATTRIBUTES],
       };
-      if (count === 1) {
-        await invoke("copy_bank", {
-          sourceProject: packages[0].project_path, sourceBankIndex: 0, destProject: projectPath,
-          destBankIndices: destIndices, ...options,
-        });
-      } else {
-        for (const pair of pairSourcesWithDests(packages.map((_, i) => i), destIndices)) {
+      // Banks already replaced when a later copy fails still need a refresh.
+      const done: number[] = [];
+      let failing: { name: string; bank: number } | null = null;
+      try {
+        if (count === 1) {
+          failing = { name: packages[0].name, bank: destIndices[0] };
           await invoke("copy_bank", {
-            sourceProject: packages[pair.src].project_path, sourceBankIndex: 0, destProject: projectPath,
-            destBankIndices: [pair.dst], ...options,
+            sourceProject: packages[0].project_path, sourceBankIndex: 0, destProject: projectPath,
+            destBankIndices: destIndices, ...options,
           });
+          done.push(...destIndices);
+        } else {
+          for (const pair of pairSourcesWithDests(packages.map((_, i) => i), destIndices)) {
+            failing = { name: packages[pair.src].name, bank: pair.dst };
+            await invoke("copy_bank", {
+              sourceProject: packages[pair.src].project_path, sourceBankIndex: 0, destProject: projectPath,
+              destBankIndices: [pair.dst], ...options,
+            });
+            done.push(pair.dst);
+          }
         }
+      } catch (e) {
+        done.forEach((i) => onBankUpdated?.(i));
+        onProjectRefresh?.();
+        const replaced = done.length > 0 ? `Imported Bank ${done.map(bankLetter).join(", ")}; ` : "";
+        const where = count === 1 ? "" : ` -> Bank ${bankLetter(failing!.bank)}`;
+        setStatus({ kind: "error", message: `${replaced}${failing!.name}${where} failed: ${String(e)}` });
+        return;
       }
       destIndices.forEach((i) => onBankUpdated?.(i));
       onProjectRefresh?.();

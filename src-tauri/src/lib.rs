@@ -1386,6 +1386,17 @@ fn backup_project_files_impl(
     files: &[String],
     label: &str,
 ) -> Result<String, String> {
+    backup_project_files_opts(project_path, files, label, false)
+}
+
+/// `strict` turns a failed copy (or failed parent dir creation) into an error
+/// instead of silently skipping the file.
+fn backup_project_files_opts(
+    project_path: &str,
+    files: &[String],
+    label: &str,
+    strict: bool,
+) -> Result<String, String> {
     use std::path::Path;
 
     let project_dir = Path::new(project_path);
@@ -1417,10 +1428,16 @@ fn backup_project_files_impl(
         let dest = backup_dir.join(file);
         // Preserve subdirectory structure (e.g. AUDIO/sample.wav)
         if let Some(parent) = dest.parent() {
-            let _ = std::fs::create_dir_all(parent);
+            if let Err(e) = std::fs::create_dir_all(parent) {
+                if strict {
+                    return Err(format!("Backup failed: {}: {}", file, e));
+                }
+            }
         }
-        if std::fs::copy(&src, &dest).is_ok() {
-            copied += 1;
+        match std::fs::copy(&src, &dest) {
+            Ok(_) => copied += 1,
+            Err(e) if strict => return Err(format!("Backup failed: {}: {}", file, e)),
+            Err(_) => {}
         }
     }
 
@@ -1437,9 +1454,10 @@ async fn backup_project_files(
     project_path: String,
     files: Vec<String>,
     label: String,
+    strict: Option<bool>,
 ) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        backup_project_files_impl(&project_path, &files, &label)
+        backup_project_files_opts(&project_path, &files, &label, strict.unwrap_or(false))
     })
     .await
     .unwrap()
@@ -3920,6 +3938,28 @@ mod tests {
     // =========================================================================
     // backup_project_files_impl tests
     // =========================================================================
+
+    #[test]
+    fn test_backup_strict_fails_when_a_copy_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        // A directory exists() but fs::copy cannot copy it
+        std::fs::create_dir(project.join("bank01.work")).unwrap();
+        let files = vec!["bank01.work".to_string()];
+        let err =
+            backup_project_files_opts(project.to_str().unwrap(), &files, "t", true).unwrap_err();
+        assert!(err.starts_with("Backup failed: bank01.work: "), "{err}");
+    }
+
+    #[test]
+    fn test_backup_non_strict_ignores_a_failed_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        std::fs::create_dir(project.join("bank01.work")).unwrap();
+        let files = vec!["bank01.work".to_string()];
+        let r = backup_project_files_opts(project.to_str().unwrap(), &files, "t", false);
+        assert_eq!(r.unwrap(), "0 file(s) backed up");
+    }
 
     #[test]
     fn test_backup_copies_existing_files() {

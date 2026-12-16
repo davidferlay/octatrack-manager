@@ -12,6 +12,7 @@ const banks = Array.from({ length: 16 }, (_, i) => ({ name: `Bank ${String.fromC
 
 let missingFiles = 0
 let exportFails = false
+let failCopyOn: string | null = null
 
 beforeEach(() => {
   localStorage.clear()
@@ -20,6 +21,7 @@ beforeEach(() => {
   mockOpen.mockReset()
   mockOpen.mockResolvedValue('/backups' as never)
   exportFails = false
+  failCopyOn = null
   mockInvoke.mockImplementation((async (cmd: string, args?: unknown) => {
     if (cmd === 'validate_bank_sample_slots') return {
       missing_files: missingFiles, is_valid: true, static_needed: 2, flex_needed: 1, static_dedup: 1, flex_dedup: 0, flex_memory_warning: null, error_message: null,
@@ -29,6 +31,7 @@ beforeEach(() => {
       if (path.includes('bad')) throw `Not an Octatrack bank package: ${path}`
       return { project_path: `${path}_proj`, name: path.split('/').pop(), temp: path.endsWith('.zip') }
     }
+    if (cmd === 'copy_bank' && failCopyOn && (args as { sourceProject: string }).sourceProject === failCopyOn) throw 'no space'
     if (cmd === 'export_banks' && exportFails) throw 'disk full'
     if (cmd === 'export_banks') return [{ bank_index: 0, path: '/backups/MyProject_A_x', slots_static: 1, slots_flex: 0 }]
     return undefined
@@ -178,7 +181,7 @@ describe('ExportImportPanel', () => {
       const order = mockInvoke.mock.calls.map((c) => c[0])
       expect(order.indexOf('backup_project_files')).toBeLessThan(order.indexOf('copy_bank'))
       expect(callsOf('backup_project_files')[0][1]).toEqual({
-        projectPath: '/set/MyProject', files: ['bank03.work', 'project.work', 'markers.work'], label: 'import_bank',
+        projectPath: '/set/MyProject', files: ['bank03.work', 'project.work', 'markers.work'], label: 'import_bank', strict: true,
       })
       expect(callsOf('copy_bank')[0][1]).toEqual({
         sourceProject: '/p/a.zip_proj', sourceBankIndex: 0, destProject: '/set/MyProject', destBankIndices: [2],
@@ -202,6 +205,37 @@ describe('ExportImportPanel', () => {
       await waitFor(() => expect(callsOf('copy_bank')).toHaveLength(2))
       expect(callsOf('copy_bank').map((c) => (c[1] as { destBankIndices: number[] }).destBankIndices)).toEqual([[1], [2]])
       expect(callsOf('copy_bank').map((c) => (c[1] as { sourceProject: string }).sourceProject)).toEqual(['/p/a.zip_proj', '/p/b.zip_proj'])
+    })
+
+    it('imports one package into several banks with one copy_bank call', async () => {
+      const user = userEvent.setup()
+      renderPanel()
+      await openZips(user, ['/p/a.zip'])
+      await user.click(bankBtn('C'))
+      await user.keyboard('{Control>}')
+      await user.click(bankBtn('D'))
+      await user.keyboard('{/Control}')
+      await user.click(screen.getByRole('button', { name: /Execute/ }))
+      await user.click(document.querySelector('.modal-button.primary') as HTMLElement)
+      await waitFor(() => expect(callsOf('copy_bank')).toHaveLength(1))
+      expect((callsOf('copy_bank')[0][1] as { destBankIndices: number[] }).destBankIndices).toEqual([2, 3])
+      expect((callsOf('backup_project_files')[0][1] as { files: string[] }).files).toEqual(
+        ['bank03.work', 'bank04.work', 'project.work', 'markers.work'])
+    })
+
+    it('refreshes replaced banks and names the failure when a later copy fails', async () => {
+      failCopyOn = '/p/b.zip_proj'
+      const user = userEvent.setup()
+      const { onBankUpdated, onProjectRefresh } = renderPanel()
+      await openZips(user, ['/p/a.zip', '/p/b.zip'])
+      await user.click(bankBtn('B'))
+      await user.click(screen.getByRole('button', { name: /Execute/ }))
+      await user.click(document.querySelector('.modal-button.primary') as HTMLElement)
+      expect(await screen.findByText('Imported Bank B; b.zip -> Bank C failed: no space')).toBeInTheDocument()
+      expect(onBankUpdated).toHaveBeenCalledWith(1)
+      expect(onBankUpdated).not.toHaveBeenCalledWith(2)
+      expect(onProjectRefresh).toHaveBeenCalled()
+      expect(callsOf('discard_bank_package')).toHaveLength(0)
     })
 
     it('Cancel calls nothing', async () => {
