@@ -61,10 +61,10 @@ For example `TECHNO5r_C_24Nov2026-233012`. The name is at most 32 characters; wh
 ## Importing
 
 1. Choose Import.
-2. Click "Open .zip..." or "Open folder..." and pick packages. Several can be picked at once. Each package gets a validation line, and one that is not a bank package is reported there.
+2. Click "Open .zip..." or "Open folder..." and pick packages. Several can be picked at once. Each package that opens gets a validation line. A file that is not a bank package is not added to the list; its error shows as a separate red line under the package list.
 3. Choose the destination banks in the current project. With several packages, the destination is locked to as many consecutive banks, one per package, in the order listed.
 4. Choose Slot Placement:
-   - Keep position: each sample keeps the slot number it had in the package when that slot is free
+   - Keep position: each sample keeps its slot number when that slot is free, otherwise it takes the first free slot
    - Stack from first: samples are placed in the first free slots, one after another
 5. Execute and confirm. The confirmation names the banks that will be replaced.
 

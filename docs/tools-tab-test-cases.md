@@ -390,7 +390,7 @@
 | EX2 | Export / Import | Export one bank as a zip | Same as EX1 with Zip Yes | A single `.zip` with the same name is created; unzipped it holds the package folder |
 | EX3 | Export / Import | Two banks, two packages | Select banks A and B, Execute | Two packages are created, one per bank, with letters A and B in their names |
 | EX4 | Export / Import | Package name format | Export from a project with a long name (over 32 characters in total) | Name matches `<project>_<letter>_<DDMonYYYY>-<HHMMSS>`, at most 32 characters, project part shortened |
-| EX5 | Export / Import | Missing source file warning | Delete or rename an audio file used by the bank, then export it | A warning lists the missing file(s); the export still completes |
+| EX5 | Export / Import | Missing source file warning | Delete or rename an audio file used by the bank, then export it | A warning shows the number of missing files; the export still completes |
 | EX6 | Export / Import | Patterns and Parts disabled | Look at the content selector | Banks is enabled; Patterns and Parts are shown disabled with "Coming later" |
 | EX7 | Export / Import | Import a folder package | Import mode, "Open folder...", pick an EX1 package, pick destination bank D, Execute and confirm | A validation line is shown for the package, a confirmation precedes the write, and bank D matches the exported bank (Parts, Patterns, sample slots, sample locks) |
 | EX8 | Export / Import | Import a zip package | Import mode, "Open .zip...", pick an EX2 package, import | Same result as EX7 |
