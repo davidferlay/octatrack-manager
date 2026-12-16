@@ -727,6 +727,9 @@ test.describe('Patterns tab - keyboard navigation', () => {
 
     await page.keyboard.press('Escape')
     await expect(page.locator('.parameter-details-panel')).toHaveCount(0)
+    // That Esc was the step's: the project stays open
+    await expect(page.locator('.track-grid').first()).toBeVisible()
+    expect(page.url()).toContain('#/project')
   })
 
   test('arrows past the pattern edge switch to the neighbor pattern', async ({ page }) => {
@@ -748,5 +751,19 @@ test.describe('Patterns tab - keyboard navigation', () => {
     await page.locator('.pattern-step').nth(0).click()
     await page.keyboard.press('ArrowDown')
     await expect(detailsHeader(page)).toHaveText('Step 1 details')
+  })
+
+  test('leaving the Patterns tab and coming back keeps the step and the Trigs view', async ({ page }) => {
+    const option = (label: string) => page.locator('.tri-toggle-option', { hasText: new RegExp(`^${label}$`) })
+    await page.locator('.track-grid .pattern-step:not(.rec-step)').nth(2).click()
+    await expect(detailsHeader(page)).toHaveText('Step 3 details')
+    await option('Track').click()
+    await page.locator('.header-tab', { hasText: 'Overview' }).click()
+    await expect(page.locator('.track-grid')).toHaveCount(0)
+    await page.locator('.header-tab', { hasText: 'Patterns' }).click()
+    await expect(page.locator('.track-grid').first()).toBeVisible()
+    // Still Track: no rec rows
+    await expect(page.locator('.rec-step')).toHaveCount(0)
+    await expect(detailsHeader(page)).toHaveText('Step 3 details')
   })
 })

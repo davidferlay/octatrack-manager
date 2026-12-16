@@ -1,0 +1,209 @@
+import { describe, expect, it, vi } from 'vitest'
+import { act, renderHook } from '@testing-library/react'
+import type { TrigStep } from '../context/ProjectsContext'
+import { useTrigBrush, type BrushGrid } from './useTrigBrush'
+
+const step = (n: number, overrides: Partial<TrigStep> = {}): TrigStep => ({
+  step: n, trigger: false, trigless: false, plock: false, oneshot: false, swing: false, slide: false,
+  recorder: false, recorder_oneshot: false, recorder_sources: [], trig_condition: null, trig_repeats: 0,
+  micro_timing: null, notes: [], velocity: null, plock_count: 0, sample_slot: null, audio_plocks: null,
+  midi_plocks: null, ...overrides,
+})
+
+const MAIN = ['none', 'trig', 'lock', 'trigless', 'oneshot']
+const FROM: Record<string, string[]> = {
+  trig: MAIN, lock: MAIN, trigless: MAIN, oneshot: MAIN,
+  swing: ['off', 'on'], slide: ['off', 'on'], rec: ['none', 'rec'], rec_oneshot: ['none', 'rec'],
+  erase: [...MAIN, 'unclassified'],
+}
+const ALL = new Set(['audio', 'midi'].flatMap((t) => Object.entries(FROM).flatMap(([b, fs]) => fs.map((f) => `${t}:${b}/${f}`))))
+
+const A: BrushGrid = { bank: 0, pattern: 0, track: 2, midi: false, row: 'track' }
+const B: BrushGrid = { ...A, pattern: 1 }
+const MIDI: BrushGrid = { ...A, track: 9, midi: true }
+
+const down = (button = 0) => ({ button, preventDefault() {} }) as unknown as React.PointerEvent
+
+function setup(isEditMode = true) {
+  const onEdit = vi.fn()
+  const hook = renderHook((props: { isEditMode: boolean }) => useTrigBrush({ isEditMode: props.isEditMode, onEdit, pinned: ALL }),
+    { initialProps: { isEditMode } })
+  return { onEdit, hook }
+}
+
+const release = (type = 'pointerup') => act(() => { window.dispatchEvent(new Event(type)) })
+
+describe('useTrigBrush', () => {
+  it('Select gives cells nothing', () => {
+    const { hook } = setup()
+    expect(hook.result.current.cellProps(A, step(0))).toEqual({})
+  })
+
+  it('a click places on one step with one edit', () => {
+    const { hook, onEdit } = setup()
+    act(() => hook.result.current.setBrush('lock'))
+    act(() => hook.result.current.cellProps(A, step(0)).onPointerDown!(down()))
+    release()
+    expect(onEdit).toHaveBeenCalledTimes(1)
+    expect(onEdit).toHaveBeenCalledWith(A, { kind: 'trigs', track: 2, steps: [0], brush: 'lock', place: true, sources: [true, true, true] })
+  })
+
+  it('a drag paints what its first step decides and skips the rest', () => {
+    const { hook, onEdit } = setup()
+    const steps = [step(0), step(1), step(2, { plock: true }), step(3, { trigger: true, trigless: true })]
+    act(() => hook.result.current.setBrush('lock'))
+    act(() => hook.result.current.cellProps(A, steps[0]).onPointerDown!(down()))
+    for (const s of steps.slice(1)) act(() => hook.result.current.cellProps(A, s).onPointerEnter?.())
+    act(() => hook.result.current.cellProps(B, step(4)).onPointerEnter?.())
+    expect(hook.result.current.cellProps(A, steps[0])['data-painted']).toBe('place')
+    expect(hook.result.current.cellProps(A, steps[1])['data-painted']).toBe('place')
+    expect(hook.result.current.cellProps(A, steps[2])['data-painted']).toBeUndefined()
+    release()
+    expect(onEdit).toHaveBeenCalledTimes(1)
+    expect(onEdit.mock.calls[0][1]).toMatchObject({ steps: [0, 1], place: true })
+  })
+
+  it('a drag that starts on a trig removes', () => {
+    const { hook, onEdit } = setup()
+    act(() => hook.result.current.setBrush('lock'))
+    act(() => hook.result.current.cellProps(A, step(2, { plock: true })).onPointerDown!(down()))
+    act(() => hook.result.current.cellProps(A, step(0)).onPointerEnter?.())
+    act(() => hook.result.current.cellProps(A, step(5, { plock: true })).onPointerEnter?.())
+    release()
+    expect(onEdit.mock.calls[0][1]).toMatchObject({ steps: [2, 5], place: false })
+  })
+
+  it('a step the brush cannot act on starts nothing', () => {
+    const { hook, onEdit } = setup()
+    act(() => hook.result.current.setBrush('oneshot'))
+    const props = hook.result.current.cellProps(MIDI, step(0))
+    expect(props.onPointerDown).toBeUndefined()
+    expect(props['data-brush']).toBe('none')
+    release()
+    expect(onEdit).not.toHaveBeenCalled()
+  })
+
+  it('rec brushes act on rec rows, track brushes on track rows', () => {
+    const { hook } = setup()
+    act(() => hook.result.current.setBrush('rec'))
+    expect(hook.result.current.cellProps(A, step(0))).toEqual({})
+    expect(hook.result.current.cellProps({ ...A, row: 'merged' }, step(0)).onPointerDown).toBeDefined()
+    act(() => hook.result.current.setBrush('trig'))
+    expect(hook.result.current.cellProps({ ...A, row: 'rec' }, step(0))).toEqual({})
+    act(() => hook.result.current.setBrush('erase'))
+    for (const row of ['track', 'rec', 'merged'] as const) {
+      expect(hook.result.current.cellProps({ ...A, row }, step(0, { trigger: true })).onPointerDown, row).toBeDefined()
+    }
+  })
+
+  it('Esc and leaving Edit mode return to Select', () => {
+    const { hook } = setup()
+    act(() => hook.result.current.setBrush('trig'))
+    act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+    expect(hook.result.current.brush).toBe('select')
+    act(() => hook.result.current.setBrush('trig'))
+    hook.rerender({ isEditMode: false })
+    expect(hook.result.current.brush).toBe('select')
+  })
+
+  it('a drag lost to another window writes nothing', () => {
+    const { hook, onEdit } = setup()
+    act(() => hook.result.current.setBrush('trig'))
+    act(() => hook.result.current.cellProps(A, step(0)).onPointerDown!(down()))
+    release('blur')
+    release()
+    expect(onEdit).not.toHaveBeenCalled()
+  })
+
+  it('pointer cancel drops the drag', () => {
+    const { hook, onEdit } = setup()
+    act(() => hook.result.current.setBrush('trig'))
+    act(() => hook.result.current.cellProps(A, step(0)).onPointerDown!(down()))
+    release('pointercancel')
+    release()
+    expect(onEdit).not.toHaveBeenCalled()
+  })
+
+  it('only the primary button paints', () => {
+    const { hook, onEdit } = setup()
+    act(() => hook.result.current.setBrush('trig'))
+    act(() => hook.result.current.cellProps(A, step(0)).onPointerDown!(down(2)))
+    release()
+    expect(onEdit).not.toHaveBeenCalled()
+  })
+
+  it('Esc in a text field keeps the brush', () => {
+    const { hook } = setup()
+    act(() => hook.result.current.setBrush('trig'))
+    const input = document.createElement('input')
+    document.body.appendChild(input)
+    act(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(hook.result.current.brush).toBe('trig')
+    input.remove()
+  })
+
+  it('Esc with a brush stays on the page', () => {
+    const { hook } = setup()
+    const page = vi.fn()
+    document.addEventListener('keydown', page)
+    act(() => hook.result.current.setBrush('trig'))
+    act(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(hook.result.current.brush).toBe('select')
+    expect(page).not.toHaveBeenCalled()
+    document.removeEventListener('keydown', page)
+  })
+
+  it('Esc belongs to an open dialog, not to the brush', () => {
+    const { hook } = setup()
+    const overlay = document.createElement('div')
+    overlay.className = 'modal-overlay'
+    document.body.appendChild(overlay)
+    act(() => hook.result.current.setBrush('trig'))
+    act(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(hook.result.current.brush).toBe('trig')
+    overlay.remove()
+  })
+
+  it('a brush change ends the drag without writing', () => {
+    const { hook, onEdit } = setup()
+    act(() => hook.result.current.setBrush('trig'))
+    act(() => hook.result.current.cellProps(A, step(0)).onPointerDown!(down()))
+    act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+    act(() => hook.result.current.setBrush('trig'))
+    release()
+    expect(onEdit).not.toHaveBeenCalled()
+  })
+
+  it('the step entered just before the release is in the edit', () => {
+    const { hook, onEdit } = setup()
+    act(() => hook.result.current.setBrush('trig'))
+    act(() => hook.result.current.cellProps(A, step(0)).onPointerDown!(down()))
+    const enter = hook.result.current.cellProps(A, step(1)).onPointerEnter!
+    act(() => {
+      enter()
+      window.dispatchEvent(new Event('pointerup'))
+    })
+    expect(onEdit).toHaveBeenCalledTimes(1)
+    expect(onEdit.mock.calls[0][1]).toMatchObject({ steps: [0, 1] })
+  })
+
+  it('a drag whose button is no longer held, or under a context menu, writes nothing', () => {
+    const { hook, onEdit } = setup()
+    act(() => hook.result.current.setBrush('trig'))
+    act(() => hook.result.current.cellProps(A, step(0)).onPointerDown!(down()))
+    act(() => { window.dispatchEvent(new MouseEvent('pointermove', { buttons: 0 })) })
+    release()
+    act(() => hook.result.current.cellProps(A, step(0)).onPointerDown!(down()))
+    release('contextmenu')
+    release()
+    expect(onEdit).not.toHaveBeenCalled()
+  })
+
+  it('sources keep one lit', () => {
+    const { hook } = setup()
+    act(() => hook.result.current.setSources([false, false, false]))
+    expect(hook.result.current.sources).toEqual([true, true, true])
+    act(() => hook.result.current.setSources([false, true, false]))
+    expect(hook.result.current.sources).toEqual([false, true, false])
+  })
+})

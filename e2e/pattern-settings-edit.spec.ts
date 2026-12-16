@@ -387,3 +387,40 @@ test.describe('Patterns tab - pattern settings', () => {
     await expect(block(page).locator('.tempo-source')).toHaveClass(/fa-table-cells/)
   })
 })
+
+test.describe('Patterns tab - trig brushes', () => {
+  const palette = (page: Page) => page.getByRole('toolbar', { name: 'Trig brushes' })
+
+  test('the brush palette shows in Edit mode only, with Select first and the others waiting for the device check', async ({ page }) => {
+    await openPatterns(page)
+    await expect(palette(page)).toHaveCount(0)
+    await enterEditMode(page)
+    await expect(palette(page)).toBeVisible()
+    await expect(palette(page).getByRole('button', { name: 'Select' })).toHaveAttribute('aria-pressed', 'true')
+    const lock = palette(page).getByRole('button', { name: 'Lock' })
+    await expect(lock).toBeDisabled()
+    await expect(lock).toHaveAttribute('title', 'Not confirmed on the device yet')
+    await page.locator('.mode-toggle').click()
+    await expect(palette(page)).toHaveCount(0)
+  })
+
+  // 640 px: about what 200% UI zoom leaves of the default window
+  test('the palette fits a narrow window, clear of the scroll-to-top button', async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 800 })
+    await openPatterns(page)
+    await enterEditMode(page)
+    const box = (await palette(page).boundingBox())!
+    // Clear of the scroll-to-top button too: 36 px wide, 8 px from the right edge
+    expect(box.x).toBeGreaterThanOrEqual(44)
+    expect(box.x + box.width).toBeLessThanOrEqual(640 - 44)
+  })
+
+  test('with Select, a click in Edit mode selects the step and writes nothing', async ({ page }) => {
+    await openPatterns(page)
+    await enterEditMode(page)
+    await clearInvokes(page)
+    await page.locator('.track-grid .pattern-step:not(.rec-step)').nth(2).click()
+    await expect(page.locator('.parameter-details-panel:not(.rec-details) .parameter-panel-header h4').first()).toHaveText('Step 3 details')
+    expect((await invokes(page)).filter((c) => c.cmd === 'edit_pattern')).toEqual([])
+  })
+})

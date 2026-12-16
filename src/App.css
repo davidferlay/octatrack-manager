@@ -7752,3 +7752,124 @@ th.col-drag-over {
   justify-content: flex-end;
   gap: 0.5rem;
 }
+
+/* Trig brushes (Patterns tab, Edit mode): a bar floating at the bottom of the window,
+   so entering Edit mode moves nothing on the page */
+.trig-brush-palette {
+  position: fixed;
+  bottom: 1rem;
+  /* Centered with the whole width to wrap in (left: 50% would leave it half) */
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  width: fit-content;
+  /* 48 px each side: the scroll-to-top button takes the right 44 */
+  max-width: calc(100vw - 96px);
+  box-sizing: border-box;
+  z-index: 400;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.4rem 0.6rem;
+  background-color: var(--elektron-dark-gray);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  border-radius: 14px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  white-space: nowrap;
+}
+
+.trig-brush-label {
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  color: var(--elektron-text-secondary);
+  margin-right: 0.2rem;
+}
+
+.trig-brush-separator {
+  width: 1px;
+  align-self: stretch;
+  margin: 0 0.2rem;
+  background-color: var(--elektron-border-gray);
+}
+
+.trig-brush,
+.trig-brush-source {
+  padding: 0.2rem 0.55rem;
+  font-size: 0.85rem;
+  font-family: inherit;
+  color: var(--elektron-text-primary);
+  background-color: var(--elektron-dark-gray);
+  border: 1px solid var(--elektron-border-gray);
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.trig-brush-source {
+  font-size: 0.75rem;
+  padding: 0.15rem 0.4rem;
+}
+
+.trig-brush:hover:not(:disabled),
+.trig-brush-source:hover:not(:disabled) {
+  border-color: #f59e0b;
+}
+
+.trig-brush[aria-pressed="true"] {
+  border-color: #f59e0b;
+  background-color: rgba(245, 158, 11, 0.2);
+}
+
+.trig-brush-source[aria-pressed="true"] {
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fbbf24;
+}
+
+.trig-brush:disabled,
+.trig-brush-source:disabled {
+  opacity: 0.35;
+  border-style: dashed;
+  cursor: default;
+}
+
+/* Its trig hidden by the Show filter: painting would show nothing */
+.trig-brush.filtered {
+  text-decoration: line-through;
+}
+
+/* Room for the palette under the last row */
+/* Room under the last card for the palette, on two rows in a narrow window */
+.banks-tab.with-brush-palette {
+  padding-bottom: 6rem;
+}
+
+.banks-tab.painting .pattern-grid {
+  user-select: none;
+}
+
+.pattern-step[data-brush="none"] {
+  cursor: not-allowed !important;
+}
+
+.pattern-step[data-brush="place"]:hover,
+.pattern-step[data-painted="place"] {
+  outline: 2px dashed #f59e0b;
+  outline-offset: -2px;
+}
+
+.pattern-step[data-brush="remove"]:hover,
+.pattern-step[data-painted="remove"] {
+  outline: 2px dashed rgba(245, 158, 11, 0.5);
+  outline-offset: -2px;
+  opacity: 0.6;
+}
+
+.pattern-step[data-painted] {
+  outline-style: solid;
+}
+
+/* A swing trig stored while the track's swing is 50, shown with the Swing brush only */
+.indicator-swing.dim {
+  opacity: 0.35;
+}

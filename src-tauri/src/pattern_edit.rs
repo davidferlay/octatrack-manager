@@ -65,6 +65,31 @@ pub enum PatternEdit {
         track: u8,
         quant: u8,
     },
+    /// One brush action on one track: place (or convert to) the brush's trig on every
+    /// step, or remove it. `sources` (INAB, INCD, SRC3) only matter for placing with
+    /// `Rec` or `RecOneshot`.
+    Trigs {
+        track: u8,
+        steps: Vec<u8>,
+        brush: TrigBrush,
+        place: bool,
+        sources: [bool; 3],
+    },
+}
+
+/// A brush of the Patterns tab palette. Select never reaches the backend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrigBrush {
+    Trig,
+    Lock,
+    Trigless,
+    Oneshot,
+    Swing,
+    Slide,
+    Rec,
+    RecOneshot,
+    Erase,
 }
 
 /// Stored value = N x 24 + floor(2.5 x d + 0.5) for N.d BPM, big-endian.
@@ -111,6 +136,32 @@ macro_rules! per_track {
 fn validate(edit: &PatternEdit) -> Result<(), String> {
     use PatternEdit::*;
     match *edit {
+        Trigs {
+            track,
+            ref steps,
+            brush,
+            place,
+            sources,
+        } => {
+            use TrigBrush::*;
+            check_track(track)?;
+            let mut seen = [false; 64];
+            for &step in steps {
+                check(step < 64 && !seen[step as usize], "step")?;
+                seen[step as usize] = true;
+            }
+            check(!steps.is_empty(), "steps")?;
+            // MIDI tracks have no one-shot, slide or recorder trigs (manual 12.4.5, 12.10)
+            check(
+                track < 8 || !matches!(brush, Oneshot | Slide | Rec | RecOneshot),
+                "brush",
+            )?;
+            check(brush != Erase || !place, "erase")?;
+            check(
+                !(place && matches!(brush, Rec | RecOneshot)) || sources.contains(&true),
+                "sources",
+            )
+        }
         Part { part } => check(part <= 3, "part"),
         ScaleMode { .. } => Ok(()),
         PlaysFree { track, .. } | OneshotTrack { track, .. } => check_track(track),
@@ -161,6 +212,10 @@ pub fn apply_pattern_edit(
     let p = &mut bank.patterns.0[pattern as usize];
     let n = pattern + 1;
     let label = match *edit {
+        // ponytail: phase 2 writes the device's bytes here, once round 3 has pinned them
+        PatternEdit::Trigs { .. } => {
+            return Err("Trig editing is not confirmed on the device yet".into())
+        }
         PatternEdit::Part { part } => {
             p.part_assignment = part;
             format!("Set pattern {n} to Part {}", part + 1)
@@ -463,6 +518,16 @@ mod tests {
                     quant: 254,
                 },
             ),
+            (0, trigs(16, vec![0], TrigBrush::Trig, true, [true; 3])),
+            (0, trigs(0, vec![], TrigBrush::Trig, true, [true; 3])),
+            (0, trigs(0, vec![64], TrigBrush::Trig, true, [true; 3])),
+            (0, trigs(0, vec![3, 3], TrigBrush::Trig, true, [true; 3])),
+            (0, trigs(8, vec![0], TrigBrush::Oneshot, true, [true; 3])),
+            (0, trigs(8, vec![0], TrigBrush::Slide, true, [true; 3])),
+            (0, trigs(8, vec![0], TrigBrush::Rec, true, [true; 3])),
+            (0, trigs(8, vec![0], TrigBrush::RecOneshot, true, [true; 3])),
+            (0, trigs(0, vec![0], TrigBrush::Erase, true, [true; 3])),
+            (0, trigs(0, vec![0], TrigBrush::Rec, true, [false; 3])),
         ];
         let before = crate::test_fixtures::default_bank_bytes();
         for (pattern, edit) in bad {
@@ -473,6 +538,49 @@ mod tests {
             );
             assert_eq!(bank.to_bytes().unwrap(), before, "{edit:?}");
         }
+    }
+
+    fn trigs(
+        track: u8,
+        steps: Vec<u8>,
+        brush: TrigBrush,
+        place: bool,
+        sources: [bool; 3],
+    ) -> PatternEdit {
+        PatternEdit::Trigs {
+            track,
+            steps,
+            brush,
+            place,
+            sources,
+        }
+    }
+
+    #[test]
+    fn trig_edits_arrive_as_tagged_json() {
+        let e: PatternEdit = serde_json::from_str(
+            r#"{"kind":"trigs","track":2,"steps":[0,1,2],"brush":"rec_oneshot","place":true,"sources":[true,false,true]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            e,
+            trigs(
+                2,
+                vec![0, 1, 2],
+                TrigBrush::RecOneshot,
+                true,
+                [true, false, true]
+            )
+        );
+    }
+
+    #[test]
+    fn trig_edits_wait_for_the_device_check() {
+        let before = crate::test_fixtures::default_bank_bytes();
+        let mut bank = BankFile::from_bytes(before).unwrap();
+        let edit = trigs(0, vec![0], TrigBrush::Trig, true, [true; 3]);
+        assert!(apply_pattern_edit(&mut bank, 0, &edit).is_err());
+        assert_eq!(bank.to_bytes().unwrap(), before);
     }
 
     #[test]

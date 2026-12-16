@@ -1,0 +1,147 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { isModalOpen } from './useEscapeClose'
+import type { TrigStep } from '../context/ProjectsContext'
+import type { PatternEdit } from '../utils/patternSettings'
+import { PINNED, stepAction, trigsEdit, type Brush, type BrushAction, type Sources } from '../utils/trigBrushes'
+
+/** One grid a drag stays in. `row`: track cells, rec cells, or track cells that also show rec trigs (Merged). */
+export interface BrushGrid {
+  bank: number
+  pattern: number
+  track: number
+  midi: boolean
+  row: 'track' | 'rec' | 'merged'
+}
+
+interface CellProps {
+  onPointerDown?: (e: React.PointerEvent) => void
+  onPointerEnter?: () => void
+  /** What a click here would do */
+  'data-brush'?: BrushAction | 'none'
+  /** Set on the steps the current drag holds */
+  'data-painted'?: BrushAction
+}
+
+interface Drag {
+  grid: BrushGrid
+  brush: Exclude<Brush, 'select'>
+  sources: Sources
+  action: BrushAction
+  steps: number[]
+}
+
+const REC_BRUSHES: Brush[] = ['rec', 'rec_oneshot']
+
+function actsOn(brush: Brush, row: BrushGrid['row']): boolean {
+  if (brush === 'select') return false
+  if (brush === 'erase' || row === 'merged') return true
+  return REC_BRUSHES.includes(brush) === (row === 'rec')
+}
+
+const sameGrid = (a: BrushGrid, b: BrushGrid) =>
+  a.bank === b.bank && a.pattern === b.pattern && a.track === b.track && a.midi === b.midi && a.row === b.row
+
+/**
+ * The palette's brush and sources, and painting with them: a press on a step starts a
+ * drag, the steps it crosses join it when the brush would do the same there as on the
+ * first, and the release sends the whole drag as one edit.
+ */
+export function useTrigBrush({ isEditMode, onEdit, pinned = PINNED }: {
+  isEditMode: boolean
+  onEdit: (grid: BrushGrid, edit: PatternEdit) => void
+  pinned?: ReadonlySet<string>
+}) {
+  const [brush, setBrushState] = useState<Brush>('select')
+  const [sources, setSourcesState] = useState<Sources>([true, true, true])
+  // The drag lives in a ref the window listeners read, so a release right after the
+  // last step entered still sees it, and in state for the painted cells
+  const dragRef = useRef<Drag | null>(null)
+  const [drag, setDragState] = useState<Drag | null>(null)
+  const setDrag = useCallback((d: Drag | null) => {
+    dragRef.current = d
+    setDragState(d)
+  }, [])
+  const onEditRef = useRef(onEdit)
+  onEditRef.current = onEdit
+
+  // Another brush, or none, ends the drag unwritten
+  const setBrush = useCallback((b: Brush) => {
+    setDrag(null)
+    setBrushState(b)
+  }, [setDrag])
+
+  useEffect(() => {
+    if (!isEditMode) setBrush('select')
+  }, [isEditMode, setBrush])
+
+  useEffect(() => {
+    if (brush === 'select') return
+    // Capture phase and stopped, as useEscapeClose does: the page's own Escape
+    // (back to the projects list) must not see it
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName
+      if (e.key !== 'Escape' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return
+      // Menus and dialogs close first
+      if (isModalOpen() || document.querySelector('.context-menu')) return
+      e.stopPropagation()
+      setBrush('select')
+    }
+    document.addEventListener('keydown', onKey, true)
+    return () => document.removeEventListener('keydown', onKey, true)
+  }, [brush, setBrush])
+
+  useEffect(() => {
+    const end = () => {
+      const d = dragRef.current
+      if (!d) return
+      setDrag(null)
+      onEditRef.current(d.grid, trigsEdit(d.grid.track, d.steps, d.brush, d.action, d.sources))
+    }
+    // A release that never arrives (outside the window, under a context menu): drop
+    // the drag rather than write it on some later release
+    const drop = () => setDrag(null)
+    const move = (e: MouseEvent) => {
+      if (dragRef.current && (e.buttons & 1) === 0) drop()
+    }
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', drop)
+    window.addEventListener('blur', drop)
+    window.addEventListener('contextmenu', drop)
+    window.addEventListener('pointermove', move)
+    return () => {
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', drop)
+      window.removeEventListener('blur', drop)
+      window.removeEventListener('contextmenu', drop)
+      window.removeEventListener('pointermove', move)
+    }
+  }, [setDrag])
+
+  const setSources = useCallback((s: Sources) => {
+    if (s.includes(true)) setSourcesState(s)
+  }, [])
+
+  const cellProps = (grid: BrushGrid, step: TrigStep): CellProps => {
+    if (!actsOn(brush, grid.row)) return {}
+    const action = stepAction(brush, step, grid.midi, pinned)
+    if (!action) return { 'data-brush': 'none' }
+    const painted = drag && sameGrid(drag.grid, grid) && drag.steps.includes(step.step) ? drag.action : undefined
+    return {
+      'data-brush': action,
+      ...(painted && { 'data-painted': painted }),
+      onPointerDown: (e) => {
+        if (e.button !== 0 || brush === 'select') return
+        e.preventDefault()
+        setDrag({ grid, brush, sources, action, steps: [step.step] })
+      },
+      onPointerEnter: () => {
+        const d = dragRef.current
+        if (d && sameGrid(d.grid, grid) && d.action === action && !d.steps.includes(step.step)) {
+          setDrag({ ...d, steps: [...d.steps, step.step] })
+        }
+      },
+    }
+  }
+
+  return { brush, setBrush, sources, setSources, cellProps }
+}

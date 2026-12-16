@@ -1,4 +1,5 @@
 import type { Pattern } from '../context/ProjectsContext'
+import type { Brush, Sources } from './trigBrushes'
 
 /** Mirrors the Rust PatternEdit enum (serde tag "kind", snake_case). Tracks 0-7 audio, 8-15 MIDI. */
 export type PatternEdit =
@@ -18,6 +19,8 @@ export type PatternEdit =
   | { kind: 'oneshot_track'; track: number; on: boolean }
   | { kind: 'trig_mode'; track: number; mode: number }
   | { kind: 'trig_quant'; track: number; quant: number }
+  /** One trig brush action on one track's steps (0-63); `sources` INAB, INCD, SRC3 */
+  | { kind: 'trigs'; track: number; steps: number[]; brush: Exclude<Brush, 'select'>; place: boolean; sources: Sources }
 
 /** Index = stored code. */
 export const SPEED_LABELS = ['2x', '3/2x', '1x', '3/4x', '1/2x', '1/4x', '1/8x']

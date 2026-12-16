@@ -175,13 +175,15 @@ interface MidiParameterLocks {
   lfo: LfoParams;
 }
 
-interface TrigStep {
+export interface TrigStep {
   step: number;
   trigger: boolean;
   trigless: boolean;
   plock: boolean;
   oneshot: boolean;
   swing: boolean;
+  /** Swing trig stored on the step, also at swing 50 where `swing` hides it; absent (older mocks) means `swing` */
+  swing_trig?: boolean;
   slide: boolean;
   recorder: boolean;
   recorder_oneshot: boolean;

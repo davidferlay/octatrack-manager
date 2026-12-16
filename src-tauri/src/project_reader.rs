@@ -210,6 +210,7 @@ pub struct TrigStep {
     pub plock: bool,            // Has parameter lock
     pub oneshot: bool,          // Has oneshot trig (audio only)
     pub swing: bool,            // Has swing trig
+    pub swing_trig: bool,       // Swing trig stored on the step, shown or not
     pub slide: bool,            // Has slide trig (audio only)
     pub recorder: bool,         // Has recorder trig (audio only)
     pub recorder_oneshot: bool, // Recorder trig is one-shot (audio only)
@@ -2189,6 +2190,7 @@ fn read_project_banks_internal(
                                     plock: plock_steps[step],
                                     oneshot: oneshot_steps[step],
                                     swing: swing_steps[step] && swing_active,
+                                    swing_trig: swing_steps[step],
                                     slide: slide_steps[step],
                                     recorder: rec_sources.iter().any(|m| m[step]),
                                     recorder_oneshot: recorder_oneshot_steps[step],
@@ -2531,6 +2533,7 @@ fn read_project_banks_internal(
                                     plock: plock_steps[step],
                                     oneshot: false, // MIDI tracks don't have oneshot trigs
                                     swing: swing_steps[step] && swing_active,
+                                    swing_trig: swing_steps[step],
                                     slide: false, // MIDI tracks don't have slide trigs
                                     recorder: false, // MIDI tracks don't have recorder trigs
                                     recorder_oneshot: false, // MIDI tracks don't have recorder trigs
@@ -10344,6 +10347,18 @@ pub(crate) mod tests {
         fn track_steps(project: &TestProject, track: usize) -> TrackInfo {
             let bank = read_single_bank(&project.path, 0).unwrap().unwrap();
             bank.parts[0].patterns[0].tracks[track].clone()
+        }
+
+        #[test]
+        fn swing_trigs_are_stored_even_when_swing_is_off() {
+            // ot-tools-io defaults every swing mask to 170 (swing trigs on the even steps)
+            // and the swing amount to 0 (50 on the device), where `swing` hides them
+            let project = TestProject::with_modified_bank(0, |_| {});
+            for track in [0, 8] {
+                let steps = track_steps(&project, track).steps;
+                assert!(steps[1].swing_trig && !steps[1].swing, "track {track}");
+                assert!(!steps[0].swing_trig, "track {track}");
+            }
         }
 
         #[test]
