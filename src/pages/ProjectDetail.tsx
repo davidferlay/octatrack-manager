@@ -207,7 +207,6 @@ const recTrigLabel = (step: TrigStep): string => {
 };
 
 // The device's TEMPO menu, [FUNC] + [YES] (manual 8.9)
-const TEMPO_MODE_TITLE = 'PROJECT: every pattern plays at the project tempo. PATTERN: each pattern plays at its own tempo.';
 
 const HIDDEN_INDICATORS_KEY = 'otm.patterns.hiddenIndicators';
 
@@ -2016,24 +2015,6 @@ export function ProjectDetail() {
                     </div>
                   </label>
 
-                  {/* PROJECT or PATTERN tempo mode: one setting for the whole project */}
-                  {isEditMode ? (
-                    <select
-                      className="setting-value setting-editable setting-select tempo-mode"
-                      aria-label="Tempo mode"
-                      title={TEMPO_MODE_TITLE}
-                      value={metadata.pattern_tempo_enabled ? 'pattern' : 'project'}
-                      onChange={(e) => { void setPatternTempoMode(e.target.value === 'pattern'); }}
-                    >
-                      <option value="project">Tempo: Project</option>
-                      <option value="pattern">Tempo: Pattern</option>
-                    </select>
-                  ) : (
-                    <span className="setting-value tempo-mode" aria-label="Tempo mode" title={TEMPO_MODE_TITLE}>
-                      {metadata.pattern_tempo_enabled ? 'Tempo: Pattern' : 'Tempo: Project'}
-                    </span>
-                  )}
-
                   <TrackSelector
                     id="patterns-track-select"
                     value={selectedTrackIndex}
@@ -2639,6 +2620,7 @@ export function ProjectDetail() {
                                         isEditMode={isEditMode}
                                         patternTempoEnabled={metadata.pattern_tempo_enabled}
                                         onEdit={(edit) => { void editPattern(bankIndex, patternIndex, edit); }}
+                                        onTempoModeChange={(on) => { void setPatternTempoMode(on); }}
                                       />
                                     )}
                                     {cards}

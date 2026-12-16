@@ -28,6 +28,7 @@ function makePattern(
 
 function setup(pattern: Pattern, opts: { edit?: boolean; tempo?: boolean; tracks?: number[] } = {}) {
   const onEdit = vi.fn()
+  const onTempoModeChange = vi.fn()
   const user = userEvent.setup()
   const view = render(
     <PatternSettingsBlock
@@ -38,9 +39,10 @@ function setup(pattern: Pattern, opts: { edit?: boolean; tempo?: boolean; tracks
       isEditMode={opts.edit ?? true}
       patternTempoEnabled={opts.tempo ?? true}
       onEdit={onEdit}
+      onTempoModeChange={onTempoModeChange}
     />
   )
-  return { onEdit, user, view }
+  return { onEdit, onTempoModeChange, user, view }
 }
 
 describe('PatternSettingsBlock', () => {
@@ -84,7 +86,7 @@ describe('PatternSettingsBlock', () => {
   })
 
   describe('the wheel, as in the Parts editor', () => {
-    const props = { patternIndex: 0, trackIndices: [0], partNames: ['', '', '', ''], patternTempoEnabled: true }
+    const props = { patternIndex: 0, trackIndices: [0], partNames: ['', '', '', ''], patternTempoEnabled: true, onTempoModeChange: vi.fn() }
     const up = (el: HTMLElement, times = 1) => { for (let i = 0; i < times; i++) fireEvent.wheel(el, { deltaY: -100 }) }
     const down = (el: HTMLElement) => fireEvent.wheel(el, { deltaY: 100 })
     const rest = () => act(() => { vi.advanceTimersByTime(500) })
@@ -203,14 +205,33 @@ describe('PatternSettingsBlock', () => {
   })
 
   it('the tempo icon shows which tempo plays, and the hover says it', () => {
-    const { view } = setup(makePattern(), { tempo: false })
-    const field = () => screen.getByLabelText('Tempo').closest('.setting-field') as HTMLElement
+    const { view } = setup(makePattern(), { tempo: false, edit: false })
+    const field = () => screen.getByText('Tempo').closest('.setting-field') as HTMLElement
+    const box = () => field().querySelector('.tempo-source-box') as HTMLElement
     expect(field()).toHaveAttribute('title', 'Project tempo in use')
-    expect(field().querySelector('.tempo-source')).toHaveClass('fa-folder')
+    expect(box().querySelector('.tempo-source')).toHaveClass('fa-folder')
+    expect(box()).toHaveAttribute('title', 'Project tempo in use\nEvery pattern plays at the project tempo; this one stays stored')
+    expect(box().tagName).toBe('SPAN')
     view.unmount()
-    setup(makePattern(), { tempo: true })
+    setup(makePattern(), { tempo: true, edit: false })
     expect(field()).toHaveAttribute('title', 'Pattern tempo in use')
-    expect(field().querySelector('.tempo-source')).toHaveClass('fa-table-cells')
+    expect(box().querySelector('.tempo-source')).toHaveClass('fa-table-cells')
+    expect(box()).toHaveAttribute('title', 'Pattern tempo in use\nEach pattern plays at its own tempo')
+  })
+
+  it('in Edit mode the tempo icon is a button switching the whole project, and its hover says so', async () => {
+    const { onTempoModeChange, user, view } = setup(makePattern(), { tempo: false })
+    const button = screen.getByRole('button', { name: 'Tempo mode' })
+    expect(button).toHaveAttribute('title', 'Project tempo in use\nEvery pattern plays at the project tempo; this one stays stored\nClick to switch the whole project to pattern tempos')
+    await user.click(button)
+    expect(onTempoModeChange).toHaveBeenCalledWith(true)
+    view.unmount()
+    const second = setup(makePattern(), { tempo: true })
+    const again = screen.getByRole('button', { name: 'Tempo mode' })
+    expect(again.getAttribute('title')).toMatch(/\nClick to switch the whole project to the project tempo$/)
+    await second.user.click(again)
+    expect(second.onTempoModeChange).toHaveBeenCalledWith(false)
+    expect(second.onEdit).not.toHaveBeenCalled()
   })
 
   it('PER TRACK swaps in master length and the Len and Speed columns', async () => {
@@ -229,7 +250,7 @@ describe('PatternSettingsBlock', () => {
   it('shows the stored value again when fresh identical data arrives after a write', async () => {
     const onEdit = vi.fn()
     const user = userEvent.setup()
-    const props = { patternIndex: 0, trackIndices: [0], partNames: ['', '', '', ''], isEditMode: true, patternTempoEnabled: true, onEdit }
+    const props = { patternIndex: 0, trackIndices: [0], partNames: ['', '', '', ''], isEditMode: true, patternTempoEnabled: true, onEdit, onTempoModeChange: vi.fn() }
     const { rerender } = render(<PatternSettingsBlock pattern={makePattern()} {...props} />)
     const input = screen.getByLabelText('Length')
     await user.clear(input)
@@ -241,7 +262,7 @@ describe('PatternSettingsBlock', () => {
   })
 
   describe('fresh data while another field is being typed in', () => {
-    const props = { patternIndex: 0, partNames: ['', '', '', ''], isEditMode: true, patternTempoEnabled: true }
+    const props = { patternIndex: 0, partNames: ['', '', '', ''], isEditMode: true, patternTempoEnabled: true, onTempoModeChange: vi.fn() }
 
     it('leaving Swing T1 for Swing T2 writes T1 and keeps what is typed in T2', async () => {
       const onEdit = vi.fn()

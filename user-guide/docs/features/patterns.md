@@ -115,7 +115,7 @@ The pattern row shows:
 - Part: The part the pattern is linked to, with its name when it has one
 - Scale mode: NORMAL or PER TRACK
 - Length and Speed: In NORMAL scale mode, the length in steps and the speed multiplier. In PER TRACK scale mode they become Master length and Master speed. Master length is a step count with an INF box next to it; while INF is lit, the step count reads a dimmed "-"
-- Tempo: The pattern's own tempo, shown cut to one decimal as the device shows it. The icon next to it shows which tempo plays: a folder while the project is in PROJECT tempo mode, where the pattern keeps its tempo but plays at the project's, and a step grid in PATTERN tempo mode. Hovering the tempo says which one is in use
+- Tempo: The pattern's own tempo, shown cut to one decimal as the device shows it. The icon next to it shows which tempo plays: a folder while the project is in PROJECT tempo mode, where the pattern keeps its tempo but plays at the project's, and a step grid in PATTERN tempo mode. Hovering the tempo or the icon says which one is in use
 - Use prj set and Chain after: YES when the pattern follows the project's CHAIN AFTER setting, its own Chain after value then reads a dimmed "-"; NO with the pattern's own Chain after value
 
 The track table sits beside the pattern row when the window is wide enough and below it otherwise. It has one row per displayed track, following the Track selector (T1 to T8, M1 to M8, or a single track):
@@ -156,7 +156,7 @@ Switching the scale mode only changes the mode. The other scale values keep what
 
 #### Tempo mode
 
-A pattern's tempo is only played when the project is in PATTERN tempo mode. The Tempo control next to the Settings toggle shows the project's mode, Tempo: Project or Tempo: Pattern, and can be changed in Edit mode. It is one setting for the whole project, and its change is one Undo step as well. In PROJECT tempo mode the pattern tempos can still be edited, they are stored whatever the mode.
+A pattern's tempo is only played when the project is in PATTERN tempo mode. The icon next to each pattern's Tempo shows the project's mode, and in Edit mode it is a button: a click switches the whole project between PROJECT and PATTERN tempo mode, so every pattern's icon changes with it. Its hover says which tempo is in use and what a click does. The change is one Undo step as well. In PROJECT tempo mode the pattern tempos can still be edited, they are stored whatever the mode.
 
 ---
 

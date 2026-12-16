@@ -2169,8 +2169,16 @@ select.setting-value {
   color: var(--elektron-text-dim);
 }
 
-.tempo-mode {
-  width: calc(14ch + 2rem + 2px);
+/* The tempo source icon in its box; in Edit mode the box is a button switching the project's tempo mode */
+.tempo-source-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+button.tempo-source-box {
+  cursor: pointer;
 }
 
 .pattern-settings-table {

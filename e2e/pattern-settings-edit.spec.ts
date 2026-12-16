@@ -212,11 +212,10 @@ test.describe('Patterns tab - pattern settings', () => {
   for (const width of [1280, 2200]) for (const perTrackFree of [false, true]) test(`switching between View and Edit mode moves nothing, ${width} px${perTrackFree ? ', PER TRACK, playing free' : ''}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
     await openPatterns(page, { perTrackFree })
-    // Every label, cell and value box of the block, and the Tempo mode control, as the page lays them out
+    // Every label, cell and value box of the block, the tempo icon's box included, as the page lays them out
     const layout = () => page.evaluate(() => {
       const block = document.querySelector('.pattern-settings-block[data-pattern="0"]') as HTMLElement
-      const parts = [block, ...block.querySelectorAll('.setting-label, th, td, .setting-value, .tempo-source'),
-        ...document.querySelectorAll('[aria-label="Tempo mode"]')]
+      const parts = [block, ...block.querySelectorAll('.setting-label, th, td, .setting-value, .tempo-source')]
       return parts.map((e) => {
         const r = e.getBoundingClientRect()
         return [r.left, r.top + window.scrollY, r.width, r.height].map((n) => Math.round(n * 10) / 10)
@@ -354,13 +353,14 @@ test.describe('Patterns tab - pattern settings', () => {
     await expect.poll(() => page.evaluate(() => (window as any).__written)).toEqual([1, 'undo'])
   })
 
-  test('the tempo mode switch writes the project and shows pattern tempos', async ({ page }) => {
+  test('the tempo icon switches the project tempo mode in Edit mode and shows pattern tempos', async ({ page }) => {
     await openPatterns(page)
-    const tempoMode = page.locator('[aria-label="Tempo mode"]')
+    const tempoMode = block(page).getByRole('button', { name: 'Tempo mode' })
     const tempoChip = page.locator('.pattern-header .pattern-tempo-indicator', { hasText: '120.0 BPM' })
 
-    // PROJECT tempo mode: no pattern tempo in the headers
-    await expect(tempoMode).toHaveText('Tempo: Project')
+    // PROJECT tempo mode: no pattern tempo in the headers, and in View mode the icon is no button
+    await expect(tempoMode).toHaveCount(0)
+    await expect(block(page).locator('.tempo-source-box')).toHaveAttribute('title', /^Project tempo in use\n/)
     await expect(tempoChip).toHaveCount(0)
     await expect(block(page).locator('.tempo-source')).toHaveClass(/fa-folder/)
     await expect(block(page).locator('.setting-field', { has: page.locator('.tempo-source') }))
@@ -368,7 +368,8 @@ test.describe('Patterns tab - pattern settings', () => {
 
     await enterEditMode(page)
     await clearInvokes(page)
-    await tempoMode.selectOption({ label: 'Tempo: Pattern' })
+    await expect(tempoMode).toHaveAttribute('title', /\nClick to switch the whole project to pattern tempos$/)
+    await tempoMode.click()
 
     await expect(tempoChip.first()).toBeVisible()
     await expect(block(page).locator('.tempo-source')).toHaveClass(/fa-table-cells/)
@@ -379,7 +380,10 @@ test.describe('Patterns tab - pattern settings', () => {
       args: { path: '/test/project', enabled: true },
     })
 
+    await expect(tempoMode).toHaveAttribute('title', /^Pattern tempo in use\n.*\nClick to switch the whole project to the project tempo$/)
+
     await page.locator('.mode-toggle').click()
-    await expect(tempoMode).toHaveText('Tempo: Pattern')
+    await expect(tempoMode).toHaveCount(0)
+    await expect(block(page).locator('.tempo-source')).toHaveClass(/fa-table-cells/)
   })
 })

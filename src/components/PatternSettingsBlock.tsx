@@ -25,6 +25,8 @@ interface PatternSettingsBlockProps {
   isEditMode: boolean
   patternTempoEnabled: boolean
   onEdit: (edit: PatternEdit) => void
+  /** Switches the whole project between PATTERN (true) and PROJECT tempo mode */
+  onTempoModeChange: (pattern: boolean) => void
 }
 
 /** Widest value of each field, in characters: its box keeps this width in View and Edit mode, so switching moves nothing */
@@ -43,6 +45,22 @@ const CHARS = {
 }
 
 /** Room for the padding, a list's caret and the border */
+/** The tempo source icon's box: the same size in View and Edit mode */
+const TEMPO_SOURCE_BOX = { width: 'calc(1.25em + 1rem + 2px)' }
+
+/** Which tempo plays, what that means, and in Edit mode what a click does (one setting for the whole project) */
+export function tempoSourceTitle(patternTempo: boolean, isEditMode: boolean): string {
+  const lines = patternTempo
+    ? ['Pattern tempo in use', 'Each pattern plays at its own tempo']
+    : ['Project tempo in use', 'Every pattern plays at the project tempo; this one stays stored']
+  if (isEditMode) {
+    lines.push(patternTempo
+      ? 'Click to switch the whole project to the project tempo'
+      : 'Click to switch the whole project to pattern tempos')
+  }
+  return lines.join('\n')
+}
+
 const boxWidth = (chars: number) => ({ width: `calc(${chars}ch + 2rem + 2px)` })
 
 /** A value as View mode shows it, in the box its control takes in Edit mode */
@@ -294,6 +312,7 @@ const asText = (n: number) => String(n)
 
 export function PatternSettingsBlock({
   pattern, patternIndex, trackIndices, partNames, isEditMode, patternTempoEnabled, onEdit,
+  onTempoModeChange,
 }: PatternSettingsBlockProps) {
   const raw = pattern.raw_settings
   const perTrack = raw.scale_mode === 1
@@ -337,6 +356,10 @@ export function PatternSettingsBlock({
   const speedEdit = (scale: number) =>
     onEdit(perTrack ? { kind: 'master_speed', scale } : { kind: 'speed', scale })
 
+  const tempoSourceIcon = (
+    <i className={`fa-solid ${patternTempoEnabled ? 'fa-table-cells' : 'fa-folder'} tempo-source`} aria-hidden="true" />
+  )
+
   return (
     <Fresh.Provider value={pattern}>
       <div className="pattern-settings-block" data-pattern={patternIndex}>
@@ -360,10 +383,18 @@ export function PatternSettingsBlock({
                 ? <NumberField label="Tempo" chars={CHARS.tempo} value={raw.tempo_tenths}
                     format={formatTempo} parse={parseTempo} step={10} onCommit={(tenths) => onEdit({ kind: 'tempo', tenths })} />
                 : <Value chars={CHARS.tempo}>{formatTempo(raw.tempo_tenths)}</Value>}
-              <i
-                className={`fa-solid ${patternTempoEnabled ? 'fa-table-cells' : 'fa-folder'} tempo-source`}
-                aria-hidden="true"
-              />
+              {isEditMode ? (
+                <button type="button" className="setting-value setting-editable tempo-source-box" style={TEMPO_SOURCE_BOX}
+                  aria-label="Tempo mode" title={tempoSourceTitle(patternTempoEnabled, true)}
+                  onClick={() => onTempoModeChange(!patternTempoEnabled)}>
+                  {tempoSourceIcon}
+                </button>
+              ) : (
+                <span className="setting-value tempo-source-box" style={TEMPO_SOURCE_BOX}
+                  title={tempoSourceTitle(patternTempoEnabled, false)}>
+                  {tempoSourceIcon}
+                </span>
+              )}
             </>
           ), patternTempoEnabled ? 'Pattern tempo in use' : 'Project tempo in use')}
           {field('Use prj set', (
