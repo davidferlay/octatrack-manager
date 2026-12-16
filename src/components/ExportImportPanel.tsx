@@ -74,8 +74,11 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
   const [zip, setZip] = useState<boolean>(() => localStorage.getItem(ZIP_KEY) === "1");
   const [missingFiles, setMissingFiles] = useState(0);
   const [isExecuting, setIsExecuting] = useState(false);
+  // Outlives isExecuting by 300ms, as in ToolsPanel, so a fast run still shows it.
+  const [showProgress, setShowProgress] = useState(false);
   const [progress, setProgress] = useState("");
   const [status, setStatus] = useState<Status | null>(null);
+  useEscapeClose(() => setStatus(null), !!status);
 
   const [packages, setPackages] = useState<BankPackage[]>([]);
   const [openErrors, setOpenErrors] = useState<string[]>([]);
@@ -84,6 +87,18 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
   const [validations, setValidations] = useState<Record<string, PackageValidation>>({});
   const [confirming, setConfirming] = useState(false);
   useEscapeClose(() => setConfirming(false), confirming);
+
+  function startExecuting(label: string) {
+    setIsExecuting(true);
+    setShowProgress(true);
+    setProgress(label);
+    setStatus(null);
+  }
+
+  function stopExecuting() {
+    setIsExecuting(false);
+    setTimeout(() => setShowProgress(false), 300);
+  }
 
   // Unmount cleanup needs the latest list, not the one the effect closed over.
   const packagesRef = useRef<BankPackage[]>([]);
@@ -155,9 +170,7 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
   }
 
   async function execute() {
-    setIsExecuting(true);
-    setProgress(`Exporting Bank ${bankIndices.map(bankLetter).join(", ")}`);
-    setStatus(null);
+    startExecuting(`Exporting Bank ${bankIndices.map(bankLetter).join(", ")}`);
     try {
       const packages = await invoke<ExportedPackage[]>("export_banks", {
         sourceProject: projectPath,
@@ -172,7 +185,7 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
     } catch (e) {
       setStatus({ kind: "error", message: String(e) });
     } finally {
-      setIsExecuting(false);
+      stopExecuting();
     }
   }
 
@@ -261,9 +274,7 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
 
   async function executeImport() {
     setConfirming(false);
-    setIsExecuting(true);
-    setProgress(`Importing into Bank ${destIndices.map(bankLetter).join(", ")}`);
-    setStatus(null);
+    startExecuting(`Importing into Bank ${destIndices.map(bankLetter).join(", ")}`);
     importingRef.current = true;
     let discarded = false;
     try {
@@ -325,7 +336,7 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
       importingRef.current = false;
       // The panel is gone: nobody else will discard them, imported or not.
       if (unmountedRef.current && !discarded) discardTemp(packagesRef.current);
-      setIsExecuting(false);
+      stopExecuting();
     }
   }
 
@@ -357,8 +368,8 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
   );
 
   return (
-    <div className="tools-panels">
-      <div className="tools-source-panel">
+    <div className="tools-panels tools-clear-panels">
+      <div className="tools-source-panel tools-clear-panel">
         <div className="tools-field">
           <div className="tools-toggle-group">
             <button type="button" className={`tools-toggle-btn ${mode === "export" ? "selected" : ""}`} disabled={isExecuting} onClick={() => setMode("export")}>Export</button>
@@ -473,8 +484,13 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
 
             <div className="tools-field">
               <label>Destination folder</label>
-              <button type="button" className="tools-toggle-btn" disabled={isExecuting} onClick={pickFolder}>Destination folder...</button>
-              {destDir && <div className="tools-hint">{destDir}</div>}
+              <button type="button" className="tools-project-selector-btn" aria-label="Destination folder" title={destDir || "Browse..."} disabled={isExecuting} onClick={pickFolder}>
+                <span className="tools-destination-path">{destDir || "Choose a destination folder..."}</span>
+                <span className="tools-destination-browse-label">
+                  <i className="fas fa-folder-open"></i>
+                  Browse
+                </span>
+              </button>
             </div>
 
             <div className="tools-field">
@@ -502,19 +518,23 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
             disabled={isExecuting || (mode === "export" ? blocker !== null : importBlocker !== null)}
             title={(mode === "export" ? blocker : importBlocker) ?? (mode === "export" ? "Export the selected banks" : "Import the opened packages")}
           >
-            <i className="fas fa-file-export"></i>
-            Execute
+            {isExecuting ? (
+              <>
+                <span className="loading-spinner-small"></span>
+                Processing
+              </>
+            ) : (
+              <>
+                <i className="fas fa-file-export"></i>
+                Execute
+              </>
+            )}
           </button>
-          {status && (
-            <div className={`tools-hint ${status.kind === "error" ? "tools-hint-error" : ""}`} style={{ whiteSpace: "pre-line" }}>
-              {status.message}
-            </div>
-          )}
         </div>
       )}
 
       {/* ToolsPanel's progress modal: it also keeps the mouse off the panel and the header tabs */}
-      {isExecuting && (
+      {showProgress && (
         <div className="modal-overlay">
           <div className="modal-content" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
@@ -525,6 +545,24 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
             </div>
             <div className="modal-body">
               <p>{progress}</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ToolsPanel's status modal */}
+      {status && (
+        <div className="modal-overlay" onClick={() => setStatus(null)}>
+          <div className={`modal-content ${status.kind === "error" ? "error-modal" : "success-modal"}`} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>
+                <i className={`fas ${status.kind === "error" ? "fa-exclamation-circle" : "fa-check-circle"}`}></i>
+                {status.kind === "error" ? "Error" : "Success"}
+              </h3>
+              <button className="modal-close" onClick={() => setStatus(null)}>×</button>
+            </div>
+            <div className="modal-body">
+              <p style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{status.message}</p>
             </div>
           </div>
         </div>
