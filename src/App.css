@@ -5591,8 +5591,19 @@ th.col-usage .header-content .sort-indicator {
 /* An opened import package: the destination field's look and hover, which
    here hints at its right-click path menu. Only the Remove label clicks. */
 .tools-package-row {
-  margin-top: 0.5rem;
   cursor: context-menu;
+}
+
+/* One card per opened package: its field, bank picker and validation lines */
+.tools-package-entry {
+  margin-top: 0.5rem;
+  padding: 0.6rem;
+  border: 1px solid var(--elektron-border-gray);
+  border-radius: 6px;
+}
+
+.tools-package-entry .tools-validation-status:last-child {
+  padding-bottom: 0;
 }
 
 .tools-package-row:hover .tools-destination-browse-label {
