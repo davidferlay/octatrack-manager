@@ -24,10 +24,13 @@ const MIDI: BrushGrid = { ...A, track: 9, midi: true }
 
 const down = (button = 0) => ({ button, preventDefault() {} }) as unknown as React.PointerEvent
 
-function setup(isEditMode = true) {
+type Busy = (grid: BrushGrid, step: number) => boolean
+const idle: Busy = () => false
+
+function setup(isEditMode = true, busy: Busy = idle) {
   const onEdit = vi.fn()
-  const hook = renderHook((props: { isEditMode: boolean }) => useTrigBrush({ isEditMode: props.isEditMode, onEdit, pinned: ALL }),
-    { initialProps: { isEditMode } })
+  const hook = renderHook((props: { isEditMode: boolean; busy: Busy }) => useTrigBrush({ isEditMode: props.isEditMode, busy: props.busy, onEdit, pinned: ALL }),
+    { initialProps: { isEditMode, busy } })
   return { onEdit, hook }
 }
 
@@ -102,7 +105,7 @@ describe('useTrigBrush', () => {
     act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
     expect(hook.result.current.brush).toBe('select')
     act(() => hook.result.current.setBrush('trig'))
-    hook.rerender({ isEditMode: false })
+    hook.rerender({ isEditMode: false, busy: idle })
     expect(hook.result.current.brush).toBe('select')
   })
 
@@ -197,6 +200,33 @@ describe('useTrigBrush', () => {
     release('contextmenu')
     release()
     expect(onEdit).not.toHaveBeenCalled()
+  })
+
+  it('a step being written takes no click; the others do', () => {
+    // Step 1 of grid A is being written: its cell still shows the old trigs
+    const { hook, onEdit } = setup(true, (g, s) => g === A && s === 0)
+    act(() => hook.result.current.setBrush('trig'))
+    expect(hook.result.current.cellProps(A, step(0))['data-brush']).toBe('none')
+    act(() => hook.result.current.cellProps(A, step(0)).onPointerDown?.(down()))
+    release()
+    expect(onEdit).not.toHaveBeenCalled()
+    act(() => hook.result.current.cellProps(A, step(4)).onPointerDown!(down()))
+    release()
+    expect(onEdit).toHaveBeenCalledTimes(1)
+    expect(onEdit.mock.calls[0][1]).toMatchObject({ steps: [4] })
+  })
+
+  it('a fast drag fills the steps it jumped over in the same row', () => {
+    const { hook, onEdit } = setup()
+    const all = Array.from({ length: 32 }, (_, n) => step(n, n === 5 ? { trigger: true } : {}))
+    act(() => hook.result.current.setBrush('trig'))
+    act(() => hook.result.current.cellProps(A, all[2], all).onPointerDown!(down()))
+    // Straight from step 3 to step 10: 4-9 never see the pointer; 6 holds a trig, so it is not a place
+    act(() => hook.result.current.cellProps(A, all[9], all).onPointerEnter!())
+    // Into the next row: only the step entered joins
+    act(() => hook.result.current.cellProps(A, all[25], all).onPointerEnter!())
+    release()
+    expect(onEdit.mock.calls[0][1]).toMatchObject({ steps: [2, 3, 4, 6, 7, 8, 9, 25] })
   })
 
   it('sources keep one lit', () => {

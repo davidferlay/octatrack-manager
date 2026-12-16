@@ -46,9 +46,11 @@ const sameGrid = (a: BrushGrid, b: BrushGrid) =>
  * drag, the steps it crosses join it when the brush would do the same there as on the
  * first, and the release sends the whole drag as one edit.
  */
-export function useTrigBrush({ isEditMode, onEdit, pinned = PINNED }: {
+export function useTrigBrush({ isEditMode, onEdit, busy = () => false, pinned = PINNED }: {
   isEditMode: boolean
   onEdit: (grid: BrushGrid, edit: PatternEdit) => void
+  /** The step's write is still landing: its cell shows the old trigs, so a press would decide from them */
+  busy?: (grid: BrushGrid, step: number) => boolean
   pinned?: ReadonlySet<string>
 }) {
   const [brush, setBrushState] = useState<Brush>('select')
@@ -121,9 +123,10 @@ export function useTrigBrush({ isEditMode, onEdit, pinned = PINNED }: {
     if (s.includes(true)) setSourcesState(s)
   }, [])
 
-  const cellProps = (grid: BrushGrid, step: TrigStep): CellProps => {
+  /** `all`: the grid's steps, by step number, to fill the steps a fast drag jumps over */
+  const cellProps = (grid: BrushGrid, step: TrigStep, all?: readonly TrigStep[]): CellProps => {
     if (!actsOn(brush, grid.row)) return {}
-    const action = stepAction(brush, step, grid.midi, pinned)
+    const action = busy(grid, step.step) ? null : stepAction(brush, step, grid.midi, pinned)
     if (!action) return { 'data-brush': 'none' }
     const painted = drag && sameGrid(drag.grid, grid) && drag.steps.includes(step.step) ? drag.action : undefined
     return {
@@ -136,9 +139,20 @@ export function useTrigBrush({ isEditMode, onEdit, pinned = PINNED }: {
       },
       onPointerEnter: () => {
         const d = dragRef.current
-        if (d && sameGrid(d.grid, grid) && d.action === action && !d.steps.includes(step.step)) {
-          setDrag({ ...d, steps: [...d.steps, step.step] })
+        if (!d || !sameGrid(d.grid, grid) || d.action !== action) return
+        // A fast pointer skips cells: the ones between in the same row of 16 join too,
+        // when the brush would do the same there
+        const last = d.steps[d.steps.length - 1]
+        const between: number[] = []
+        if (all && Math.floor(last / 16) === Math.floor(step.step / 16)) {
+          const dir = Math.sign(step.step - last)
+          for (let n = last + dir; n !== step.step; n += dir) {
+            const s = all[n]
+            if (s && !busy(grid, n) && stepAction(d.brush, s, grid.midi, pinned) === d.action) between.push(n)
+          }
         }
+        const added = [...between, step.step].filter((n) => !d.steps.includes(n))
+        if (added.length) setDrag({ ...d, steps: [...d.steps, ...added] })
       },
     }
   }

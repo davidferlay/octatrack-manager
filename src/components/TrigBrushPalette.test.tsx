@@ -23,8 +23,14 @@ function setup(props: { brush?: Brush; sources?: Sources; hiddenIndicators?: str
 const OTHERS = ['Trig', 'Lock', 'Trigless', 'One-shot', 'Swing', 'Slide', 'Rec', 'Rec 1-shot', 'Erase']
 
 describe('TrigBrushPalette', () => {
-  it('Select is pressed and every other brush waits for the device check', () => {
+  it('Trigless and One-shot say they place on an empty step too', () => {
     setup()
+    expect(screen.getByRole('button', { name: 'Trigless' }).title).toMatch(/^Trigless: places/)
+    expect(screen.getByRole('button', { name: 'One-shot' }).title).toMatch(/^One-shot: places/)
+  })
+
+  it('Select is pressed and every other brush waits for the device check', () => {
+    setup({ pinned: new Set() })
     expect(screen.getByRole('toolbar', { name: 'Trig brushes' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Select' })).toHaveAttribute('aria-pressed', 'true')
     for (const name of OTHERS) {

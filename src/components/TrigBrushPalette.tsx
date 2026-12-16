@@ -6,8 +6,8 @@ const GROUPS: [Brush, string, string][][] = [
     ['select', 'Select', "Select: a click shows the step's details"],
     ['trig', 'Trig', 'Trig: places or removes a sample trig (a note trig on MIDI tracks)'],
     ['lock', 'Lock', 'Lock: places or removes a lock trig'],
-    ['trigless', 'Trigless', 'Trigless: makes a trig trigless, or removes it'],
-    ['oneshot', 'One-shot', 'One-shot: makes a trig one-shot, or removes it (audio tracks)'],
+    ['trigless', 'Trigless', 'Trigless: places a trigless trig, makes a trig trigless, or removes it'],
+    ['oneshot', 'One-shot', 'One-shot: places a one-shot trig, makes a trig one-shot, or removes it (audio tracks)'],
   ],
   [
     ['swing', 'Swing', "Swing: switches the step's swing trig"],

@@ -4223,6 +4223,187 @@ mod tests {
         assert!(!is_project_dir(file.to_str().unwrap()));
     }
 
+    /// Device check of the trig brushes (~/OD/OctatrackManager/Testing/trig-brushes-test,
+    /// "App check (TRIGAPPTEST)"): copies the device-made "BLANK copy" project and writes
+    /// bank A's trigs through `edit_pattern_impl`, as the app's brushes do. A02's starting
+    /// step is the device-made D02 base of round 3 (sample trig, PTCH lock, FILL, +1/384,
+    /// count 4), seeded by direct field writes since no brush makes it.
+    /// Run: cargo test --lib build_trigapptest -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn build_trigapptest_device_project() {
+        use pattern_edit::{PatternEdit, TrigBrush::*};
+        let set = std::path::Path::new("/home/dferlay/Downloads/ATOOLSTEST/OKTEST");
+        let base = set.join("BLANK copy");
+        let dir = set.join("TRIGAPPTEST");
+        assert!(base.is_dir(), "{} missing", base.display());
+        assert!(!dir.exists(), "{} exists, remove it first", dir.display());
+        std::fs::create_dir(&dir).unwrap();
+        for entry in std::fs::read_dir(&base).unwrap() {
+            let entry = entry.unwrap();
+            std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+        }
+        let path = dir.to_str().unwrap();
+        let pat = |n: usize| {
+            project_reader::read_single_bank(path, 0)
+                .unwrap()
+                .unwrap()
+                .parts[0]
+                .patterns[n - 1]
+                .clone()
+        };
+        // The base is fresh: no trig anywhere in A01 and A02
+        for n in 1..=2 {
+            for t in &pat(n).tracks {
+                assert!(t.steps.iter().all(|s| !s.trigger
+                    && !s.trigless
+                    && !s.plock
+                    && !s.oneshot
+                    && !s.slide
+                    && !s.recorder));
+            }
+        }
+
+        // A02 T1-T8 step 1: the D02 base
+        let bank_path = project_reader::bank_file_path(path, "A").unwrap();
+        let mut bank = BankFile::from_data_file(&bank_path).unwrap();
+        for t in bank.patterns.0[1].audio_track_trigs.0.iter_mut() {
+            t.trig_masks.trigger[7] |= 1; // step 1: byte 7, bit 0
+            t.plocks.0[0].machine.param1 = 4; // PTCH
+            t.trig_offsets_repeats_conditions[0] = [96, 129]; // count 4; FILL, +1/384
+        }
+        bank.checksum = bank.calculate_checksum().unwrap();
+        bank.to_data_file(&bank_path).unwrap();
+
+        let all = [true; 3];
+        let tr = |track: u8, steps: &[u8], brush, place: bool| PatternEdit::Trigs {
+            track,
+            steps: steps.to_vec(),
+            brush,
+            place,
+            sources: all,
+        };
+        let edits = [
+            (1, tr(0, &[0], Trig, true)),
+            (1, tr(1, &[0], Lock, true)),
+            (1, tr(2, &[0], Trigless, true)),
+            (1, tr(3, &[0], Oneshot, true)),
+            // Swing 60; the default swing trigs are steps 2, 4, ..
+            (
+                1,
+                PatternEdit::Swing {
+                    track: 4,
+                    amount: 10,
+                },
+            ),
+            (1, tr(4, &[1], Swing, false)),
+            (1, tr(4, &[0], Swing, true)),
+            (1, tr(5, &[0], Slide, true)),
+            (1, tr(5, &[2], Trig, true)),
+            (1, tr(5, &[2], Slide, true)),
+            (1, tr(6, &[0], Rec, true)),
+            (
+                1,
+                PatternEdit::Trigs {
+                    track: 6,
+                    steps: vec![2],
+                    brush: Rec,
+                    place: true,
+                    sources: [true, false, false],
+                },
+            ),
+            (1, tr(6, &[4], RecOneshot, true)),
+            (1, tr(7, &(0..16).collect::<Vec<u8>>(), Trig, true)),
+            (1, tr(8, &[0], Trig, true)),
+            (1, tr(8, &[2], Lock, true)),
+            (1, tr(8, &[4], Trigless, true)),
+            (2, tr(0, &[0], Trigless, true)),
+            (2, tr(1, &[0], Lock, true)),
+            (2, tr(2, &[0], Oneshot, true)),
+            (2, tr(3, &[0], Lock, true)),
+            (2, tr(3, &[0], Trig, true)),
+            (2, tr(4, &[0], Trigless, true)),
+            (2, tr(4, &[0], Trig, true)),
+            (2, tr(5, &[0], Trig, false)),
+            (2, tr(6, &[0], Trig, false)),
+            (2, tr(6, &[0], Lock, true)),
+            (2, tr(7, &[0], Slide, true)),
+            (2, tr(7, &[0], Rec, true)),
+            (2, tr(7, &[0], Erase, false)),
+        ];
+        for (n, edit) in &edits {
+            edit_pattern_impl(path, "A", n - 1, edit)
+                .unwrap_or_else(|e| panic!("A0{n} {edit:?}: {e}"));
+        }
+
+        // Read back with the app's reader: (kind, count, condition, micro-timing, p-locks)
+        let a1 = pat(1);
+        let a2 = pat(2);
+        let kind = |s: &project_reader::TrigStep| {
+            [
+                (s.trigger, "trig"),
+                (s.plock, "lock"),
+                (s.trigless, "trigless"),
+                (s.oneshot, "oneshot"),
+            ]
+            .iter()
+            .filter(|(on, _)| *on)
+            .map(|(_, k)| *k)
+            .collect::<Vec<_>>()
+            .join("+")
+        };
+        let data = |s: &project_reader::TrigStep| {
+            (
+                s.trig_repeats,
+                s.trig_condition.is_some(),
+                s.micro_timing.is_some(),
+                s.plock_count,
+            )
+        };
+        let st = |p: &project_reader::Pattern, t: usize, s: usize| p.tracks[t].steps[s].clone();
+        for (t, k) in ["trig", "lock", "trigless", "oneshot"].iter().enumerate() {
+            assert_eq!(kind(&st(&a1, t, 0)), *k, "A01 T{}", t + 1);
+            assert_eq!(data(&st(&a1, t, 0)), (0, false, false, 0), "A01 T{}", t + 1);
+        }
+        assert_eq!(a1.tracks[4].raw_settings.swing, 10);
+        let swings: Vec<bool> = (0..8).map(|s| st(&a1, 4, s).swing).collect();
+        assert_eq!(swings, [true, false, false, true, false, true, false, true]);
+        assert!(st(&a1, 5, 0).slide && kind(&st(&a1, 5, 0)).is_empty());
+        assert!(st(&a1, 5, 2).slide && kind(&st(&a1, 5, 2)) == "trig");
+        let rec = |s: usize| {
+            let x = st(&a1, 6, s);
+            (x.recorder, x.recorder_oneshot, x.recorder_sources.clone())
+        };
+        let srcs = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(rec(0), (true, false, srcs(&["INAB", "INCD", "SRC3"])));
+        assert_eq!(rec(2), (true, false, srcs(&["INAB"])));
+        assert_eq!(rec(4), (true, true, srcs(&["INAB", "INCD", "SRC3"])));
+        assert!((0..16).all(|s| kind(&st(&a1, 7, s)) == "trig"));
+        assert!((16..64).all(|s| kind(&st(&a1, 7, s)).is_empty()));
+        assert_eq!(
+            [0, 2, 4].map(|s| kind(&st(&a1, 8, s))),
+            ["trig", "lock", "trigless"]
+        );
+
+        let kept = (3, true, true, 1);
+        let expect_a2 = [
+            ("trigless", kept),
+            ("lock", kept),
+            ("oneshot", kept),
+            ("trig", kept),
+            ("trig", kept),
+            ("", (3, false, true, 0)),
+            ("lock", (0, false, false, 0)),
+            ("", (3, false, true, 0)),
+        ];
+        for (t, (k, d)) in expect_a2.iter().enumerate() {
+            let s = st(&a2, t, 0);
+            assert_eq!((kind(&s).as_str(), data(&s)), (*k, *d), "A02 T{}", t + 1);
+        }
+        assert!(!st(&a2, 7, 0).slide && !st(&a2, 7, 0).recorder);
+        println!("TRIGAPPTEST written to {}", dir.display());
+    }
+
     /// Device check PT73-PT79 (docs/patterns-test-cases.md): copies the device-made
     /// "BLANK copy" project and writes every value through the functions the app's Edit
     /// mode calls, so the device reads exactly what the app writes.

@@ -1120,7 +1120,7 @@ pub fn get_existing_bank_indices(project_path: &str) -> Vec<u8> {
 const BYTE_TO_STEP_OFFSET: [usize; 8] = [56, 48, 40, 32, 24, 16, 8, 0];
 
 /// Decode an 8-byte trig bitmask into a 64-element boolean array (bit N = step offset+N).
-fn decode_trig_masks(masks: &[u8]) -> [bool; 64] {
+pub(crate) fn decode_trig_masks(masks: &[u8]) -> [bool; 64] {
     let mut steps = [false; 64];
     for (byte_idx, &mask) in masks.iter().take(8).enumerate() {
         let step_offset = BYTE_TO_STEP_OFFSET[byte_idx];

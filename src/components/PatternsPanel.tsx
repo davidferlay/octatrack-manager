@@ -8,7 +8,7 @@ import { PatternSettingsBlock } from "./PatternSettingsBlock";
 import { formatChainAfter } from "../utils/chainAfter";
 import { machineParamLabels } from "../utils/partFieldSpecs";
 import { isPatternEmpty, type PatternEdit } from "../utils/patternSettings";
-import type { Brush } from "../utils/trigBrushes";
+import { BRUSH_INDICATOR, brushNote, type Brush } from "../utils/trigBrushes";
 import { useTrigBrush, type BrushGrid } from "../hooks/useTrigBrush";
 import { TrigBrushPalette } from "./TrigBrushPalette";
 import { isModalOpen } from "../hooks/useEscapeClose";
@@ -72,8 +72,10 @@ function getStepNotes(step: TrigStep, trackData: any): number[] {
 // Collect the indicator keys actually present in a track's steps. Shared by the
 // per-pattern legend and the global filter chips (to disable chips for
 // indicators absent from every displayed pattern).
-function collectUsedIndicators(steps: TrigStep[], trackData: any, into: Set<string>) {
+// `swingTrigs`: the Swing brush is chosen, which shows the stored swing trigs, silent ones included
+function collectUsedIndicators(steps: TrigStep[], trackData: any, into: Set<string>, swingTrigs = false) {
   steps.forEach((step) => {
+    if (swingTrigs && step.swing_trig) into.add('swing');
     // One-shot and lock (plock-mask) trigs stand on their own,
     // without a trigger/trigless bit.
     const hasTrig = step.trigger || step.trigless || step.oneshot || step.plock;
@@ -113,8 +115,6 @@ const recTrigLabel = (step: TrigStep): string => {
   const only = partialRecSources(step);
   return `${step.recorder_oneshot ? 'One-shot recorder trig' : 'Recorder trig'}${only ? `, from ${only} only` : ''}`;
 };
-
-// The device's TEMPO menu, [FUNC] + [YES] (manual 8.9)
 
 const HIDDEN_INDICATORS_KEY = 'otm.patterns.hiddenIndicators';
 
@@ -252,12 +252,29 @@ export function PatternsPanel({
     setRecLayout,
   } = view;
 
+  // Steps a brush write is still landing on: their cells show the old trigs until the
+  // write's bank reload, so they take no click meanwhile; other steps do
+  const [writingSteps, setWritingSteps] = useState<ReadonlySet<string>>(new Set());
+  const stepKey = (g: BrushGrid, step: number) => `${g.bank}:${g.pattern}:${g.track}:${step}`;
   const onBrushEdit = useCallback((grid: BrushGrid, edit: PatternEdit) => {
-    void editPattern(grid.bank, grid.pattern, edit);
+    const keys = edit.kind === 'trigs' ? edit.steps.map((s) => stepKey(grid, s)) : [];
+    const mark = (on: boolean) => setWritingSteps((prev) => {
+      const next = new Set(prev);
+      keys.forEach((k) => (on ? next.add(k) : next.delete(k)));
+      return next;
+    });
+    mark(true);
+    void editPattern(grid.bank, grid.pattern, edit).finally(() => mark(false));
   }, [editPattern]);
-  const trigBrush = useTrigBrush({ isEditMode, onEdit: onBrushEdit });
+  const trigBrush = useTrigBrush({
+    isEditMode,
+    onEdit: onBrushEdit,
+    busy: (g, step) => writingSteps.has(stepKey(g, step)),
+  });
+  const brushHeld = trigBrush.brush !== 'select';
   // A brush never acts on trigs the Trigs view hides: Rec brushes need rec trigs shown,
   // the others track trigs, Erase both
+  const brushGlyph = INDICATOR_DEFS.find((d) => d.key === BRUSH_INDICATOR[trigBrush.brush])?.glyph;
   const chooseBrush = (b: Brush) => {
     trigBrush.setBrush(b);
     const rec = b === 'rec' || b === 'rec_oneshot';
@@ -268,6 +285,7 @@ export function PatternsPanel({
   };
   // Indicator keys present somewhere in the currently displayed bank/pattern/track
   // selection. Global filter chips for absent indicators are disabled.
+  const swingBrush = trigBrush.brush === 'swing';
   const usedIndicatorKeys = useMemo(() => {
     const used = new Set<string>();
     const bankIdxs = selectedBankIndex === ALL_BANKS
@@ -284,11 +302,11 @@ export function PatternsPanel({
       if (!pattern) return;
       trackIdxs.forEach((t) => {
         const trackData = pattern.tracks[t];
-        if (trackData) collectUsedIndicators(trackData.steps.slice(0, pattern.length), trackData, used);
+        if (trackData) collectUsedIndicators(trackData.steps.slice(0, pattern.length), trackData, used, swingBrush);
       });
     }));
     return used;
-  }, [banks, loadedBankIndices, selectedBankIndex, selectedPatternIndex, selectedTrackIndex]);
+  }, [banks, loadedBankIndices, selectedBankIndex, selectedPatternIndex, selectedTrackIndex, swingBrush]);
 
   // Keyboard navigation through pattern steps once a step is selected:
   // Left/Right and Tab/Shift+Tab move by one step, Up/Down by a page row (16),
@@ -339,6 +357,8 @@ export function PatternsPanel({
       const tag = (e.target as HTMLElement)?.tagName;
       if (e.key !== 'Escape' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
       if (isModalOpen() || document.querySelector('.context-menu')) return;
+      // One layer per press: a held brush goes down first, the step stays selected
+      if (brushHeld) return;
       e.stopPropagation();
       setSelectedStepNumber(null);
     };
@@ -348,10 +368,10 @@ export function PatternsPanel({
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('keydown', onEscape, true);
     };
-  }, [selectedStepNumber, selectedPatternIndex, selectedBankIndex, banks, loadedBankIndices]);
+  }, [selectedStepNumber, selectedPatternIndex, selectedBankIndex, banks, loadedBankIndices, brushHeld]);
 
   return (
-    <div className={`banks-tab${isEditMode ? ' with-brush-palette' : ''}${trigBrush.brush !== 'select' ? ' painting' : ''}`}>
+    <div className={`banks-tab patterns-tab${trigBrush.brush !== 'select' ? ' painting' : ''}`}>
       <div className="bank-selector-section">
         <BankSelector
           id="patterns-bank-select"
@@ -564,7 +584,9 @@ export function PatternsPanel({
                           (step: TrigStep) => step.trigger || step.trigless || step.oneshot || step.plock
                         );
                         const hasRecTrigs = stepsInRange.some((step: TrigStep) => step.recorder);
-                        const showRecGrid = trigView !== 'track' && (!hideEmptyPatterns || hasRecTrigs);
+                        // A Rec brush keeps the rec row of a shown track grid, to place the first rec trig
+                        const recBrush = trigBrush.brush === 'rec' || trigBrush.brush === 'rec_oneshot';
+                        const showRecGrid = trigView !== 'track' && (!hideEmptyPatterns || hasRecTrigs || (recBrush && hasTrackTrigs));
                         const showTrackGrid = trigView !== 'rec'
                           && (!hideEmptyPatterns || hasTrackTrigs || (trigView === 'both' && hasRecTrigs));
                         const recRows = trigView === 'both' && showRecGrid && recLayout === 'rows';
@@ -709,7 +731,7 @@ export function PatternsPanel({
                         // Track which indicators are actually used in this pattern
                         const usedIndicators = new Set<string>();
                         const steps = trackData.steps.slice(0, pattern.length);
-                        collectUsedIndicators(steps, trackData, usedIndicators);
+                        collectUsedIndicators(steps, trackData, usedIndicators, swingBrush);
 
                         // Effective indicator visibility for this pattern card:
                         // hidden globally (filter chips) or via this card's legend.
@@ -740,7 +762,7 @@ export function PatternsPanel({
                         const recCell = (step: TrigStep) => (
                           <div
                             key={`rec-${step.step}`}
-                            {...trigBrush.cellProps(brushGrid('rec'), step)}
+                            {...trigBrush.cellProps(brushGrid('rec'), step, steps)}
                             className={`pattern-step rec-step ${step.recorder ? 'has-trig' : ''} ${selectedStepNumber === step.step ? 'selected' : ''}`}
                             title={step.recorder ? `Step ${step.step + 1}\n${recTrigLabel(step)}` : `Step ${step.step + 1}`}
                             onClick={() => setSelectedStepNumber(step.step)}
@@ -785,6 +807,8 @@ export function PatternsPanel({
                           if (step.sample_slot !== null) tooltipParts.push(`Sample: ${step.sample_slot}`);
                           const mergedRec = recMerged && step.recorder;
                           if (mergedRec) tooltipParts.push(recTrigLabel(step));
+                          const note = brushNote(trigBrush.brush, step);
+                          if (note) tooltipParts.push(note);
 
                           // With the Swing brush, the swing trigs a swing of 50 leaves silent show too, dimmed
                           const swingShown = trigBrush.brush === 'swing' ? (step.swing_trig ?? step.swing) : step.swing;
@@ -796,10 +820,11 @@ export function PatternsPanel({
                                           step.trig_condition || step.trig_repeats > 0 || step.micro_timing ||
                                           swingShown || step.slide || step.oneshot || mergedRec;
 
+                          const brushProps = trigBrush.cellProps(brushGrid(recMerged ? 'merged' : 'track'), step, steps);
                           const cell = (
                             <div
                               key={step.step}
-                              {...trigBrush.cellProps(brushGrid(recMerged ? 'merged' : 'track'), step)}
+                              {...brushProps}
                               className={`pattern-step ${hasTrig ? 'has-trig' : ''} ${mergedRec ? 'has-rec' : ''} ${trigTypes.join(' ')} ${selectedStepNumber === step.step ? 'selected' : ''}`}
                               title={tooltipParts.join('\n')}
                               onClick={() => setSelectedStepNumber(step.step)}
@@ -845,6 +870,8 @@ export function PatternsPanel({
                                   {show('swing') && swingShown && <span className={`indicator-swing${step.swing ? '' : ' dim'}`}><svg viewBox="0 0 20 14" width="13" height="11"><path d="M1 7 C4 1 7 1 10 7 C13 13 16 13 19 7" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round"/></svg></span>}
                                 </div>
                               )}
+                              {/* What a click places, shown faintly on hover */}
+                              {brushProps['data-brush'] === 'place' && <span className="brush-preview">{brushGlyph}</span>}
                             </div>
                           );
                           // Rows: each row of 16 steps gets its recorder trigs on a thin row above it

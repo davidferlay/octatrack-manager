@@ -1654,7 +1654,7 @@ export function ProjectDetail() {
                 isPending={isPending}
                 startTransition={startTransition}
               />
-  )}
+            )}
 
             {activeTab === "flex-slots" && (
               <SampleSlotsTable

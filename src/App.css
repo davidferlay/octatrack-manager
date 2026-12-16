@@ -7838,9 +7838,9 @@ th.col-drag-over {
   text-decoration: line-through;
 }
 
-/* Room for the palette under the last row */
-/* Room under the last card for the palette, on two rows in a narrow window */
-.banks-tab.with-brush-palette {
+/* Room under the last card for the brush palette, on two rows in a narrow window; in
+   View mode too, so leaving Edit mode at the bottom of the page moves nothing */
+.banks-tab.patterns-tab {
   padding-bottom: 6rem;
 }
 
@@ -7867,6 +7867,36 @@ th.col-drag-over {
 
 .pattern-step[data-painted] {
   outline-style: solid;
+}
+
+/* The trig a click places, faint under the pointer, stronger once painted */
+.brush-preview {
+  display: none;
+  position: absolute;
+  left: 50%;
+  top: 55%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.pattern-step:hover > .brush-preview {
+  display: block;
+  opacity: 0.35;
+}
+
+.pattern-step[data-painted] > .brush-preview {
+  display: block;
+  opacity: 0.6;
+}
+
+/* A step a click clears: struck through */
+.pattern-step[data-brush="remove"]:hover::after,
+.pattern-step[data-painted="remove"]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(to top right, transparent calc(50% - 1px), #f59e0b calc(50% - 1px), #f59e0b calc(50% + 1px), transparent calc(50% + 1px));
 }
 
 /* A swing trig stored while the track's swing is 50, shown with the Swing brush only */

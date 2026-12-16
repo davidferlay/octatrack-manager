@@ -18,6 +18,8 @@ interface MockOptions {
   canUndo?: boolean
   /** Every pattern in PER TRACK with master length INF and its own chain value, every track playing free */
   perTrackFree?: boolean
+  /** Odd steps hold a stored swing trig, silent: swing amount 0 */
+  swingTrigs?: boolean
 }
 
 async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
@@ -35,7 +37,7 @@ async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
       step: n, trigger: n === 0, trigless: false, plock: false, oneshot: false, swing: false,
       slide: false, recorder: false, recorder_oneshot: false, trig_condition: null, trig_repeats: 0,
       micro_timing: null, notes: [], velocity: null, plock_count: 0, sample_slot: null,
-      audio_plocks: null, midi_plocks: null,
+      audio_plocks: null, midi_plocks: null, ...(o.swingTrigs && { swing_trig: n % 2 === 1 }),
     })
     const emptyCounts = { trigger: 0, trigless: 0, plock: 0, oneshot: 0, swing: 0, slide: 0, total: 0 }
     const makeTrack = (k: number) => ({
@@ -391,15 +393,13 @@ test.describe('Patterns tab - pattern settings', () => {
 test.describe('Patterns tab - trig brushes', () => {
   const palette = (page: Page) => page.getByRole('toolbar', { name: 'Trig brushes' })
 
-  test('the brush palette shows in Edit mode only, with Select first and the others waiting for the device check', async ({ page }) => {
+  test('the brush palette shows in Edit mode only, with Select first', async ({ page }) => {
     await openPatterns(page)
     await expect(palette(page)).toHaveCount(0)
     await enterEditMode(page)
     await expect(palette(page)).toBeVisible()
     await expect(palette(page).getByRole('button', { name: 'Select' })).toHaveAttribute('aria-pressed', 'true')
-    const lock = palette(page).getByRole('button', { name: 'Lock' })
-    await expect(lock).toBeDisabled()
-    await expect(lock).toHaveAttribute('title', 'Not confirmed on the device yet')
+    await expect(palette(page).getByRole('button', { name: 'Lock' })).toBeEnabled()
     await page.locator('.mode-toggle').click()
     await expect(palette(page)).toHaveCount(0)
   })
@@ -422,5 +422,178 @@ test.describe('Patterns tab - trig brushes', () => {
     await page.locator('.track-grid .pattern-step:not(.rec-step)').nth(2).click()
     await expect(page.locator('.parameter-details-panel:not(.rec-details) .parameter-panel-header h4').first()).toHaveText('Step 3 details')
     expect((await invokes(page)).filter((c) => c.cmd === 'edit_pattern')).toEqual([])
+  })
+
+  const card = (page: Page, n = 0) => page.locator('.pattern-card').nth(n)
+  const stepCell = (page: Page, step: number, n = 0) => card(page, n).locator('.pattern-step:not(.rec-step)').nth(step)
+  const recCell = (page: Page, step: number) => card(page).locator('.rec-step').nth(step)
+  const brushButton = (page: Page, name: string) => palette(page).getByRole('button', { name, exact: true })
+  const edits = async (page: Page) => (await invokes(page)).filter((c) => c.cmd === 'edit_pattern')
+  const trigEdit = (e: Record<string, unknown>) => ({ kind: 'trigs', track: 0, steps: [0], brush: 'trig', place: true, sources: [true, true, true], ...e })
+
+  /** Click with a brush and expect one edit_pattern; then wait for the bank reload that ends the write */
+  async function paint(page: Page, cell: ReturnType<Page['locator']>, edit: Record<string, unknown>, pattern = 0, clear = true) {
+    if (clear) await clearInvokes(page)
+    await cell.click()
+    await expect.poll(async () => (await edits(page)).map((c) => c.args))
+      .toEqual([{ path: '/test/project', bankId: 'A', pattern, edit }])
+    await expect.poll(async () => (await invokes(page)).some((c) => c.cmd === 'load_single_bank')).toBe(true)
+  }
+
+  test('each brush sends the edit for the clicked step', async ({ page }) => {
+    await openPatterns(page)
+    await enterEditMode(page)
+    const cases: [string, ReturnType<Page['locator']>, Record<string, unknown>][] = [
+      ['Trig', stepCell(page, 0), { place: false }],
+      ['Trig', stepCell(page, 2), { steps: [2] }],
+      ['Lock', stepCell(page, 0), { brush: 'lock' }],
+      ['Trigless', stepCell(page, 2), { brush: 'trigless', steps: [2] }],
+      ['One-shot', stepCell(page, 2), { brush: 'oneshot', steps: [2] }],
+      ['Swing', stepCell(page, 2), { brush: 'swing', steps: [2] }],
+      ['Slide', stepCell(page, 2), { brush: 'slide', steps: [2] }],
+      ['Erase', stepCell(page, 0), { brush: 'erase', place: false }],
+      ['Rec', recCell(page, 2), { brush: 'rec', steps: [2] }],
+    ]
+    for (const [name, cell, e] of cases) {
+      await brushButton(page, name).click()
+      await paint(page, cell, trigEdit(e))
+    }
+    await palette(page).getByRole('button', { name: 'INAB' }).click()
+    await brushButton(page, 'Rec 1-shot').click()
+    await paint(page, recCell(page, 4), trigEdit({ brush: 'rec_oneshot', steps: [4], sources: [false, true, true] }))
+  })
+
+  test('a drag sends one edit', async ({ page }) => {
+    await openPatterns(page)
+    await enterEditMode(page)
+    await brushButton(page, 'Trig').click()
+    await clearInvokes(page)
+    await stepCell(page, 2).hover()
+    await page.mouse.down()
+    for (const s of [3, 4, 5]) await stepCell(page, s).hover()
+    await expect(stepCell(page, 5)).toHaveAttribute('data-painted', 'place')
+    await page.mouse.up()
+    await expect.poll(async () => (await edits(page)).map((c) => c.args.edit))
+      .toEqual([trigEdit({ steps: [2, 3, 4, 5] })])
+  })
+
+  test('brushes a MIDI track has not do nothing there', async ({ page }) => {
+    await openPatterns(page)
+    await enterEditMode(page)
+    await page.locator('#patterns-track-select').selectOption('8')
+    await brushButton(page, 'One-shot').click()
+    await expect(stepCell(page, 2)).toHaveAttribute('data-brush', 'none')
+    await clearInvokes(page)
+    await stepCell(page, 2).click()
+    // Writes land in order: a One-shot edit would come first
+    await brushButton(page, 'Trig').click()
+    await paint(page, stepCell(page, 2), trigEdit({ track: 8, steps: [2] }), 0, false)
+  })
+
+  test('with all patterns shown, a click edits its own card', async ({ page }) => {
+    await openPatterns(page)
+    await enterEditMode(page)
+    await page.locator('#pattern-select-0').selectOption('-1')
+    await expect(card(page, 1)).toBeVisible()
+    await brushButton(page, 'Trig').click()
+    await paint(page, stepCell(page, 2, 1), trigEdit({ steps: [2] }), 1)
+  })
+
+  test('Esc puts the brush down and stays on the project', async ({ page }) => {
+    await openPatterns(page)
+    await enterEditMode(page)
+    await brushButton(page, 'Lock').click()
+    await page.keyboard.press('Escape')
+    await expect(brushButton(page, 'Select')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('.track-grid').first()).toBeVisible()
+  })
+
+  test('the step under the pointer previews what the brush does', async ({ page }) => {
+    await openPatterns(page)
+    await enterEditMode(page)
+    await brushButton(page, 'Lock').click()
+    await stepCell(page, 2).hover()
+    await expect(stepCell(page, 2).locator('.brush-preview')).toBeVisible()
+    await brushButton(page, 'Trig').click()
+    await stepCell(page, 0).hover()
+    await expect(stepCell(page, 0)).toHaveAttribute('data-brush', 'remove')
+    await expect(stepCell(page, 0).locator('.brush-preview')).toHaveCount(0)
+  })
+
+  test('with the Swing brush, silent swing trigs show dimmed and the Swing chip reaches them', async ({ page }) => {
+    await openPatterns(page, { swingTrigs: true })
+    // The cells' own glyphs; a place cell also holds the brush's glyph as its hover preview
+    const swings = page.locator('.track-grid .step-indicators .indicator-swing')
+    await expect(stepCell(page, 1)).toBeVisible()
+    await expect(swings).toHaveCount(0)
+    await enterEditMode(page)
+    await brushButton(page, 'Swing').click()
+    await expect(page.locator('.track-grid .step-indicators .indicator-swing.dim').first()).toBeVisible()
+    const chip = page.locator('.indicator-filter-chip', { hasText: 'Swing' })
+    await expect(chip).toBeEnabled()
+    await chip.click()
+    await expect(swings).toHaveCount(0)
+    await expect(brushButton(page, 'Swing')).toHaveClass(/filtered/)
+  })
+
+  test('a Rec brush shows the rec row that Hide empty hid', async ({ page }) => {
+    await openPatterns(page)
+    await enterEditMode(page)
+    await page.locator('label.toggle-switch', { hasText: 'Hide empty' }).click()
+    await expect(card(page).locator('.rec-step')).toHaveCount(0)
+    await brushButton(page, 'Rec').click()
+    await expect(card(page).locator('.rec-step').first()).toBeVisible()
+  })
+
+  test('leaving Edit mode at the bottom of the page moves nothing', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 500 })
+    await openPatterns(page)
+    await enterEditMode(page)
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    const top = () => card(page).evaluate((e) => e.getBoundingClientRect().top)
+    const before = await top()
+    // E, as the toggle is at the top of the page
+    await page.keyboard.press('e')
+    await expect(palette(page)).toHaveCount(0)
+    expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1)
+  })
+
+  test('a click on another step while a write lands is not lost', async ({ page }) => {
+    await openPatterns(page, { firstEditDelayMs: 600 })
+    await enterEditMode(page)
+    await brushButton(page, 'Trig').click()
+    await clearInvokes(page)
+    await stepCell(page, 2).click()
+    await stepCell(page, 4).click()
+    await expect.poll(async () => (await edits(page)).map((c) => c.args.edit.steps)).toEqual([[2], [4]])
+  })
+
+  test('a fast drag paints the steps it jumps over', async ({ page }) => {
+    await openPatterns(page)
+    await enterEditMode(page)
+    await brushButton(page, 'Trig').click()
+    await clearInvokes(page)
+    await stepCell(page, 2).hover()
+    await page.mouse.down()
+    const box = (await stepCell(page, 9).boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 1 })
+    await expect(stepCell(page, 9)).toHaveAttribute('data-painted', 'place')
+    await page.mouse.up()
+    await expect.poll(async () => (await edits(page)).map((c) => c.args.edit.steps)).toEqual([[2, 3, 4, 5, 6, 7, 8, 9]])
+  })
+
+  test('Esc puts the brush down first, then deselects the step', async ({ page }) => {
+    await openPatterns(page)
+    await enterEditMode(page)
+    await brushButton(page, 'Lock').click()
+    await stepCell(page, 2).click()
+    const details = page.locator('.parameter-details-panel:not(.rec-details) .parameter-panel-header h4').first()
+    await expect(details).toHaveText('Step 3 details')
+    await page.keyboard.press('Escape')
+    await expect(brushButton(page, 'Select')).toHaveAttribute('aria-pressed', 'true')
+    await expect(details).toHaveText('Step 3 details')
+    await page.keyboard.press('Escape')
+    await expect(details).toHaveCount(0)
+    await expect(page.locator('.track-grid').first()).toBeVisible()
   })
 })

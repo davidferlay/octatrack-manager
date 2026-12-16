@@ -1,5 +1,6 @@
 import type { TrigStep } from '../context/ProjectsContext'
 import type { PatternEdit } from './patternSettings'
+import transitions from './trigTransitions.json'
 
 /**
  * The trig brushes of the Patterns tab: what a click with each brush would do on a step.
@@ -13,8 +14,8 @@ export type MainKind = 'none' | 'trig' | 'lock' | 'trigless' | 'oneshot' | 'uncl
 /** INAB, INCD, SRC3 */
 export type Sources = [boolean, boolean, boolean]
 
-/** Transitions the device round pinned, as `${'audio'|'midi'}:${brush}/${from}`. Empty until round 3. */
-export const PINNED: ReadonlySet<string> = new Set()
+/** Transitions the device rounds pinned, as `${'audio'|'midi'}:${brush}/${from}`; the backend refuses any other */
+export const PINNED: ReadonlySet<string> = new Set(transitions)
 
 /** The indicator filter key showing each brush's trig */
 export const BRUSH_INDICATOR: Partial<Record<Brush, string>> = {
@@ -60,6 +61,13 @@ export function stepAction(brush: Brush, step: TrigStep, midi: boolean, pinned: 
   if (brush === 'erase') return 'remove'
   const removes = MAIN_BRUSHES.includes(brush) ? from === brush : from === 'on' || from === 'rec'
   return removes ? 'remove' : 'place'
+}
+
+/** Why a brush leaves the step alone, when that is not plain from the cell */
+export function brushNote(brush: Brush, step: TrigStep): string | null {
+  return MAIN_BRUSHES.includes(brush) && mainKind(step) === 'unclassified'
+    ? 'Mixed trig: the trig brushes leave it alone, Erase clears it'
+    : null
 }
 
 export function brushEnabled(brush: Brush, pinned: ReadonlySet<string> = PINNED): boolean {

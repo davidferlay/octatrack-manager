@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TrigStep } from '../context/ProjectsContext'
-import { brushEnabled, mainKind, stepAction, trigsEdit, type Brush } from './trigBrushes'
+import { brushEnabled, brushNote, mainKind, stepAction, trigsEdit, type Brush } from './trigBrushes'
 
 const step = (overrides: Partial<TrigStep> = {}): TrigStep => ({
   step: 0, trigger: false, trigless: false, plock: false, oneshot: false, swing: false, slide: false,
@@ -57,15 +57,20 @@ describe('trig brushes', () => {
     expect(stepAction('erase', step({ trigger: true, plock: true }), false, ALL)).toBe('remove')
   })
 
-  it('nothing acts before the round', () => {
+  it('nothing acts on a transition the device did not pin', () => {
+    const none = new Set<string>()
     const steps = [step(), step({ trigger: true }), step({ plock: true }), step({ slide: true, recorder: true }), step({ swing: true })]
     for (const b of BRUSHES) {
       for (const s of steps) {
-        expect(stepAction(b, s, false), b).toBeNull()
-        expect(stepAction(b, s, true), b).toBeNull()
+        expect(stepAction(b, s, false, none), b).toBeNull()
+        expect(stepAction(b, s, true, none), b).toBeNull()
       }
-      expect(brushEnabled(b), b).toBe(b === 'select')
+      expect(brushEnabled(b, none), b).toBe(b === 'select')
     }
+  })
+
+  it('every brush has a pinned transition', () => {
+    for (const b of BRUSHES) expect(brushEnabled(b), b).toBe(true)
   })
 
   it('a brush is enabled by any of its transitions', () => {
@@ -81,5 +86,13 @@ describe('trig brushes', () => {
     expect(trigsEdit(3, [5, 1, 2], 'lock', 'remove', [true, true, true])).toEqual({
       kind: 'trigs', track: 3, steps: [1, 2, 5], brush: 'lock', place: false, sources: [true, true, true],
     })
+  })
+
+  it('mixed steps say why the trig brushes leave them', () => {
+    const mixed = step({ trigger: true, oneshot: true })
+    const note = 'Mixed trig: the trig brushes leave it alone, Erase clears it'
+    for (const b of ['trig', 'lock', 'trigless', 'oneshot'] as Brush[]) expect(brushNote(b, mixed), b).toBe(note)
+    for (const b of ['erase', 'swing', 'rec'] as Brush[]) expect(brushNote(b, mixed), b).toBeNull()
+    expect(brushNote('trig', step({ trigger: true }))).toBeNull()
   })
 })
