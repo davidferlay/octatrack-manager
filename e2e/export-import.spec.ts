@@ -52,7 +52,15 @@ async function setupTauriMocks(page: Page) {
           case 'scan_devices':
             return { locations: [], standalone_projects: [] }
           case 'plugin:dialog|open':
-            return '/backups'
+            return args?.options?.filters ? ['/packs/TestProject_A_16Dec2026-120000.zip'] : '/backups'
+          case 'open_bank_package':
+            return { project_path: '/tmp/pkg_proj', name: 'TestProject_A_16Dec2026-120000', temp: true }
+          case 'backup_project_files':
+          case 'discard_bank_package':
+            return null
+          case 'copy_bank':
+            ;(window as any).__copyArgs__ = args
+            return { slots_copied_static: 0, slots_copied_flex: 0, slots_deduplicated: 0 }
           case 'get_audio_pool_status':
             return { exists: false, path: null, set_path: '/test/set' }
           case 'check_project_in_set':
@@ -98,5 +106,20 @@ test.describe('Tools Tab - Export / Import', () => {
     await expect(page.getByText('/backups/TestProject_B_16Dec2026-120000')).toBeVisible()
     const args = await page.evaluate(() => (window as any).__exportArgs__)
     expect(args).toEqual({ sourceProject: '/test/project', bankIndices: [1], destDir: '/backups', zip: false })
+  })
+
+  test('imports a package into bank C', async ({ page }) => {
+    await page.getByRole('button', { name: 'Import', exact: true }).click()
+    await page.getByRole('button', { name: /Open \.zip/ }).click()
+    await expect(page.getByText('TestProject_A_16Dec2026-120000')).toBeVisible()
+    await page.locator('.bank-btn', { hasText: /^C$/ }).click()
+    await page.getByRole('button', { name: /Execute/ }).click()
+    await expect(page.getByText('Replace Bank C with the imported banks? This cannot be undone (a backup is made).')).toBeVisible()
+    await page.locator('.modal-button.primary').click()
+    await expect(page.getByText('Imported 1 bank(s)')).toBeVisible()
+    const args = await page.evaluate(() => (window as any).__copyArgs__)
+    expect(args.sourceProject).toBe('/tmp/pkg_proj')
+    expect(args.destBankIndices).toEqual([2])
+    expect(args.audioMode).toBe('copy')
   })
 })

@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { applyItemClick, type SelectionState } from "../utils/multiSelect";
+import { applyItemClick, pairSourcesWithDests, type SelectionState } from "../utils/multiSelect";
+import { ALL_ATTRIBUTES } from "../utils/slotAttributes";
+import { useEscapeClose } from "../hooks/useEscapeClose";
 import { formatBankName } from "./BankSelector";
 
 export interface ExportImportPanelProps {
@@ -21,21 +23,69 @@ interface ExportedPackage {
   slots_flex: number;
 }
 
+interface BankPackage {
+  project_path: string;
+  name: string;
+  temp: boolean;
+}
+
+interface PackageValidation {
+  is_valid: boolean;
+  static_needed: number;
+  flex_needed: number;
+  static_dedup: number;
+  flex_dedup: number;
+  flex_memory_warning: string | null;
+  error_message: string | null;
+}
+
 type Mode = "export" | "import";
+type SlotPlacement = "keep_position" | "stack_from_first";
+type Status = { kind: "ok" | "error"; message: string };
 
 const DIR_KEY = "otm-export-dir";
 const ZIP_KEY = "otm-export-zip";
 const MULTI_HINT = " - shift-click for a range, ctrl-click to add";
 const bankLetter = (i: number) => String.fromCharCode(65 + i);
+const bankFile = (i: number) => `bank${String(i + 1).padStart(2, "0")}.work`;
 
-export function ExportImportPanel({ projectPath, banks, loadedBankIndices }: ExportImportPanelProps) {
+function describeValidation(v: PackageValidation): string {
+  if (v.flex_memory_warning) return v.flex_memory_warning;
+  if (!v.is_valid) return v.error_message ?? "Cannot import this package";
+  const total = v.static_needed + v.flex_needed;
+  const kinds = [
+    v.static_needed > 0 ? `${v.static_needed} Static` : null,
+    v.flex_needed > 0 ? `${v.flex_needed} Flex` : null,
+  ].filter(Boolean).join(", ");
+  const dedup = v.static_dedup + v.flex_dedup;
+  return `${total} slot${total !== 1 ? "s" : ""} to copy${kinds ? ` (${kinds})` : ""}${dedup > 0 ? ` - ${dedup} already in destination and reused` : ""}`;
+}
+
+export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBankUpdated, onProjectRefresh }: ExportImportPanelProps) {
   const [mode, setMode] = useState<Mode>("export");
   const [bankSelection, setBankSelection] = useState<SelectionState>({ selection: [], anchor: null });
   const [destDir, setDestDir] = useState<string>(() => localStorage.getItem(DIR_KEY) ?? "");
   const [zip, setZip] = useState<boolean>(() => localStorage.getItem(ZIP_KEY) === "1");
   const [missingFiles, setMissingFiles] = useState(0);
   const [isExecuting, setIsExecuting] = useState(false);
-  const [status, setStatus] = useState<{ kind: "ok" | "error"; message: string } | null>(null);
+  const [status, setStatus] = useState<Status | null>(null);
+
+  const [packages, setPackages] = useState<BankPackage[]>([]);
+  const [openErrors, setOpenErrors] = useState<string[]>([]);
+  const [destSelection, setDestSelection] = useState<SelectionState>({ selection: [], anchor: null });
+  const [slotPlacement, setSlotPlacement] = useState<SlotPlacement>("keep_position");
+  const [validations, setValidations] = useState<Record<string, PackageValidation>>({});
+  const [confirming, setConfirming] = useState(false);
+  useEscapeClose(() => setConfirming(false), confirming);
+
+  // Unmount cleanup needs the latest list, not the one the effect closed over.
+  const packagesRef = useRef<BankPackage[]>([]);
+  packagesRef.current = packages;
+  useEffect(() => () => {
+    packagesRef.current.filter((p) => p.temp).forEach((p) => {
+      invoke("discard_bank_package", { projectPath: p.project_path }).catch(() => {});
+    });
+  }, []);
 
   const bankIndices = bankSelection.selection;
   const selectableBanks = useMemo(
@@ -43,6 +93,9 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices }: Exp
     [loadedBankIndices]
   );
   const selectionKey = bankIndices.join(",");
+
+  // A result belongs to the choices that produced it.
+  useEffect(() => { setStatus(null); }, [selectionKey, destDir, zip, mode]);
 
   // Only missing_files is read: the destination is irrelevant for an export.
   useEffect(() => {
@@ -72,10 +125,14 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices }: Exp
       : null;
 
   async function pickFolder() {
-    const selected = await open({ directory: true, multiple: false, title: "Select the destination folder" });
-    if (selected && typeof selected === "string") {
-      setDestDir(selected);
-      localStorage.setItem(DIR_KEY, selected);
+    try {
+      const selected = await open({ directory: true, multiple: false, title: "Select the destination folder" });
+      if (selected && typeof selected === "string") {
+        setDestDir(selected);
+        localStorage.setItem(DIR_KEY, selected);
+      }
+    } catch (e) {
+      setStatus({ kind: "error", message: String(e) });
     }
   }
 
@@ -105,6 +162,162 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices }: Exp
     }
   }
 
+  const count = packages.length;
+  const destIndices = destSelection.selection;
+  const importBlocker = count === 0
+    ? "Open at least one package"
+    : destIndices.length !== count
+      ? count === 1 ? "Select at least one destination bank" : `Select the first of ${count} consecutive destination banks`
+      : packages.some((p) => validations[p.project_path] && !validations[p.project_path].is_valid)
+        ? "A package cannot be imported (see above)"
+        : null;
+
+  async function openPackages(selected: string | string[] | null) {
+    if (!selected) return;
+    const paths = Array.isArray(selected) ? selected : [selected];
+    const errors: string[] = [];
+    const opened: BankPackage[] = [];
+    for (const path of paths) {
+      try {
+        opened.push(await invoke<BankPackage>("open_bank_package", { path }));
+      } catch (e) {
+        errors.push(`${path}: ${String(e)}`);
+      }
+    }
+    setOpenErrors(errors);
+    if (opened.length > 0) {
+      setPackages((prev) => [...prev, ...opened]);
+      setDestSelection({ selection: [], anchor: null });
+    }
+    setStatus(null);
+  }
+
+  async function pickPackages(directory: boolean) {
+    try {
+      const selected = directory
+        ? await open({ directory: true, multiple: true })
+        : await open({ multiple: true, filters: [{ name: "Zip", extensions: ["zip"] }] });
+      await openPackages(selected as string | string[] | null);
+    } catch (e) {
+      setStatus({ kind: "error", message: String(e) });
+    }
+  }
+
+  function removePackage(index: number) {
+    const pkg = packages[index];
+    if (pkg.temp) invoke("discard_bank_package", { projectPath: pkg.project_path }).catch(() => {});
+    setPackages((prev) => prev.filter((_, i) => i !== index));
+    setDestSelection({ selection: [], anchor: null });
+    setStatus(null);
+  }
+
+  // One package: free multi-select. Several: a run of `count` consecutive banks.
+  const runFits = (start: number) =>
+    start + count <= 16 && Array.from({ length: count }, (_, i) => start + i).every((i) => loadedBankIndices.has(i));
+
+  function clickDestBank(idx: number, e: React.MouseEvent) {
+    setStatus(null);
+    if (count <= 1) {
+      setDestSelection((prev) => applyItemClick(prev, idx, { shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey }, (i) => loadedBankIndices.has(i)));
+    } else {
+      setDestSelection({ selection: Array.from({ length: count }, (_, i) => idx + i), anchor: idx });
+    }
+  }
+
+  const packagesKey = packages.map((p) => p.project_path).join("|");
+  useEffect(() => {
+    if (packages.length === 0) { setValidations({}); return; }
+    let cancelled = false;
+    packages.forEach((p) => {
+      invoke<PackageValidation>("validate_bank_sample_slots", {
+        sourceProject: p.project_path,
+        sourceBankIndices: [0],
+        destProject: projectPath,
+        sampleScope: "referenced_only",
+        slotPlacement,
+      })
+        .then((v) => { if (!cancelled && v) setValidations((prev) => ({ ...prev, [p.project_path]: v })); })
+        .catch(() => {});
+    });
+    return () => { cancelled = true; };
+    // packages is keyed by its paths.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [packagesKey, projectPath, slotPlacement]);
+
+  async function executeImport() {
+    setConfirming(false);
+    setIsExecuting(true);
+    setStatus(null);
+    try {
+      await invoke("backup_project_files", {
+        projectPath,
+        files: [...destIndices.map(bankFile), "project.work", "markers.work"],
+        label: "import_bank",
+      });
+      const options = {
+        copySamples: true,
+        sampleScope: "referenced_only",
+        audioMode: "copy",
+        slotPlacement,
+        copyAttributes: true,
+        attributeSelection: [...ALL_ATTRIBUTES],
+      };
+      if (count === 1) {
+        await invoke("copy_bank", {
+          sourceProject: packages[0].project_path, sourceBankIndex: 0, destProject: projectPath,
+          destBankIndices: destIndices, ...options,
+        });
+      } else {
+        for (const pair of pairSourcesWithDests(packages.map((_, i) => i), destIndices)) {
+          await invoke("copy_bank", {
+            sourceProject: packages[pair.src].project_path, sourceBankIndex: 0, destProject: projectPath,
+            destBankIndices: [pair.dst], ...options,
+          });
+        }
+      }
+      destIndices.forEach((i) => onBankUpdated?.(i));
+      onProjectRefresh?.();
+      await Promise.all(packages.filter((p) => p.temp).map((p) =>
+        invoke("discard_bank_package", { projectPath: p.project_path }).catch(() => {})));
+      const imported = destIndices.length;
+      setPackages([]);
+      setOpenErrors([]);
+      setDestSelection({ selection: [], anchor: null });
+      setStatus({ kind: "ok", message: `Imported ${imported} bank(s)` });
+    } catch (e) {
+      setStatus({ kind: "error", message: String(e) });
+    } finally {
+      setIsExecuting(false);
+    }
+  }
+
+  const bankGrid = (
+    selected: number[],
+    onClick: (idx: number, e: React.MouseEvent) => void,
+    isDisabled: (idx: number) => boolean,
+  ) => (
+    <div className="tools-multi-select banks-stacked">
+      {[[0, 1, 2, 3, 4, 5, 6, 7], [8, 9, 10, 11, 12, 13, 14, 15]].map((row, rowIdx) => (
+        <div className="tools-track-row-buttons" key={rowIdx}>
+          {row.map((idx) => (
+            <button
+              key={idx}
+              type="button"
+              className={`tools-multi-btn bank-btn ${selected.includes(idx) ? "selected" : ""} ${isDisabled(idx) ? "disabled" : ""}`}
+              disabled={isDisabled(idx)}
+              onClick={(e) => onClick(idx, e)}
+              title={loadedBankIndices.has(idx)
+                ? `${banks[idx] ? formatBankName(banks[idx].name, idx) : `Bank ${bankLetter(idx)}`}${count <= 1 ? MULTI_HINT : ""}`
+                : "Bank not loaded"}
+            >
+              {bankLetter(idx)}
+            </button>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+
   return (
     <div className="tools-panels">
       <div className="tools-source-panel">
@@ -123,7 +336,47 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices }: Exp
           </div>
         </div>
 
-        {mode === "import" && <div className="tools-hint">Import comes next</div>}
+        {mode === "import" && (
+          <>
+            <div className="tools-field">
+              <label>Packages</label>
+              <div className="tools-toggle-group">
+                <button type="button" className="tools-toggle-btn" onClick={() => pickPackages(false)}>Open .zip...</button>
+                <button type="button" className="tools-toggle-btn" onClick={() => pickPackages(true)}>Open folder...</button>
+              </div>
+              {packages.map((p, i) => (
+                <div className="tools-hint" key={`${p.project_path}-${i}`}>
+                  <span>{p.name}</span>{" "}
+                  <button type="button" className="tools-toggle-btn" aria-label={`Remove ${p.name}`} title="Remove" onClick={() => removePackage(i)}>x</button>
+                  {validations[p.project_path] && (
+                    <div className={`tools-validation-status ${validations[p.project_path].is_valid && !validations[p.project_path].flex_memory_warning ? "valid" : "invalid"}`}>
+                      {describeValidation(validations[p.project_path])}
+                    </div>
+                  )}
+                </div>
+              ))}
+              {openErrors.map((m, i) => <div className="tools-hint tools-hint-error" key={i}>{m}</div>)}
+            </div>
+
+            <div className="tools-field">
+              <label>Destination banks</label>
+              {bankGrid(
+                destIndices,
+                clickDestBank,
+                (idx) => !loadedBankIndices.has(idx) || (count > 1 && !runFits(idx)),
+              )}
+              {count > 1 && <div className="tools-hint">{count} packages - destination locked to {count} consecutive banks</div>}
+            </div>
+
+            <div className="tools-field">
+              <label>Slot Placement</label>
+              <div className="tools-toggle-group">
+                <button type="button" className={`tools-toggle-btn ${slotPlacement === "keep_position" ? "selected" : ""}`} onClick={() => setSlotPlacement("keep_position")}>Keep position</button>
+                <button type="button" className={`tools-toggle-btn ${slotPlacement === "stack_from_first" ? "selected" : ""}`} onClick={() => setSlotPlacement("stack_from_first")}>Stack from first</button>
+              </div>
+            </div>
+          </>
+        )}
 
         {mode === "export" && (
           <>
@@ -196,13 +449,13 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices }: Exp
         )}
       </div>
 
-      {mode === "export" && (
+      {(mode === "export" || mode === "import") && (
         <div className="tools-actions">
           <button
             className="tools-execute-btn"
-            onClick={execute}
-            disabled={isExecuting || blocker !== null}
-            title={blocker ?? "Export the selected banks"}
+            onClick={mode === "export" ? execute : () => setConfirming(true)}
+            disabled={isExecuting || (mode === "export" ? blocker !== null : importBlocker !== null)}
+            title={(mode === "export" ? blocker : importBlocker) ?? (mode === "export" ? "Export the selected banks" : "Import the opened packages")}
           >
             <i className="fas fa-file-export"></i>
             Execute
@@ -212,6 +465,25 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices }: Exp
               {status.message}
             </div>
           )}
+        </div>
+      )}
+
+      {confirming && (
+        <div className="modal-overlay" onClick={() => setConfirming(false)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Import</h3>
+            </div>
+            <div className="modal-body">
+              <p>Replace {destIndices.length > 0 ? `Bank ${destIndices.map(bankLetter).join(", ")}` : "the selected banks"} with the imported banks? This cannot be undone (a backup is made).</p>
+            </div>
+            <div className="modal-footer">
+              <div className="modal-buttons-row">
+                <button className="modal-button" onClick={() => setConfirming(false)}>Cancel</button>
+                <button className="modal-button primary" onClick={executeImport}>Import</button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>

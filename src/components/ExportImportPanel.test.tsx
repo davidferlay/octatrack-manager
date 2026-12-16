@@ -11,6 +11,7 @@ const mockOpen = vi.mocked(open)
 const banks = Array.from({ length: 16 }, (_, i) => ({ name: `Bank ${String.fromCharCode(65 + i)}` }))
 
 let missingFiles = 0
+let exportFails = false
 
 beforeEach(() => {
   localStorage.clear()
@@ -18,21 +19,44 @@ beforeEach(() => {
   mockInvoke.mockReset()
   mockOpen.mockReset()
   mockOpen.mockResolvedValue('/backups' as never)
-  mockInvoke.mockImplementation((async (cmd: string) => {
-    if (cmd === 'validate_bank_sample_slots') return { missing_files: missingFiles }
+  exportFails = false
+  mockInvoke.mockImplementation((async (cmd: string, args?: unknown) => {
+    if (cmd === 'validate_bank_sample_slots') return {
+      missing_files: missingFiles, is_valid: true, static_needed: 2, flex_needed: 1, static_dedup: 1, flex_dedup: 0, flex_memory_warning: null, error_message: null,
+    }
+    if (cmd === 'open_bank_package') {
+      const path = (args as { path: string }).path
+      if (path.includes('bad')) throw `Not an Octatrack bank package: ${path}`
+      return { project_path: `${path}_proj`, name: path.split('/').pop(), temp: path.endsWith('.zip') }
+    }
+    if (cmd === 'export_banks' && exportFails) throw 'disk full'
     if (cmd === 'export_banks') return [{ bank_index: 0, path: '/backups/MyProject_A_x', slots_static: 1, slots_flex: 0 }]
     return undefined
   }) as never)
 })
 
 function renderPanel() {
-  render(
+  const onBankUpdated = vi.fn()
+  const onProjectRefresh = vi.fn()
+  const view = render(
     <ExportImportPanel
       projectPath="/set/MyProject"
       banks={banks}
       loadedBankIndices={new Set([0, 1, 2, 3])}
+      onBankUpdated={onBankUpdated}
+      onProjectRefresh={onProjectRefresh}
     />
   )
+  return { onBankUpdated, onProjectRefresh, ...view }
+}
+
+const callsOf = (cmd: string) => mockInvoke.mock.calls.filter((c) => c[0] === cmd)
+
+async function openZips(user: ReturnType<typeof userEvent.setup>, paths: string[]) {
+  mockOpen.mockResolvedValueOnce(paths as never)
+  await user.click(screen.getByRole('button', { name: 'Import' }))
+  await user.click(screen.getByRole('button', { name: /Open \.zip/ }))
+  await waitFor(() => expect(callsOf('open_bank_package')).toHaveLength(paths.length))
 }
 
 const bankBtn = (letter: string) => screen.getByRole('button', { name: letter })
@@ -92,6 +116,146 @@ describe('ExportImportPanel', () => {
     expect(mockInvoke).toHaveBeenCalledWith('validate_bank_sample_slots', {
       sourceProject: '/set/MyProject', sourceBankIndices: [0], destProject: '/set/MyProject',
       sampleScope: 'referenced_only', slotPlacement: 'keep_position',
+    })
+  })
+
+  it('shows an error when export_banks rejects', async () => {
+    exportFails = true
+    const user = userEvent.setup()
+    renderPanel()
+    await user.click(bankBtn('A'))
+    await user.click(screen.getByRole('button', { name: /Destination folder/ }))
+    await waitFor(() => expect(screen.getByText('/backups')).toBeInTheDocument())
+    await user.click(screen.getByRole('button', { name: /Execute/ }))
+    expect(await screen.findByText(/disk full/)).toBeInTheDocument()
+  })
+
+  it('clears the export status when the selection changes', async () => {
+    const user = userEvent.setup()
+    renderPanel()
+    await user.click(bankBtn('A'))
+    await user.click(screen.getByRole('button', { name: /Destination folder/ }))
+    await waitFor(() => expect(screen.getByText('/backups')).toBeInTheDocument())
+    await user.click(screen.getByRole('button', { name: /Execute/ }))
+    expect(await screen.findByText(/Exported 1 bank/)).toBeInTheDocument()
+    await user.click(bankBtn('B'))
+    expect(screen.queryByText(/Exported 1 bank/)).not.toBeInTheDocument()
+  })
+
+  it('shows a rejected folder picker as an error', async () => {
+    mockOpen.mockRejectedValueOnce('picker exploded' as never)
+    const user = userEvent.setup()
+    renderPanel()
+    await user.click(screen.getByRole('button', { name: /Destination folder/ }))
+    expect(await screen.findByText(/picker exploded/)).toBeInTheDocument()
+  })
+
+  describe('Import', () => {
+    it('locks the destination to 2 consecutive banks for two packages', async () => {
+      const user = userEvent.setup()
+      renderPanel()
+      await openZips(user, ['/p/a.zip', '/p/b.zip'])
+      expect(mockOpen).toHaveBeenCalledWith({ multiple: true, filters: [{ name: 'Zip', extensions: ['zip'] }] })
+      expect(screen.getByText('2 packages - destination locked to 2 consecutive banks')).toBeInTheDocument()
+      // D is the last loaded bank: a run from it would pass the end
+      expect(bankBtn('D')).toBeDisabled()
+      await user.click(bankBtn('B'))
+      expect(bankBtn('B')).toHaveClass('selected')
+      expect(bankBtn('C')).toHaveClass('selected')
+      expect(bankBtn('A')).not.toHaveClass('selected')
+    })
+
+    it('backs up, then copies, with the brief arguments', async () => {
+      const user = userEvent.setup()
+      const { onBankUpdated, onProjectRefresh } = renderPanel()
+      await openZips(user, ['/p/a.zip'])
+      await user.click(bankBtn('C'))
+      await user.click(screen.getByRole('button', { name: /Execute/ }))
+      expect(screen.getByText('Replace Bank C with the imported banks? This cannot be undone (a backup is made).')).toBeInTheDocument()
+      expect(callsOf('copy_bank')).toHaveLength(0)
+      await user.click(document.querySelector('.modal-button.primary') as HTMLElement)
+      await waitFor(() => expect(callsOf('copy_bank')).toHaveLength(1))
+      const order = mockInvoke.mock.calls.map((c) => c[0])
+      expect(order.indexOf('backup_project_files')).toBeLessThan(order.indexOf('copy_bank'))
+      expect(callsOf('backup_project_files')[0][1]).toEqual({
+        projectPath: '/set/MyProject', files: ['bank03.work', 'project.work', 'markers.work'], label: 'import_bank',
+      })
+      expect(callsOf('copy_bank')[0][1]).toEqual({
+        sourceProject: '/p/a.zip_proj', sourceBankIndex: 0, destProject: '/set/MyProject', destBankIndices: [2],
+        copySamples: true, sampleScope: 'referenced_only', audioMode: 'copy', slotPlacement: 'keep_position',
+        copyAttributes: true, attributeSelection: ['gain', 'bpm', 'timestretch', 'loop', 'trig_quant', 'trim', 'loop_point', 'slices'],
+      })
+      await waitFor(() => expect(callsOf('discard_bank_package')).toHaveLength(1))
+      expect(callsOf('discard_bank_package')[0][1]).toEqual({ projectPath: '/p/a.zip_proj' })
+      expect(onBankUpdated).toHaveBeenCalledWith(2)
+      expect(onProjectRefresh).toHaveBeenCalled()
+      expect(await screen.findByText('Imported 1 bank(s)')).toBeInTheDocument()
+    })
+
+    it('imports two packages into consecutive banks, one call each', async () => {
+      const user = userEvent.setup()
+      renderPanel()
+      await openZips(user, ['/p/a.zip', '/p/b.zip'])
+      await user.click(bankBtn('B'))
+      await user.click(screen.getByRole('button', { name: /Execute/ }))
+      await user.click(document.querySelector('.modal-button.primary') as HTMLElement)
+      await waitFor(() => expect(callsOf('copy_bank')).toHaveLength(2))
+      expect(callsOf('copy_bank').map((c) => (c[1] as { destBankIndices: number[] }).destBankIndices)).toEqual([[1], [2]])
+      expect(callsOf('copy_bank').map((c) => (c[1] as { sourceProject: string }).sourceProject)).toEqual(['/p/a.zip_proj', '/p/b.zip_proj'])
+    })
+
+    it('Cancel calls nothing', async () => {
+      const user = userEvent.setup()
+      renderPanel()
+      await openZips(user, ['/p/a.zip'])
+      await user.click(bankBtn('A'))
+      await user.click(screen.getByRole('button', { name: /Execute/ }))
+      await user.click(screen.getByRole('button', { name: 'Cancel' }))
+      expect(callsOf('backup_project_files')).toHaveLength(0)
+      expect(callsOf('copy_bank')).toHaveLength(0)
+      expect(screen.queryByText(/Replace Bank/)).not.toBeInTheDocument()
+    })
+
+    it('remove discards the package', async () => {
+      const user = userEvent.setup()
+      renderPanel()
+      await openZips(user, ['/p/a.zip'])
+      await user.click(screen.getByRole('button', { name: /Remove a\.zip/ }))
+      expect(callsOf('discard_bank_package')[0][1]).toEqual({ projectPath: '/p/a.zip_proj' })
+      expect(screen.queryByText('a.zip')).not.toBeInTheDocument()
+    })
+
+    it('never discards a package that is not temporary', async () => {
+      const user = userEvent.setup()
+      mockOpen.mockResolvedValueOnce(['/p/folder'] as never)
+      renderPanel()
+      await user.click(screen.getByRole('button', { name: 'Import' }))
+      await user.click(screen.getByRole('button', { name: /Open folder/ }))
+      await user.click(await screen.findByRole('button', { name: /Remove folder/ }))
+      expect(callsOf('discard_bank_package')).toHaveLength(0)
+    })
+
+    it('shows the open error inline', async () => {
+      const user = userEvent.setup()
+      renderPanel()
+      await openZips(user, ['/p/bad.zip'])
+      expect(await screen.findByText(/Not an Octatrack bank package: \/p\/bad\.zip/)).toBeInTheDocument()
+    })
+
+    it('shows the validation line per package', async () => {
+      const user = userEvent.setup()
+      renderPanel()
+      await openZips(user, ['/p/a.zip'])
+      expect(await screen.findByText(/3 slots to copy \(2 Static, 1 Flex\) - 1 already in destination and reused/)).toBeInTheDocument()
+      expect(callsOf('validate_bank_sample_slots').some((c) => (c[1] as { sourceProject: string }).sourceProject === '/p/a.zip_proj')).toBe(true)
+    })
+
+    it('discards temp packages on unmount', async () => {
+      const user = userEvent.setup()
+      const { unmount } = renderPanel()
+      await openZips(user, ['/p/a.zip'])
+      unmount()
+      expect(callsOf('discard_bank_package')[0][1]).toEqual({ projectPath: '/p/a.zip_proj' })
     })
   })
 })
