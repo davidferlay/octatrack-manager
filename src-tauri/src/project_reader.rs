@@ -8197,9 +8197,16 @@ pub fn validate_bank_sample_slots(
 
     let flex_ram_free_mb = truncate_bytes_to_mib(flex_ram_free);
 
-    // Try building remap table to check feasibility, with the reuse test copy_bank uses
-    let source_profiles = load_slot_profiles(source_path)?;
-    let dest_profiles = load_slot_profiles(dest_path)?;
+    // Try building remap table to check feasibility, with the reuse test copy_bank uses.
+    // Like copy_bank, read the slot profiles only when the bank uses a sample.
+    let profiles = if !source_static.is_empty() || !source_flex.is_empty() {
+        Some((
+            load_slot_profiles(source_path)?,
+            load_slot_profiles(dest_path)?,
+        ))
+    } else {
+        None
+    };
     match build_remap_table(
         &source_static,
         &source_flex,
@@ -8209,7 +8216,9 @@ pub fn validate_bank_sample_slots(
         &dest_state_flex,
         slot_placement,
         &|is_static, src, dest| {
-            slots_hold_same_sample(&source_profiles, &dest_profiles, is_static, src, dest)
+            profiles.as_ref().is_some_and(|(source, dest_profiles)| {
+                slots_hold_same_sample(source, dest_profiles, is_static, src, dest)
+            })
         },
     ) {
         Ok((static_remap, flex_remap, _dedup_count)) => {
@@ -12268,46 +12277,85 @@ pub(crate) mod tests {
         }
 
         /// The same sample in another destination slot is reused there, and the preview
-        /// counts it: it used to count only reuse at the same slot number.
+        /// counts it: it used to count only reuse at the same slot number. Run for both
+        /// slot types, with nothing in the other one, so a flex slot looked up among
+        /// the static profiles (or the reverse) finds nothing to reuse and fails here.
         #[test]
         fn validation_counts_a_slot_reused_at_another_position() {
-            let pair = build(
-                &[("STATIC", 2, "kick.wav", None, None, None)],
-                &[("STATIC", 5, "kick.wav", None, None, None)],
-                |_| {},
+            for slot_type in ["STATIC", "FLEX"] {
+                let pair = build(
+                    &[(slot_type, 2, "kick.wav", None, None, None)],
+                    &[(slot_type, 5, "kick.wav", None, None, None)],
+                    |_| {},
+                );
+                let validation = validate_bank_sample_slots(
+                    &pair.src,
+                    &[0],
+                    &pair.dest,
+                    "all_configured",
+                    "keep_position",
+                )
+                .expect("validation should succeed");
+                let result = copy_bank(
+                    &pair.src,
+                    0,
+                    &pair.dest,
+                    &[0],
+                    true,
+                    "all_configured",
+                    "copy",
+                    "keep_position",
+                    true,
+                    &attrs(),
+                )
+                .expect("copy should succeed");
+
+                let preview = if slot_type == "STATIC" {
+                    validation.static_dedup
+                } else {
+                    validation.flex_dedup
+                };
+                assert_eq!(
+                    result.slots_deduplicated, 1,
+                    "{slot_type}: slot 5 holds the same sample"
+                );
+                assert_eq!(
+                    preview, 1,
+                    "{slot_type}: the preview must count the reuse at slot 5"
+                );
+                assert_eq!(
+                    assigned(&pair.dest_project_work(), slot_type),
+                    vec![(5, "kick.wav".to_string())],
+                    "{slot_type}: reuse must not add a slot"
+                );
+            }
+        }
+
+        /// A bank that uses no sample copies none, so the preview must not read the
+        /// slot profiles either: an unreadable markers file cannot fail it.
+        #[test]
+        fn validating_a_bank_without_samples_ignores_an_unreadable_markers_file() {
+            let pair = build(&[], &[], |_| {});
+            fs::write(
+                Path::new(&pair.dest).join("markers.work"),
+                b"not a markers file",
+            )
+            .unwrap();
+            // Positive control: the file really is unreadable.
+            assert!(
+                MarkersFile::from_data_file(&Path::new(&pair.dest).join("markers.work")).is_err()
             );
+
             let validation = validate_bank_sample_slots(
                 &pair.src,
                 &[0],
                 &pair.dest,
-                "all_configured",
+                "referenced_only",
                 "keep_position",
             )
-            .expect("validation should succeed");
-            let result = copy_bank(
-                &pair.src,
-                0,
-                &pair.dest,
-                &[0],
-                true,
-                "all_configured",
-                "copy",
-                "keep_position",
-                true,
-                &attrs(),
-            )
-            .expect("copy should succeed");
-
-            assert_eq!(result.slots_deduplicated, 1, "slot 5 holds the same sample");
-            assert_eq!(
-                validation.static_dedup, 1,
-                "the preview must count the reuse at slot 5"
-            );
-            assert_eq!(
-                assigned(&pair.dest_project_work(), "STATIC"),
-                vec![(5, "kick.wav".to_string())],
-                "reuse must not add a slot"
-            );
+            .expect("a bank without samples must validate");
+            assert!(validation.is_valid);
+            assert_eq!(validation.static_needed + validation.flex_needed, 0);
         }
 
         /// Files larger than one 64 KiB read chunk, differing only in their last byte.
@@ -12859,6 +12907,39 @@ pub(crate) mod tests {
 
             assert_ne!(static_remap[&5], 5, "Should NOT map to occupied slot 5");
             assert!(static_remap[&5] < 128, "Should map to a valid slot");
+        }
+
+        /// Two destination slots carry the name: the first (ascending) that holds the
+        /// same sample is reused, not merely the first with the name.
+        #[test]
+        fn test_build_remap_table_reuses_the_first_candidate_holding_the_same_sample() {
+            let source_static: HashSet<u8> = [5].into_iter().collect();
+            let src_fnames: HashMap<u8, String> = [(5, "kick.wav".into())].into_iter().collect();
+            let dest_state: HashMap<u8, String> = [(3, "kick.wav".into()), (9, "kick.wav".into())]
+                .into_iter()
+                .collect();
+            let remap_with = |same: &dyn Fn(bool, u8, u8) -> bool| {
+                build_remap_table(
+                    &source_static,
+                    &HashSet::new(),
+                    &src_fnames,
+                    &HashMap::new(),
+                    &dest_state,
+                    &HashMap::new(),
+                    "keep_position",
+                    same,
+                )
+                .unwrap()
+            };
+
+            let (static_remap, _, dedup) = remap_with(&|is_static, _, dest| is_static && dest == 9);
+            assert_eq!(static_remap[&5], 9, "slot 3 has the name, not the sample");
+            assert_eq!(dedup, 1);
+
+            // Both hold it: the lower slot wins, whatever the map's iteration order.
+            let (static_remap, _, dedup) = remap_with(&|is_static, _, _| is_static);
+            assert_eq!(static_remap[&5], 3);
+            assert_eq!(dedup, 1);
         }
 
         #[test]
