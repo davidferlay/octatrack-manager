@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Pattern } from '../context/ProjectsContext'
 import {
   CHAIN_VALUES,
@@ -31,7 +31,7 @@ const NA = <span className="setting-na">-</span>
 /** Text field that writes on Enter or blur only when the typed value parses and differs; otherwise shows the stored value again. */
 function NumberField({ label, value, format, parse, onCommit, disabled, fresh }: {
   label: string
-  /** Changes identity whenever fresh data arrives, so a draft left by a refused write is dropped */
+  /** Changes identity whenever fresh data arrives, so a draft left by a refused write is dropped; what is being typed in the field is kept */
   fresh: unknown
   value: number
   format: (n: number) => string
@@ -41,23 +41,37 @@ function NumberField({ label, value, format, parse, onCommit, disabled, fresh }:
 }) {
   const stored = format(value)
   const [text, setText] = useState(stored)
-  useEffect(() => setText(stored), [stored, fresh])
+  const input = useRef<HTMLInputElement>(null)
+  const shown = useRef(stored)
+  /** Sent and not typed in since: the next fresh data shows what the file holds, even with the field entered again */
+  const committed = useRef(false)
+  // A new stored value always shows. Fresh data with the same value shows it again, but not over
+  // what is being typed here: leaving one field for another writes the first while the second is typed in
+  useEffect(() => {
+    const changed = stored !== shown.current
+    shown.current = stored
+    if (changed || committed.current || document.activeElement !== input.current) setText(stored)
+    committed.current = false
+  }, [stored, fresh])
 
   const commit = () => {
     const parsed = parse(text)
-    if (parsed !== null && parsed !== value) onCommit(parsed)
-    else setText(stored)
+    if (parsed !== null && parsed !== value) {
+      committed.current = true
+      onCommit(parsed)
+    } else setText(stored)
   }
 
   return (
     <input
+      ref={input}
       type="text"
       inputMode="decimal"
       className="setting-input"
       aria-label={label}
       value={text}
       disabled={disabled}
-      onChange={(e) => setText(e.target.value)}
+      onChange={(e) => { committed.current = false; setText(e.target.value) }}
       onBlur={commit}
       onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
     />
@@ -149,7 +163,7 @@ export function PatternSettingsBlock({
       )
       : (
         <NumberField
-            fresh={pattern}
+          fresh={pattern}
           label="Length"
           value={raw.master_len}
           format={asText}
@@ -179,7 +193,7 @@ export function PatternSettingsBlock({
         {field('Tempo', isEditMode
           ? (
             <NumberField
-            fresh={pattern}
+              fresh={pattern}
               label="Tempo"
               value={raw.tempo_tenths}
               format={formatTempo}

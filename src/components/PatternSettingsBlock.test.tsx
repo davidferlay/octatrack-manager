@@ -131,6 +131,68 @@ describe('PatternSettingsBlock', () => {
     expect(screen.getByLabelText('Length')).toHaveValue('16')
   })
 
+  describe('fresh data while another field is being typed in', () => {
+    const props = { patternIndex: 0, partNames: ['', '', '', ''], isEditMode: true, patternTempoEnabled: true }
+
+    it('leaving Swing T1 for Swing T2 writes T1 and keeps what is typed in T2', async () => {
+      const onEdit = vi.fn()
+      const user = userEvent.setup()
+      const { rerender } = render(
+        <PatternSettingsBlock pattern={makePattern({}, {}, 2)} trackIndices={[0, 1]} onEdit={onEdit} {...props} />
+      )
+      const t1 = screen.getByLabelText('Swing T1')
+      const t2 = screen.getByLabelText('Swing T2')
+      await user.clear(t1)
+      await user.type(t1, '60')
+      await user.clear(t2)
+      expect(onEdit).toHaveBeenCalledWith({ kind: 'swing', track: 0, amount: 10 })
+      await user.type(t2, '7')
+      // T1's write is read again while T2 is being typed in
+      const fresh = makePattern({}, {}, 2)
+      fresh.tracks[0] = { ...fresh.tracks[0], raw_settings: { ...fresh.tracks[0].raw_settings, swing: 10 } }
+      rerender(<PatternSettingsBlock pattern={fresh} trackIndices={[0, 1]} onEdit={onEdit} {...props} />)
+      await user.type(t2, '0')
+      expect(t2).toHaveValue('70')
+      expect(t1).toHaveValue('60')
+      await user.type(t2, '{Enter}')
+      expect(onEdit).toHaveBeenLastCalledWith({ kind: 'swing', track: 1, amount: 20 })
+    })
+
+    it('leaving Tempo for Length never writes a length nobody typed', async () => {
+      const onEdit = vi.fn()
+      const user = userEvent.setup()
+      const { rerender } = render(
+        <PatternSettingsBlock pattern={makePattern({ master_len: 4 })} trackIndices={[0]} onEdit={onEdit} {...props} />
+      )
+      const tempo = screen.getByLabelText('Tempo')
+      const length = screen.getByLabelText('Length')
+      await user.clear(tempo)
+      await user.type(tempo, '125')
+      await user.clear(length)
+      expect(onEdit).toHaveBeenCalledWith({ kind: 'tempo', tenths: 1250 })
+      await user.type(length, '1')
+      rerender(<PatternSettingsBlock pattern={makePattern({ master_len: 4, tempo_tenths: 1250 })} trackIndices={[0]} onEdit={onEdit} {...props} />)
+      await user.type(length, '6{Enter}')
+      expect(onEdit).toHaveBeenLastCalledWith({ kind: 'length', steps: 16 })
+      expect(onEdit).not.toHaveBeenCalledWith({ kind: 'length', steps: 46 })
+    })
+
+    it('a refused write still shows the stored value when its field is entered again', async () => {
+      const onEdit = vi.fn()
+      const user = userEvent.setup()
+      const { rerender } = render(
+        <PatternSettingsBlock pattern={makePattern()} trackIndices={[0]} onEdit={onEdit} {...props} />
+      )
+      const input = screen.getByLabelText('Length')
+      await user.clear(input)
+      await user.type(input, '24{Enter}')
+      expect(onEdit).toHaveBeenCalledWith({ kind: 'length', steps: 24 })
+      await user.click(input)
+      rerender(<PatternSettingsBlock pattern={makePattern()} trackIndices={[0]} onEdit={onEdit} {...props} />)
+      expect(input).toHaveValue('16')
+    })
+  })
+
   it('NORMAL has no Len and Speed columns', () => {
     setup(makePattern())
     expect(screen.queryByLabelText('Len T1')).toBeNull()
