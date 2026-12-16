@@ -2,6 +2,7 @@
 #![allow(clippy::too_many_arguments)]
 
 mod audio_pool;
+mod bank_package;
 mod device_detection;
 mod ot_sidecar;
 mod part_locks;
