@@ -9822,7 +9822,7 @@ pub fn copy_sample_slots(
                                 &other_type_paths,
                                 &mut shared_files_kept,
                                 &mut new_slot,
-                            );
+                            )?;
                         }
                     }
 
@@ -9903,7 +9903,7 @@ pub fn copy_sample_slots(
                                 &other_type_paths,
                                 &mut shared_files_kept,
                                 &mut new_slot,
-                            );
+                            )?;
                         }
                     }
 
@@ -10182,6 +10182,14 @@ fn place_in_dir(src: &Path, dest_dir: &Path) -> (String, bool) {
     }
 }
 
+/// Copy one audio file; a failed copy leaves no partial file behind.
+fn copy_audio_file(src: &Path, dest: &Path) -> Result<(), String> {
+    std::fs::copy(src, dest).map(|_| ()).map_err(|e| {
+        let _ = std::fs::remove_file(dest);
+        format!("Copying {} to {}: {}", src.display(), dest.display(), e)
+    })
+}
+
 /// Handle audio file operations (mirror/copy/move_to_pool) for a single slot.
 #[allow(clippy::too_many_arguments)]
 fn handle_audio_file(
@@ -10193,7 +10201,7 @@ fn handle_audio_file(
     other_type_paths: &std::collections::HashSet<String>,
     shared_files_kept: &mut u32,
     new_slot: &mut SlotAttributes,
-) {
+) -> Result<(), String> {
     // The .ot goes with its audio wherever the audio goes, unchanged: the device reads it on
     // the next assign, in a project or the Audio Pool alike
     let follow = |from: &Path, to: &Path, moved: bool| {
@@ -10212,7 +10220,8 @@ fn handle_audio_file(
                 if src_full_path.exists() {
                     let (file_name, copy_it) = place_in_dir(&src_full_path, dest_path);
                     let dest_full_path = dest_path.join(&file_name);
-                    if copy_it && std::fs::copy(&src_full_path, &dest_full_path).is_ok() {
+                    if copy_it {
+                        copy_audio_file(&src_full_path, &dest_full_path)?;
                         follow(&src_full_path, &dest_full_path, false);
                     }
                     new_slot.path = Some(std::path::PathBuf::from(&file_name));
@@ -10229,7 +10238,8 @@ fn handle_audio_file(
             if src_full_path.exists() {
                 let (file_name, copy_it) = place_in_dir(&src_full_path, dest_path);
                 let dest_full_path = dest_path.join(&file_name);
-                if copy_it && std::fs::copy(&src_full_path, &dest_full_path).is_ok() {
+                if copy_it {
+                    copy_audio_file(&src_full_path, &dest_full_path)?;
                     follow(&src_full_path, &dest_full_path, false);
                 }
                 new_slot.path = Some(std::path::PathBuf::from(&file_name));
@@ -10282,6 +10292,7 @@ fn handle_audio_file(
         }
         _ => {}
     }
+    Ok(())
 }
 
 /// Build a map of field_name -> value for surgical file patching.
@@ -12567,6 +12578,58 @@ pub(crate) mod tests {
                 b"dest ot",
                 "the destination's own .ot stays"
             );
+        }
+
+        #[test]
+        fn a_failed_audio_copy_is_an_error_and_leaves_nothing_behind() {
+            let pair = build(
+                &[("STATIC", 4, "kick.wav", None, None, None)],
+                &[],
+                uses_static_slot_4,
+            );
+            // A directory named kick.wav exists() but cannot be copied as a file
+            let src_audio = Path::new(&pair.src).join("kick.wav");
+            fs::remove_file(&src_audio).unwrap();
+            fs::create_dir(&src_audio).unwrap();
+            let before = pair.dest_project_work();
+
+            for mode in ["copy", "mirror"] {
+                let result = copy_bank(
+                    &pair.src,
+                    0,
+                    &pair.dest,
+                    &[0],
+                    true,
+                    "referenced_only",
+                    mode,
+                    "keep_position",
+                    true,
+                    &attrs(),
+                );
+                assert!(result.is_err(), "{mode}: a failed copy must be an error");
+                assert_eq!(pair.dest_project_work(), before, "{mode}: project.work");
+                let left: Vec<_> = fs::read_dir(&pair.dest)
+                    .unwrap()
+                    .flatten()
+                    .map(|e| e.file_name().to_string_lossy().to_string())
+                    .filter(|n| n.starts_with("kick"))
+                    .collect();
+                assert!(left.is_empty(), "{mode}: left behind {left:?}");
+            }
+
+            let result = copy_sample_slots(
+                &pair.src,
+                &pair.dest,
+                "static",
+                vec![4],
+                vec![4],
+                true,
+                "mirror",
+                false,
+                vec![],
+            );
+            assert!(result.is_err());
+            assert_eq!(pair.dest_project_work(), before);
         }
 
         #[test]
