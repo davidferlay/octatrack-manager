@@ -42,6 +42,8 @@ When **Copy** is selected, the **Audio Files** sub-option controls how the under
 - **Mirror locations:** Mirror source references — files referenced from the Audio Pool keep their `../AUDIO/` path, while project-local files are copied to the destination project's root directory. Only available when both projects are in the same Set (pool references would be invalid otherwise).
 - **Copy all to project:** Copy all referenced audio files to the destination project's root directory, making the destination self-contained.
 - **Move all to Pool:** Move project-local audio files to the Set's shared `AUDIO/` folder and update slot paths to `../AUDIO/` in **both** the source and destination projects.
+
+In **Mirror locations** and **Copy all to project**, a copied file never overwrites a different file in the destination project: when the name is taken by a file with other audio, the copy is named `name-2.ext` (then `name-3.ext`, and so on) and the slot points at it. A file with the same name and the same audio is reused as is. Its `.ot` file, if any, follows under the new name.
     - Only available when source and destination projects are in the same Set.
     - If a source file is also referenced by the opposite slot type (e.g., a file used by both a Static and Flex slot), the original file is kept to avoid breaking the other reference — the success message reports how many shared files were preserved.
 

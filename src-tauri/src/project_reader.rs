@@ -10149,6 +10149,39 @@ pub fn copy_sample_slots(
     Ok(CopySlotsResult { shared_files_kept })
 }
 
+/// Name to give `src` inside `dest_dir`, and whether it has to be copied there. A free name is
+/// used as is; a file already there with the same bytes is reused (no copy); a different file is
+/// never overwritten: the first free or identical `<stem>-2.<ext>`, `<stem>-3.<ext>`... is used.
+fn place_in_dir(src: &Path, dest_dir: &Path) -> (String, bool) {
+    let name = src
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let stem = src
+        .file_stem()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let ext = src
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+
+    let mut candidate = name;
+    let mut n = 2u32;
+    loop {
+        let path = dest_dir.join(&candidate);
+        // symlink_metadata: a dangling symlink still occupies the name
+        if path.symlink_metadata().is_err() {
+            return (candidate, true);
+        }
+        if files_identical(src, &path) {
+            return (candidate, false);
+        }
+        candidate = format!("{stem}-{n}{ext}");
+        n += 1;
+    }
+}
+
 /// Handle audio file operations (mirror/copy/move_to_pool) for a single slot.
 #[allow(clippy::too_many_arguments)]
 fn handle_audio_file(
@@ -10177,15 +10210,9 @@ fn handle_audio_file(
             if !sample_path_str.starts_with("../") {
                 let src_full_path = source_path.join(sample_path_str);
                 if src_full_path.exists() {
-                    let file_name = src_full_path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_default();
+                    let (file_name, copy_it) = place_in_dir(&src_full_path, dest_path);
                     let dest_full_path = dest_path.join(&file_name);
-                    if std::fs::canonicalize(&src_full_path).ok()
-                        != std::fs::canonicalize(&dest_full_path).ok()
-                        && std::fs::copy(&src_full_path, &dest_full_path).is_ok()
-                    {
+                    if copy_it && std::fs::copy(&src_full_path, &dest_full_path).is_ok() {
                         follow(&src_full_path, &dest_full_path, false);
                     }
                     new_slot.path = Some(std::path::PathBuf::from(&file_name));
@@ -10200,15 +10227,9 @@ fn handle_audio_file(
             // Copy ALL audio files to destination project root
             let src_full_path = source_path.join(sample_path_str);
             if src_full_path.exists() {
-                let file_name = src_full_path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_default();
+                let (file_name, copy_it) = place_in_dir(&src_full_path, dest_path);
                 let dest_full_path = dest_path.join(&file_name);
-                if std::fs::canonicalize(&src_full_path).ok()
-                    != std::fs::canonicalize(&dest_full_path).ok()
-                    && std::fs::copy(&src_full_path, &dest_full_path).is_ok()
-                {
+                if copy_it && std::fs::copy(&src_full_path, &dest_full_path).is_ok() {
                     follow(&src_full_path, &dest_full_path, false);
                 }
                 new_slot.path = Some(std::path::PathBuf::from(&file_name));
@@ -11735,12 +11756,16 @@ pub(crate) mod tests {
             // nothing to move and "it worked" would mean nothing.
             for (_, _, path, _, _, _) in src_samples {
                 if !path.is_empty() {
-                    fs::write(src_dir.join(path), b"fake audio").unwrap();
+                    let file = src_dir.join(path);
+                    fs::create_dir_all(file.parent().unwrap()).unwrap();
+                    fs::write(file, b"fake audio").unwrap();
                 }
             }
             for (_, _, path, _, _, _) in dest_samples {
                 if !path.is_empty() {
-                    fs::write(dest_dir.join(path), b"fake audio").unwrap();
+                    let file = dest_dir.join(path);
+                    fs::create_dir_all(file.parent().unwrap()).unwrap();
+                    fs::write(file, b"fake audio").unwrap();
                 }
             }
 
@@ -12382,6 +12407,189 @@ pub(crate) mod tests {
             assert!(
                 !files_identical(&a, &dir.path().join("missing.wav")),
                 "missing file"
+            );
+        }
+
+        // ─── copied files never overwrite ───
+
+        #[test]
+        fn place_in_dir_uses_the_plain_name_when_absent() {
+            let dir = TempDir::new().unwrap();
+            let src = dir.path().join("src");
+            let dest = dir.path().join("dest");
+            fs::create_dir_all(&src).unwrap();
+            fs::create_dir_all(&dest).unwrap();
+            fs::write(src.join("kick.wav"), b"a").unwrap();
+            assert_eq!(
+                place_in_dir(&src.join("kick.wav"), &dest),
+                ("kick.wav".to_string(), true)
+            );
+        }
+
+        #[test]
+        fn place_in_dir_does_not_copy_an_identical_file() {
+            let dir = TempDir::new().unwrap();
+            let src = dir.path().join("src");
+            let dest = dir.path().join("dest");
+            fs::create_dir_all(&src).unwrap();
+            fs::create_dir_all(&dest).unwrap();
+            fs::write(src.join("kick.wav"), b"a").unwrap();
+            fs::write(dest.join("kick.wav"), b"a").unwrap();
+            assert_eq!(
+                place_in_dir(&src.join("kick.wav"), &dest),
+                ("kick.wav".to_string(), false)
+            );
+        }
+
+        #[test]
+        fn place_in_dir_suffixes_a_different_file() {
+            let dir = TempDir::new().unwrap();
+            let src = dir.path().join("src");
+            let dest = dir.path().join("dest");
+            fs::create_dir_all(&src).unwrap();
+            fs::create_dir_all(&dest).unwrap();
+            fs::write(src.join("kick.wav"), b"a").unwrap();
+            fs::write(dest.join("kick.wav"), b"b").unwrap();
+            assert_eq!(
+                place_in_dir(&src.join("kick.wav"), &dest),
+                ("kick-2.wav".to_string(), true)
+            );
+            // kick-2.wav also taken by different bytes
+            fs::write(dest.join("kick-2.wav"), b"c").unwrap();
+            assert_eq!(
+                place_in_dir(&src.join("kick.wav"), &dest),
+                ("kick-3.wav".to_string(), true)
+            );
+            // an identical suffixed file is reused
+            fs::write(dest.join("kick-2.wav"), b"a").unwrap();
+            assert_eq!(
+                place_in_dir(&src.join("kick.wav"), &dest),
+                ("kick-2.wav".to_string(), false)
+            );
+        }
+
+        #[test]
+        fn place_in_dir_handles_a_name_without_extension() {
+            let dir = TempDir::new().unwrap();
+            let src = dir.path().join("src");
+            let dest = dir.path().join("dest");
+            fs::create_dir_all(&src).unwrap();
+            fs::create_dir_all(&dest).unwrap();
+            fs::write(src.join("kick"), b"a").unwrap();
+            fs::write(dest.join("kick"), b"b").unwrap();
+            assert_eq!(
+                place_in_dir(&src.join("kick"), &dest),
+                ("kick-2".to_string(), true)
+            );
+        }
+
+        #[test]
+        fn same_name_different_audio_is_copied_as_suffixed_file() {
+            let pair = same_name_different_audio();
+            let dest_kick = Path::new(&pair.dest).join("kick.wav");
+            assert_eq!(fs::read(&dest_kick).unwrap(), b"other audio");
+            copy_referenced_slots(&pair);
+
+            assert_eq!(
+                fs::read(&dest_kick).unwrap(),
+                b"other audio",
+                "the destination's own file must be untouched"
+            );
+            let got = assigned(&pair.dest_project_work(), "STATIC");
+            let suffixed = got
+                .iter()
+                .find(|(_, p)| p == "kick-2.wav")
+                .unwrap_or_else(|| panic!("a slot must point at kick-2.wav, got {got:?}"));
+            assert_ne!(suffixed.0, 4);
+            assert_eq!(
+                fs::read(Path::new(&pair.dest).join("kick-2.wav")).unwrap(),
+                b"fake audio",
+                "kick-2.wav holds the source bytes"
+            );
+        }
+
+        #[test]
+        fn two_sources_with_same_name_both_survive() {
+            let pair = build(
+                &[
+                    ("STATIC", 1, "Drums/kick.wav", None, None, None),
+                    ("STATIC", 2, "Bass/kick.wav", None, None, None),
+                ],
+                &[],
+                |_| {},
+            );
+            let src = Path::new(&pair.src);
+            fs::write(src.join("Drums/kick.wav"), b"drum kick").unwrap();
+            fs::write(src.join("Bass/kick.wav"), b"bass kick").unwrap();
+
+            copy_bank(
+                &pair.src,
+                0,
+                &pair.dest,
+                &[0],
+                true,
+                "all_configured",
+                "copy",
+                "keep_position",
+                true,
+                &attrs(),
+            )
+            .expect("copy should succeed");
+
+            let dest = Path::new(&pair.dest);
+            assert_eq!(fs::read(dest.join("kick.wav")).unwrap(), b"drum kick");
+            assert_eq!(fs::read(dest.join("kick-2.wav")).unwrap(), b"bass kick");
+            let got = assigned(&pair.dest_project_work(), "STATIC");
+            for (slot, path) in &got {
+                let want: &[u8] = if *slot == 1 {
+                    b"drum kick"
+                } else {
+                    b"bass kick"
+                };
+                assert_eq!(&fs::read(dest.join(path)).unwrap(), want, "slot {slot}");
+            }
+            let mut names: Vec<_> = got.iter().map(|(_, p)| p.as_str()).collect();
+            names.sort();
+            assert_eq!(names, ["kick-2.wav", "kick.wav"]);
+        }
+
+        #[test]
+        fn ot_sidecar_follows_the_suffixed_name() {
+            let pair = same_name_different_audio();
+            fs::write(Path::new(&pair.src).join("kick.ot"), b"source ot").unwrap();
+            fs::write(Path::new(&pair.dest).join("kick.ot"), b"dest ot").unwrap();
+            copy_referenced_slots(&pair);
+
+            let dest = Path::new(&pair.dest);
+            assert_eq!(fs::read(dest.join("kick-2.ot")).unwrap(), b"source ot");
+            assert_eq!(
+                fs::read(dest.join("kick.ot")).unwrap(),
+                b"dest ot",
+                "the destination's own .ot stays"
+            );
+        }
+
+        #[test]
+        fn mirror_mode_never_overwrites_a_different_file_either() {
+            let pair = same_name_different_audio();
+            copy_sample_slots(
+                &pair.src,
+                &pair.dest,
+                "static",
+                vec![4],
+                vec![4],
+                true,
+                "mirror",
+                false,
+                vec![],
+            )
+            .expect("copy should succeed");
+            let dest = Path::new(&pair.dest);
+            assert_eq!(fs::read(dest.join("kick.wav")).unwrap(), b"other audio");
+            assert_eq!(fs::read(dest.join("kick-2.wav")).unwrap(), b"fake audio");
+            assert_eq!(
+                assigned(&pair.dest_project_work(), "STATIC"),
+                vec![(4, "kick-2.wav".to_string())]
             );
         }
 
