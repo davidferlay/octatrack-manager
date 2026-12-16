@@ -7147,7 +7147,8 @@ type SlotRemapResult = (
     u32,
 );
 
-/// Collect all sample slot IDs actively referenced by a bank's Parts and Patterns.
+/// Collect all sample slot IDs actively referenced by a bank's Parts (unsaved and
+/// saved) and Patterns.
 ///
 /// Returns (static_slot_ids, flex_slot_ids) as 0-based HashSets.
 /// Only considers tracks with Static (type 0) or Flex (type 1) machines.
@@ -7166,8 +7167,9 @@ fn collect_referenced_slots(
     let mut static_slots = std::collections::HashSet::new();
     let mut flex_slots = std::collections::HashSet::new();
 
-    // Scan Parts (unsaved state — the active state)
-    for part in bank.parts.unsaved.0.iter() {
+    // Scan Parts: unsaved (the active state) and saved (what Reload Part restores).
+    // Pattern p-lock routing below keeps using the unsaved machine types.
+    for part in bank.parts.unsaved.0.iter().chain(bank.parts.saved.0.iter()) {
         for track_idx in 0..8 {
             let machine_type = part.audio_track_machine_types[track_idx];
             let slot = &part.audio_track_machine_slots[track_idx];
@@ -11945,6 +11947,61 @@ pub(crate) mod tests {
             assert_eq!(
                 machine_slot, landed_on,
                 "the machine must point at the slot the sample actually landed on"
+            );
+        }
+
+        #[test]
+        fn a_slot_used_only_by_the_saved_part_is_copied_and_remapped() {
+            let pair = build(
+                &[
+                    ("STATIC", 1, "live.wav", None, None, None),
+                    ("STATIC", 2, "saved.wav", None, None, None),
+                ],
+                &[("STATIC", 2, "resident.wav", None, None, None)],
+                |bank| {
+                    // Defaults are "track i -> slot id i", which would make the unsaved
+                    // part reference slot id 1 too and hide the bug: pin every track
+                    // of every part to id 0 first.
+                    for part in bank
+                        .parts
+                        .unsaved
+                        .0
+                        .iter_mut()
+                        .chain(bank.parts.saved.0.iter_mut())
+                    {
+                        for t in 0..8 {
+                            part.audio_track_machine_types[t] = 0;
+                            part.audio_track_machine_slots[t].static_slot_id = 0;
+                        }
+                    }
+                    bank.parts.saved.0[0].audio_track_machine_slots[0].static_slot_id = 1;
+                },
+            );
+
+            copy_bank(
+                &pair.src,
+                0,
+                &pair.dest,
+                &[0],
+                true,
+                "referenced_only",
+                "copy",
+                "keep_position",
+                true,
+                &attrs(),
+            )
+            .expect("copy should succeed");
+
+            let landed_on = assigned(&pair.dest_project_work(), "STATIC")
+                .into_iter()
+                .find(|(_, name)| name == "saved.wav")
+                .map(|(slot, _)| slot)
+                .expect("the sample used only by the saved part must be copied");
+            assert_ne!(landed_on, 2, "slot 2 is taken by resident.wav");
+            assert_eq!(
+                pair.dest_bank(0).parts.saved.0[0].audio_track_machine_slots[0].static_slot_id,
+                (landed_on - 1) as u8,
+                "the saved part must point at the slot the sample landed on"
             );
         }
 

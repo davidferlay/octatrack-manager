@@ -158,6 +158,8 @@ Before executing, the app validates the destination project against every select
 
 When copying samples, the app automatically remaps all slot references in the copied bank data (Parts and Patterns) to point to the new slot positions in the destination. If a file with the same name already exists in the destination, the existing slot is reused instead of creating a duplicate.
 
+Samples used only by a saved Part are copied too, so Reload Part plays the right sample.
+
 ---
 
 ## Important Notes
