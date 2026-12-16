@@ -54,7 +54,7 @@ async function setupTauriMocks(page: Page) {
           case 'plugin:dialog|open':
             return args?.options?.filters ? ['/packs/TestProject_A_16Dec2026-120000.zip'] : '/backups'
           case 'open_bank_package':
-            return { project_path: '/tmp/pkg_proj', name: 'TestProject_A_16Dec2026-120000', temp: true }
+            return { project_path: '/tmp/pkg_proj', name: 'TestProject_A_16Dec2026-120000', temp: true, content_banks: [0] }
           case 'backup_project_files':
           case 'discard_bank_package':
             return null

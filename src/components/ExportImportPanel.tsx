@@ -29,9 +29,16 @@ interface BankPackage {
   project_path: string;
   name: string;
   temp: boolean;
+  /** Banks with something in them: a package has only A, a regular project maybe more. */
+  content_banks: number[];
   /** What the user opened, the zip or the folder: set here, not by the backend. */
   source: string;
+  /** The banks to import, picked among content_banks, never none: set here, not by the backend. */
+  pick: SelectionState;
 }
+
+/** Validations are per package and per picked banks. */
+const pkgKey = (p: BankPackage) => `${p.project_path}#${p.pick.selection.join(",")}`;
 
 interface PackageValidation {
   is_valid: boolean;
@@ -60,7 +67,7 @@ function discardTemp(packages: BankPackage[]) {
     invoke("discard_bank_package", { projectPath: p.project_path }).catch(() => {})));
 }
 
-function describeValidation(v: PackageValidation): string {
+function describeValidation(v: PackageValidation, banks: number[]): string {
   if (v.flex_memory_warning) return v.flex_memory_warning;
   if (!v.is_valid) return v.error_message ?? "Cannot import this package";
   const total = v.static_needed + v.flex_needed;
@@ -69,8 +76,7 @@ function describeValidation(v: PackageValidation): string {
     v.flex_needed > 0 ? `${v.flex_needed} Flex` : null,
   ].filter(Boolean).join(", ");
   const dedup = v.static_dedup + v.flex_dedup;
-  // Import only ever takes the package's Bank A (an export writes its bank there).
-  return `Bank A + ${total} slot${total !== 1 ? "s" : ""} to copy${kinds ? ` (${kinds})` : ""}${dedup > 0 ? ` - ${dedup} already in destination and reused` : ""}`;
+  return `Bank ${banks.map(bankLetter).join(", ")} + ${total} slot${total !== 1 ? "s" : ""} to copy${kinds ? ` (${kinds})` : ""}${dedup > 0 ? ` - ${dedup} already in destination and reused` : ""}`;
 }
 
 export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBankUpdated, onProjectRefresh, onPathContextMenu }: ExportImportPanelProps) {
@@ -197,14 +203,16 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
     }
   }
 
-  const count = packages.length;
+  // Each picked bank of each package is one import.
+  const items = packages.flatMap((p) => p.pick.selection.map((bank) => ({ p, bank })));
+  const count = items.length;
   const destIndices = destSelection.selection;
   const importBlocker = count === 0
     ? "Open at least one package"
     : (count === 1 ? destIndices.length === 0 : destIndices.length !== count)
       ? count === 1 ? "Select at least one destination bank" : `Select the first of ${count} consecutive destination banks`
-      : packages.some((p) => validations[p.project_path]
-          && (!validations[p.project_path].is_valid || validations[p.project_path].flex_memory_warning))
+      : packages.some((p) => validations[pkgKey(p)]
+          && (!validations[pkgKey(p)].is_valid || validations[pkgKey(p)].flex_memory_warning))
         ? "A package cannot be imported (see above)"
         : null;
 
@@ -215,7 +223,9 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
     const opened: BankPackage[] = [];
     for (const path of paths) {
       try {
-        opened.push({ ...(await invoke<Omit<BankPackage, "source">>("open_bank_package", { path })), source: path });
+        const pkg = await invoke<Omit<BankPackage, "source" | "pick">>("open_bank_package", { path });
+        const first = pkg.content_banks[0] ?? 0;
+        opened.push({ ...pkg, source: path, pick: { selection: [first], anchor: first } });
       } catch (e) {
         errors.push(`${path}: ${String(e)}`);
       }
@@ -238,6 +248,15 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
     }
   }
 
+  function pickSourceBank(index: number, bank: number, e: React.MouseEvent) {
+    setPackages((prev) => prev.map((p, i) => {
+      if (i !== index) return p;
+      const pick = applyItemClick(p.pick, bank, { shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey }, (b) => p.content_banks.includes(b));
+      return pick.selection.length > 0 ? { ...p, pick } : p;
+    }));
+    setStatus(null);
+  }
+
   function removePackage(index: number) {
     const pkg = packages[index];
     if (pkg.temp) invoke("discard_bank_package", { projectPath: pkg.project_path }).catch(() => {});
@@ -245,7 +264,7 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
     setStatus(null);
   }
 
-  // One package: free multi-select. Several: a run of `count` consecutive banks.
+  // One bank to import: free multi-select. Several: a run of `count` consecutive banks.
   const runFits = (start: number, n = count) =>
     start + n <= 16 && Array.from({ length: n }, (_, i) => start + i).every((i) => loadedBankIndices.has(i));
 
@@ -272,23 +291,23 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
     }
   }
 
-  const packagesKey = packages.map((p) => p.project_path).join("|");
+  const packagesKey = packages.map(pkgKey).join("|");
   useEffect(() => {
     if (packages.length === 0) { setValidations({}); return; }
     let cancelled = false;
     packages.forEach((p) => {
       invoke<PackageValidation>("validate_bank_sample_slots", {
         sourceProject: p.project_path,
-        sourceBankIndices: [0],
+        sourceBankIndices: p.pick.selection,
         destProject: projectPath,
         sampleScope: "referenced_only",
         slotPlacement,
       })
-        .then((v) => { if (!cancelled && v) setValidations((prev) => ({ ...prev, [p.project_path]: v })); })
+        .then((v) => { if (!cancelled && v) setValidations((prev) => ({ ...prev, [pkgKey(p)]: v })); })
         .catch(() => {});
     });
     return () => { cancelled = true; };
-    // packages is keyed by its paths.
+    // packages is keyed by its paths and picked banks.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [packagesKey, projectPath, slotPlacement]);
 
@@ -316,18 +335,22 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
       const done: number[] = [];
       let failing: { name: string; bank: number } | null = null;
       try {
+        // A project with a picker is named with its bank, a package is just its name.
+        const itemName = ({ p, bank }: (typeof items)[number]) =>
+          p.content_banks.length > 1 ? `${p.name} Bank ${bankLetter(bank)}` : p.name;
         if (count === 1) {
-          failing = { name: packages[0].name, bank: destIndices[0] };
+          failing = { name: itemName(items[0]), bank: destIndices[0] };
           await invoke("copy_bank", {
-            sourceProject: packages[0].project_path, sourceBankIndex: 0, destProject: projectPath,
+            sourceProject: items[0].p.project_path, sourceBankIndex: items[0].bank, destProject: projectPath,
             destBankIndices: destIndices, ...options,
           });
           done.push(...destIndices);
         } else {
-          for (const pair of pairSourcesWithDests(packages.map((_, i) => i), destIndices)) {
-            failing = { name: packages[pair.src].name, bank: pair.dst };
+          for (const pair of pairSourcesWithDests(items.map((_, i) => i), destIndices)) {
+            const item = items[pair.src];
+            failing = { name: itemName(item), bank: pair.dst };
             await invoke("copy_bank", {
-              sourceProject: packages[pair.src].project_path, sourceBankIndex: 0, destProject: projectPath,
+              sourceProject: item.p.project_path, sourceBankIndex: item.bank, destProject: projectPath,
               destBankIndices: [pair.dst], ...options,
             });
             done.push(pair.dst);
@@ -414,7 +437,7 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
                 <button type="button" className="tools-toggle-btn" disabled={isExecuting} onClick={() => pickPackages(true)}>Open folder...</button>
               </div>
               {packages.map((p, i) => (
-                <div key={`${p.project_path}-${i}`}>
+                <div className="tools-package-entry" key={`${p.project_path}-${i}`}>
                   <div className="tools-project-selector-btn tools-package-row" title={p.source} onContextMenu={onPathContextMenu?.(p.source, !p.temp)}>
                     <span className="tools-destination-path">{p.name}</span>
                     <button type="button" className="tools-destination-browse-label tools-package-remove" aria-label={`Remove ${p.name}`} title="Remove" disabled={isExecuting} onClick={() => removePackage(i)}>
@@ -422,14 +445,34 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
                       Remove
                     </button>
                   </div>
-                  {validations[p.project_path] && (
-                    <div className={`tools-validation-status ${validations[p.project_path].is_valid && !validations[p.project_path].flex_memory_warning ? "valid" : "invalid"}`}>
-                      {describeValidation(validations[p.project_path])}
+                  {p.content_banks.length > 1 && (
+                    <div className="tools-package-banks">
+                      <label>Banks to import</label>
+                      <div className="tools-track-row-buttons">
+                        {Array.from({ length: 16 }, (_, b) => (
+                          <button
+                            key={b}
+                            type="button"
+                            className={`tools-multi-btn ${p.pick.selection.includes(b) ? "selected" : ""}`}
+                            aria-label={`Import Bank ${bankLetter(b)} of ${p.name}`}
+                            title={p.content_banks.includes(b) ? `Import Bank ${bankLetter(b)}${MULTI_HINT}` : "Nothing in this bank"}
+                            disabled={isExecuting || !p.content_banks.includes(b)}
+                            onClick={(e) => pickSourceBank(i, b, e)}
+                          >
+                            {bankLetter(b)}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   )}
-                  {(validations[p.project_path]?.missing_files ?? 0) > 0 && (
+                  {validations[pkgKey(p)] && (
+                    <div className={`tools-validation-status ${validations[pkgKey(p)].is_valid && !validations[pkgKey(p)].flex_memory_warning ? "valid" : "invalid"}`}>
+                      {describeValidation(validations[pkgKey(p)], p.pick.selection)}
+                    </div>
+                  )}
+                  {(validations[pkgKey(p)]?.missing_files ?? 0) > 0 && (
                     <div className="tools-validation-status warning">
-                      {validations[p.project_path].missing_files} audio file(s) missing in package
+                      {validations[pkgKey(p)].missing_files} audio file(s) missing in package
                     </div>
                   )}
                 </div>
@@ -444,7 +487,7 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
                 clickDestBank,
                 (idx) => !loadedBankIndices.has(idx) || (count > 1 && !runFits(idx)),
               )}
-              {count > 1 && <div className="tools-hint">{count} packages - destination locked to {count} consecutive banks</div>}
+              {count > 1 && <div className="tools-hint">{count} banks to import - destination locked to {count} consecutive banks</div>}
             </div>
 
             <div className="tools-field">

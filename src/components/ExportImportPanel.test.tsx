@@ -43,7 +43,8 @@ beforeEach(() => {
     if (cmd === 'open_bank_package') {
       const path = (args as { path: string }).path
       if (path.includes('bad')) throw `Not an Octatrack bank package: ${path}`
-      return { project_path: `${path}_proj`, name: path.split('/').pop(), temp: path.endsWith('.zip') }
+      // A regular project ("song") has used banks A, B and D; a package only A
+      return { project_path: `${path}_proj`, name: path.split('/').pop(), temp: path.endsWith('.zip'), content_banks: path.includes('song') ? [0, 1, 3] : [0] }
     }
     if (cmd === 'backup_project_files' && backupFails) throw 'backup refused'
     if ((cmd === 'copy_bank' || cmd === 'export_banks') && gate) await gate
@@ -219,7 +220,7 @@ describe('ExportImportPanel', () => {
       renderPanel()
       await openZips(user, ['/p/a.zip', '/p/b.zip'])
       expect(mockOpen).toHaveBeenCalledWith({ multiple: true, filters: [{ name: 'Zip', extensions: ['zip'] }] })
-      expect(screen.getByText('2 packages - destination locked to 2 consecutive banks')).toBeInTheDocument()
+      expect(screen.getByText('2 banks to import - destination locked to 2 consecutive banks')).toBeInTheDocument()
       // D is the last loaded bank: a run from it would pass the end
       expect(bankBtn('D')).toBeDisabled()
       await user.click(bankBtn('B'))
@@ -264,6 +265,61 @@ describe('ExportImportPanel', () => {
       expect(pathMenuHandler).toHaveBeenCalledTimes(1)
       // A zip is a file, not the temp folder it was extracted to.
       expect(onPathContextMenu).toHaveBeenLastCalledWith('/p/a.zip', false)
+    })
+
+    it('shows no bank picker for a package', async () => {
+      const user = userEvent.setup()
+      renderPanel()
+      await openZips(user, ['/p/a.zip'])
+      await screen.findByText('a.zip')
+      expect(screen.queryByRole('button', { name: /^Import Bank . of/ })).not.toBeInTheDocument()
+    })
+
+    it('imports the bank picked in a project with several used banks', async () => {
+      const user = userEvent.setup()
+      renderPanel()
+      await openZips(user, ['/p/song.zip'])
+      const pick = (letter: string) => screen.getByRole('button', { name: `Import Bank ${letter} of song.zip` })
+      expect(pick('A')).toHaveClass('selected')
+      expect(pick('C')).toBeDisabled()
+      await user.click(pick('B'))
+      expect(pick('B')).toHaveClass('selected')
+      await waitFor(() => expect(callsOf('validate_bank_sample_slots').map((c) => (c[1] as { sourceBankIndices: number[] }).sourceBankIndices)).toContainEqual([1]))
+      expect(await screen.findByText(/^Bank B \+ 3 slots to copy/)).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: /Execute/ }))
+      await user.click(document.querySelector('.modal-button.primary') as HTMLElement)
+      await waitFor(() => expect(callsOf('copy_bank')).toHaveLength(1))
+      expect(callsOf('copy_bank')[0][1]).toMatchObject({ sourceProject: '/p/song.zip_proj', sourceBankIndex: 1, destBankIndices: [0] })
+    })
+
+    it('imports several banks picked in one project into consecutive banks', async () => {
+      const user = userEvent.setup()
+      renderPanel()
+      await openZips(user, ['/p/song.zip'])
+      const pick = (letter: string) => screen.getByRole('button', { name: `Import Bank ${letter} of song.zip` })
+      await user.keyboard('{Control>}')
+      await user.click(pick('D'))
+      await user.keyboard('{/Control}')
+      expect(screen.getByText('2 banks to import - destination locked to 2 consecutive banks')).toBeInTheDocument()
+      await waitFor(() => expect(selectedBanks()).toEqual(['A', 'B']))
+      expect(await screen.findByText(/^Bank A, D \+ 3 slots to copy/)).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: /Execute/ }))
+      expect(screen.getByText('Replace Bank A, B with the imported banks?')).toBeInTheDocument()
+      await user.click(document.querySelector('.modal-button.primary') as HTMLElement)
+      await waitFor(() => expect(callsOf('copy_bank')).toHaveLength(2))
+      expect(callsOf('copy_bank').map((c) => {
+        const a = c[1] as { sourceBankIndex: number; destBankIndices: number[] }
+        return [a.sourceBankIndex, a.destBankIndices]
+      })).toEqual([[0, [0]], [3, [1]]])
+    })
+
+    it('never leaves a project with no bank picked', async () => {
+      const user = userEvent.setup()
+      renderPanel()
+      await openZips(user, ['/p/song.zip'])
+      const pick = (letter: string) => screen.getByRole('button', { name: `Import Bank ${letter} of song.zip` })
+      await user.click(pick('A'))
+      expect(pick('A')).toHaveClass('selected')
     })
 
     it('imports two packages into consecutive banks, one call each', async () => {

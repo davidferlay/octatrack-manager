@@ -250,6 +250,8 @@ pub struct BankPackage {
     /// `project_path` was extracted from a zip to a temp folder, which
     /// `discard_bank_package` removes
     pub temp: bool,
+    /// See [`content_banks`]: a package has only its bank A, a regular project maybe more
+    pub content_banks: Vec<u8>,
 }
 
 /// Prefix of the temp folders zips are extracted to
@@ -274,6 +276,7 @@ pub(crate) fn open_bank_package_impl(path: &Path) -> Result<BankPackage, String>
         project_path: path.to_string_lossy().into_owned(),
         name,
         temp: false,
+        content_banks: content_banks(path),
     })
 }
 
@@ -281,6 +284,36 @@ fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default()
+}
+
+/// Indices of the banks with something in them, sorted. The OT, its OS versions and this app
+/// each write a different empty bank, so there is no one empty bank to compare with: the
+/// largest group of byte-identical bank files (two or more) is taken as the project's empty
+/// banks, every other bank has content. Working copy first, else the saved one.
+/// ponytail: used banks that are byte-identical copies and outnumber the empty ones are
+/// taken as empty. Upgrade path: parse the banks and look for trigs and part changes
+fn content_banks(project: &Path) -> Vec<u8> {
+    let mut groups: std::collections::HashMap<Vec<u8>, Vec<u8>> = Default::default();
+    for i in 0u8..16 {
+        let read = |ext: &str| fs::read(project.join(format!("bank{:02}.{ext}", i + 1))).ok();
+        if let Some(bytes) = read("work").or_else(|| read("strd")) {
+            groups.entry(bytes).or_default().push(i);
+        }
+    }
+    // Ties go to the group holding the highest bank: empty banks sit at the end
+    let empty = groups
+        .values()
+        .filter(|g| g.len() > 1)
+        .max_by_key(|g| (g.len(), g.last().copied()))
+        .cloned()
+        .unwrap_or_default();
+    let mut banks: Vec<u8> = groups
+        .into_values()
+        .flatten()
+        .filter(|i| !empty.contains(i))
+        .collect();
+    banks.sort_unstable();
+    banks
 }
 
 /// A project file and a bank A file, working or saved copy
@@ -319,6 +352,7 @@ fn open_zip(zip_path: &Path, temp_root: &Path) -> Result<BankPackage, String> {
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_default(),
             temp: true,
+            content_banks: content_banks(&project),
         }),
         Err(e) => {
             let _ = fs::remove_dir_all(&dir);
@@ -985,7 +1019,56 @@ mod tests {
                 assert_eq!(PathBuf::from(&pkg.project_path), folder);
                 assert_eq!(pkg.name, name);
                 assert!(!pkg.temp);
+                assert_eq!(pkg.content_banks, vec![0]);
             }
+        }
+
+        /// A project folder whose bank files hold the given bytes, A first
+        fn project_with_banks(dir: &Path, banks: &[&[u8]], ext: &str) -> PathBuf {
+            let folder = folder_with(dir, "P", &[&format!("project.{ext}")]);
+            for (i, bytes) in banks.iter().enumerate() {
+                fs::write(folder.join(format!("bank{:02}.{ext}", i + 1)), bytes).unwrap();
+            }
+            folder
+        }
+
+        #[test]
+        fn content_banks_are_those_outside_the_identical_majority() {
+            let tmp = TempDir::new().unwrap();
+            let mut banks = vec![b"blank".as_slice(); 16];
+            banks[0] = b"a".as_slice();
+            banks[2] = b"c".as_slice();
+            let folder = project_with_banks(tmp.path(), &banks, "work");
+
+            assert_eq!(content_banks(&folder), vec![0, 2]);
+        }
+
+        #[test]
+        fn content_banks_of_all_identical_banks_is_empty() {
+            let tmp = TempDir::new().unwrap();
+            let folder = project_with_banks(tmp.path(), &[b"blank".as_slice(); 16], "work");
+
+            assert!(content_banks(&folder).is_empty());
+        }
+
+        #[test]
+        fn content_banks_of_all_different_banks_is_all_of_them() {
+            let tmp = TempDir::new().unwrap();
+            let bytes: Vec<Vec<u8>> = (0u8..16).map(|i| vec![i]).collect();
+            let banks: Vec<&[u8]> = bytes.iter().map(|b| b.as_slice()).collect();
+            let folder = project_with_banks(tmp.path(), &banks, "work");
+
+            assert_eq!(content_banks(&folder), (0u8..16).collect::<Vec<_>>());
+        }
+
+        #[test]
+        fn content_banks_reads_saved_banks_too() {
+            let tmp = TempDir::new().unwrap();
+            let mut banks = vec![b"blank".as_slice(); 16];
+            banks[1] = b"b".as_slice();
+            let folder = project_with_banks(tmp.path(), &banks, "strd");
+
+            assert_eq!(content_banks(&folder), vec![1]);
         }
 
         #[test]

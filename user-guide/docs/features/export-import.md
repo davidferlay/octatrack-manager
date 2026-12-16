@@ -61,14 +61,14 @@ For example `TECHNO5r_C_24Nov2026-233012`. The name is at most 32 characters; wh
 ## Importing
 
 1. Choose Import.
-2. Click "Open .zip..." or "Open folder..." and pick packages. Several can be picked at once. Each package that opens gets a validation line. A file that is not a bank package is not added to the list; its error shows as a separate red line under the package list.
-3. Choose the destination banks in the current project. One bank per package is preselected, from bank A or from the bank already chosen. With several packages, the destination is locked to as many consecutive banks, one per package, in the order listed.
+2. Click "Open .zip..." or "Open folder..." and pick packages. Several can be picked at once. Each package that opens gets a validation line. A regular project can be opened too: when more than one of its banks holds something, a "Banks to import" picker appears under it, with bank A (or the first used bank) chosen and empty banks disabled. Shift-click picks a range, Ctrl-click adds or removes a bank; at least one bank stays picked. A file that is not a bank package is not added to the list; its error shows as a separate red line under the package list.
+3. Choose the destination banks in the current project. One destination bank per bank to import is preselected, from bank A or from the bank already chosen. With several banks to import, the destination is locked to as many consecutive banks, in the order listed (packages first to last, and within a project its banks A to P).
 4. Choose Slot Placement:
    - Keep position: each sample keeps its slot number when that slot is free, otherwise it takes the first free slot
    - Stack from first: samples are placed in the first free slots, one after another
 5. Execute and confirm. The confirmation names the banks that will be replaced.
 
-Importing always reads bank A of the package and replaces the destination bank completely.
+Importing reads bank A of a package, or the banks picked in a regular project, and each replaces its destination bank completely. A bank counts as empty when its file is identical to most of the project's other bank files, which is how untouched banks look.
 
 :::warning
 Tools operations cannot be undone. Before anything is written, the app automatically backs up the files it is about to change (see [Automatic Backups](../getting-started/quick-start.md#automatic-backups)), so the previous state can be restored by hand from the project directory.

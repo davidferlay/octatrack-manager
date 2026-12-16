@@ -5610,6 +5610,35 @@ th.col-usage .header-content .sort-indicator {
   color: var(--elektron-orange);
 }
 
+/* A package's validation lines read as one block */
+.tools-package-entry .tools-validation-status + .tools-validation-status {
+  margin-top: 0;
+  padding-top: 0;
+}
+
+/* The banks to import from an opened project with several used banks */
+.tools-package-banks {
+  margin-top: 0.6rem;
+}
+
+.tools-field .tools-package-banks label {
+  margin-bottom: 0.35rem;
+  font-size: 0.8rem;
+  color: var(--elektron-text-secondary);
+}
+
+.tools-package-banks .tools-multi-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.tools-package-banks .tools-multi-btn {
+  min-width: unset;
+  padding: 0.3rem 0.25rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
 /* Export success: "Exported N banks to", the folder, one line per package */
 .modal-body p.export-status-message {
   margin-bottom: 0.25rem;
