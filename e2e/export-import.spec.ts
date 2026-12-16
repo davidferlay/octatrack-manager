@@ -1,0 +1,102 @@
+import { test, expect, Page } from '@playwright/test'
+
+/**
+ * Export / Import tool E2E tests, with mocked Tauri responses (minimum the
+ * project detail page needs to load, plus the export commands).
+ */
+async function setupTauriMocks(page: Page) {
+  await page.addInitScript(() => {
+    const bank = (i: number) => ({
+      name: `BANK ${String.fromCharCode(65 + i)}`,
+      index: i,
+      parts: [
+        { name: 'PART 1', patterns: Array(16).fill(null).map((_, j) => ({
+          name: `Pattern ${j + 1}`, part_assignment: 0, length: 16, scale_mode: 'Normal', master_scale: '1x', chain_mode: 'OFF',
+          tracks: Array(16).fill(null).map((_, k) => ({
+            track_id: k < 8 ? `T${k + 1}` : `M${k - 7}`, track_type: k < 8 ? 'Audio' : 'MIDI', steps: [], swing_amount: 0,
+            pattern_settings: { trig_mode: 'ONE', trig_quant: 'DIRECT', start_silent: false, plays_free: false, oneshot_trk: false },
+          })),
+        })) },
+        { name: 'PART 2', patterns: [] },
+        { name: 'PART 3', patterns: [] },
+        { name: 'PART 4', patterns: [] },
+      ],
+    })
+    ;(window as any).__TAURI_INTERNALS__ = {
+      invoke: async (cmd: string, args?: any) => {
+        switch (cmd) {
+          case 'load_project_metadata':
+            return {
+              name: 'TestProject', tempo: 120.0, time_signature: '4/4', pattern_length: 16, os_version: '1.40F',
+              current_state: {
+                bank: 0, bank_name: 'BANK A', pattern: 0, part: 0, track: 0,
+                muted_tracks: [], soloed_tracks: [], midi_mode: 0, track_othermode: 0,
+                audio_muted_tracks: [], audio_soloed_tracks: [], audio_cued_tracks: [],
+                midi_muted_tracks: [], midi_soloed_tracks: [],
+              },
+              mixer_settings: { gain_ab: 0, gain_cd: 0, dir_ab: 0, dir_cd: 0, phones_mix: 0, main_level: 100, cue_level: 100 },
+              memory_settings: { load_24bit_flex: false, dynamic_recorders: false, record_24bit: false, reserved_recorder_count: 8, reserved_recorder_length: 16, flex_ram_free_mb: 85.5 },
+              midi_settings: { trig_channels: [1, 2, 3, 4, 5, 6, 7, 8], auto_channel: 10, clock_send: true, clock_receive: true, transport_send: true, transport_receive: true, prog_change_send: false, prog_change_send_channel: 1, prog_change_receive: false, prog_change_receive_channel: 1 },
+              metronome_settings: { enabled: false, main_volume: 64, cue_volume: 64, pitch: 64, tonal: false, preroll: 0, time_signature_numerator: 4, time_signature_denominator: 4 },
+              sample_slots: {
+                flex_slots: Array(128).fill(null).map((_, i) => ({ slot_id: i, slot_type: 'Flex', path: null, gain: null, loop_mode: null, timestretch_mode: null, source_location: null, file_exists: false, compatibility: null, file_format: null, bit_depth: null, sample_rate: null })),
+                static_slots: Array(128).fill(null).map((_, i) => ({ slot_id: i, slot_type: 'Static', path: null, gain: null, loop_mode: null, timestretch_mode: null, source_location: null, file_exists: false, compatibility: null, file_format: null, bit_depth: null, sample_rate: null })),
+              },
+            }
+          case 'load_project_banks':
+            return Array(16).fill(null).map((_, i) => bank(i))
+          case 'load_single_bank':
+            return bank(args?.bankIndex ?? 0)
+          case 'get_existing_banks':
+            return [0, 1, 2, 3]
+          case 'scan_devices':
+            return { locations: [], standalone_projects: [] }
+          case 'plugin:dialog|open':
+            return '/backups'
+          case 'get_audio_pool_status':
+            return { exists: false, path: null, set_path: '/test/set' }
+          case 'check_project_in_set':
+            return true
+          case 'check_projects_in_same_set':
+            return true
+          case 'get_system_resources':
+            return { cpu_cores: 4, available_memory_mb: 8000, recommended_concurrency: 4 }
+          case 'plugin:app|version':
+            return '1.0.0'
+          case 'validate_bank_sample_slots':
+            return {
+              static_needed: 0, flex_needed: 0, static_available: 128, flex_available: 128, static_dedup: 0, flex_dedup: 0,
+              missing_files: 0, flex_ram_free_mb: 44.0, flex_ram_new_mb: 0, flex_ram_free_after_copy_mb: 44.0,
+              flex_memory_warning: null, is_valid: true, error_message: null,
+            }
+          case 'export_banks':
+            ;(window as any).__exportArgs__ = args
+            return [{ bank_index: 1, path: '/backups/TestProject_B_16Dec2026-120000', slots_static: 2, slots_flex: 1 }]
+          default:
+            return null
+        }
+      },
+      transformCallback: () => {},
+    }
+    ;(window as any).__TAURI__ = { invoke: (window as any).__TAURI_INTERNALS__.invoke }
+  })
+}
+
+test.describe('Tools Tab - Export / Import', () => {
+  test.beforeEach(async ({ page }) => {
+    await setupTauriMocks(page)
+    await page.goto('/#/project?path=/test/project&name=TestProject')
+    await page.locator('.header-tab', { hasText: 'Tools' }).click()
+    await page.locator('.tools-section .tools-select').selectOption({ label: 'Export / Import' })
+  })
+
+  test('exports bank B to the picked folder', async ({ page }) => {
+    await page.locator('.bank-btn', { hasText: /^B$/ }).click()
+    await page.getByRole('button', { name: /Destination folder/ }).click()
+    await expect(page.getByText('/backups', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: /Execute/ }).click()
+    await expect(page.getByText('/backups/TestProject_B_16Dec2026-120000')).toBeVisible()
+    const args = await page.evaluate(() => (window as any).__exportArgs__)
+    expect(args).toEqual({ sourceProject: '/test/project', bankIndices: [1], destDir: '/backups', zip: false })
+  })
+})
