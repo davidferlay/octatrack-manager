@@ -16,6 +16,8 @@ interface MockOptions {
   firstEditDelayMs?: number
   /** The history offers an Undo; undo_write lands in the written list as 'undo' */
   canUndo?: boolean
+  /** Every pattern in PER TRACK with master length INF and its own chain value, every track playing free */
+  perTrackFree?: boolean
 }
 
 async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
@@ -44,7 +46,7 @@ async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
       assigned_sample_slot: null, slice_count: null,
       pattern_settings: { trig_mode: 'ONE', trig_quant: 'DIRECT', start_silent: 'AUTO', plays_free: false, oneshot_trk: false },
       raw_settings: {
-        start_silent: 255, plays_free: false, trig_mode: 0, trig_quant: 255, oneshot_trk: false,
+        start_silent: 255, plays_free: !!o.perTrackFree, trig_mode: 0, trig_quant: 255, oneshot_trk: false,
         per_track_len: 16, per_track_scale: 2, swing: 0,
       },
       trig_counts: emptyCounts,
@@ -63,8 +65,9 @@ async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
               tempo_info: '120.0 BPM',
               active_tracks: 1, trig_counts: emptyCounts, per_track_settings: null, has_swing: false,
               raw_settings: {
-                part, scale_mode: 0, master_len: 16, master_scale: 2,
-                master_len_per_track: 16, master_scale_per_track: 2, chain: 255, tempo_tenths: 1200,
+                part, scale_mode: o.perTrackFree ? 1 : 0, master_len: 16, master_scale: 2,
+                master_len_per_track: o.perTrackFree ? null : 16, master_scale_per_track: 2,
+                chain: o.perTrackFree ? 8 : 255, tempo_tenths: 1200,
               },
               tracks: Array(16).fill(null).map((_, k) => makeTrack(k)),
             }
@@ -205,6 +208,54 @@ test.describe('Patterns tab - pattern settings', () => {
     await expect(t1.locator('td').last().locator('.setting-na')).toHaveText('-')
   })
 
+  // 1280: the track table below the pattern fields; 2200: beside them
+  for (const width of [1280, 2200]) for (const perTrackFree of [false, true]) test(`switching between View and Edit mode moves nothing, ${width} px${perTrackFree ? ', PER TRACK, playing free' : ''}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await openPatterns(page, { perTrackFree })
+    // Every label, cell and value box of the block, and the Tempo mode control, as the page lays them out
+    const layout = () => page.evaluate(() => {
+      const block = document.querySelector('.pattern-settings-block[data-pattern="0"]') as HTMLElement
+      const parts = [block, ...block.querySelectorAll('.setting-label, th, td, .setting-value, .tempo-source'),
+        ...document.querySelectorAll('[aria-label="Tempo mode"]')]
+      return parts.map((e) => {
+        const r = e.getBoundingClientRect()
+        return [r.left, r.top + window.scrollY, r.width, r.height].map((n) => Math.round(n * 10) / 10)
+      })
+    })
+    const view = await layout()
+    await enterEditMode(page)
+    expect(view.length).toBeGreaterThan(20)
+    expect(await layout()).toEqual(view)
+  })
+
+  test('the wheel and a drag step a value, written once when they rest', async ({ page }) => {
+    await openPatterns(page)
+    await enterEditMode(page)
+    await clearInvokes(page)
+
+    const swing = block(page).getByLabel('Swing T1')
+    await swing.hover()
+    for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -100)
+    await expect(swing).toHaveValue('53')
+
+    // A list: the app-wide stepping must not write each notch on its own
+    await partSelect(page).hover()
+    for (let i = 0; i < 2; i++) await page.mouse.wheel(0, -100)
+    await expect(partSelect(page)).toHaveValue('2')
+
+    // Up 8 px is two steps
+    const length = block(page).getByLabel('Length', { exact: true })
+    const box = (await length.boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 8, { steps: 4 })
+    await page.mouse.up()
+    await expect(length).toHaveValue('18')
+
+    await expect.poll(async () => (await invokes(page)).filter((c) => c.cmd === 'edit_pattern').map((c) => c.args.edit))
+      .toEqual([{ kind: 'swing', track: 0, amount: 3 }, { kind: 'part', part: 2 }, { kind: 'length', steps: 18 }])
+  })
+
   test('changing Part writes edit_pattern, then reads the bank again', async ({ page }) => {
     await openPatterns(page)
     await enterEditMode(page)
@@ -311,14 +362,18 @@ test.describe('Patterns tab - pattern settings', () => {
     // PROJECT tempo mode: no pattern tempo in the headers
     await expect(tempoMode).toHaveText('Tempo: Project')
     await expect(tempoChip).toHaveCount(0)
-    await expect(block(page).locator('.tempo-note')).toBeVisible()
+    await expect(block(page).locator('.tempo-source')).toHaveClass(/fa-folder/)
+    await expect(block(page).locator('.setting-field', { has: page.locator('.tempo-source') }))
+      .toHaveAttribute('title', /^Project tempo in use/)
 
     await enterEditMode(page)
     await clearInvokes(page)
     await tempoMode.selectOption({ label: 'Tempo: Pattern' })
 
     await expect(tempoChip.first()).toBeVisible()
-    await expect(block(page).locator('.tempo-note')).toHaveCount(0)
+    await expect(block(page).locator('.tempo-source')).toHaveClass(/fa-table-cells/)
+    await expect(block(page).locator('.setting-field', { has: page.locator('.tempo-source') }))
+      .toHaveAttribute('title', /^Pattern tempo in use/)
     expect(await invokes(page)).toContainEqual({
       cmd: 'set_pattern_tempo_mode',
       args: { path: '/test/project', enabled: true },

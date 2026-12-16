@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Pattern } from '../context/ProjectsContext'
 import {
   CHAIN_VALUES,
@@ -13,6 +13,7 @@ import {
 } from '../utils/patternSettings'
 import { formatChainAfter } from '../utils/chainAfter'
 import { TrackBadge } from './TrackBadge'
+import { direction, useWheelStep } from '../utils/wheelStep'
 
 interface PatternSettingsBlockProps {
   pattern: Pattern
@@ -26,48 +27,183 @@ interface PatternSettingsBlockProps {
   onEdit: (edit: PatternEdit) => void
 }
 
-const NA = <span className="setting-na">-</span>
+/** Widest value of each field, in characters: its box keeps this width in View and Edit mode, so switching moves nothing */
+const CHARS = {
+  part: 15, // "Part 4: " and a part name of up to 7 characters
+  scaleMode: 9, // PER TRACK
+  length: 4, // 1024
+  speed: 4, // 3/4x
+  tempo: 5, // 300.0
+  yesNo: 3,
+  chainAfter: 6, // 256/16
+  steps: 2,
+  startSilent: 4, // AUTO
+  trigMode: 4, // ONE2
+  trigQuant: 6, // DIRECT
+}
 
-/** Text field that writes on Enter or blur only when the typed value parses and differs; otherwise shows the stored value again. */
-function NumberField({ label, value, format, parse, onCommit, disabled, fresh }: {
+/** Room for the padding, a list's caret and the border */
+const boxWidth = (chars: number) => ({ width: `calc(${chars}ch + 2rem + 2px)` })
+
+/** A value as View mode shows it, in the box its control takes in Edit mode */
+function Value({ chars, className = '', children }: { chars: number; className?: string; children: ReactNode }) {
+  return <span className={`setting-value ${className}`} style={boxWidth(chars)}>{children}</span>
+}
+
+const na = (chars: number) => <Value chars={chars} className="setting-na">-</Value>
+
+/** The pattern as last read: a new one each time the bank is read again, whether this control wrote to it or not */
+const Fresh = createContext<unknown>(null)
+
+/** How long the wheel or a drag rests before its last step is written: one write, and one Undo step, per burst, as in the Parts editor */
+const STEP_SETTLE_MS = 500
+
+/** Sends the last value it was given once STEP_SETTLE_MS pass without another */
+function useSettle(send: (n: number) => void) {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pending = useRef<number | null>(null)
+  const latest = useRef(send)
+  latest.current = send
+  const flush = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = null
+    const n = pending.current
+    pending.current = null
+    if (n !== null) latest.current(n)
+  }, [])
+  // Leaving Edit mode, or the pattern, writes the steps still waiting rather than dropping them
+  useEffect(() => flush, [flush])
+  return {
+    hold: (n: number) => {
+      pending.current = n
+      if (timer.current) clearTimeout(timer.current)
+      timer.current = setTimeout(flush, STEP_SETTLE_MS)
+    },
+    cancel: () => {
+      if (timer.current) clearTimeout(timer.current)
+      timer.current = null
+      pending.current = null
+    },
+    waiting: () => timer.current !== null,
+  }
+}
+
+/**
+ * The value a list or an on/off box shows: a pick or a click writes at once, a step of the
+ * wheel or a drag shows at once and is written once the steps rest. Fresh data shows what the
+ * file holds again, unless steps are still waiting.
+ */
+function useStepped(stored: number, commit: (n: number) => void) {
+  const fresh = useContext(Fresh)
+  const [draft, setDraftState] = useState<number | null>(null)
+  // Read by steps that come faster than renders: a drag takes several in one move
+  const draftRef = useRef<number | null>(null)
+  const storedRef = useRef(stored)
+  storedRef.current = stored
+  const setDraft = (n: number | null) => {
+    draftRef.current = n
+    setDraftState(n)
+  }
+  const send = (n: number) => {
+    if (n !== storedRef.current) commit(n)
+    else setDraft(null)
+  }
+  const settle = useSettle(send)
+  useEffect(() => {
+    if (!settle.waiting()) setDraft(null)
+  }, [stored, fresh]) // eslint-disable-line react-hooks/exhaustive-deps
+  return {
+    shown: draft ?? stored,
+    current: () => draftRef.current ?? storedRef.current,
+    step: (n: number) => {
+      setDraft(n)
+      settle.hold(n)
+    },
+    pick: (n: number) => {
+      settle.cancel()
+      setDraft(n)
+      send(n)
+    },
+  }
+}
+
+/**
+ * Text field that writes on Enter or blur only when the typed value parses and differs; otherwise
+ * shows the stored value again. The wheel, or a drag up and down, steps it inside the range parse accepts.
+ */
+function NumberField({ label, chars, value, format, parse, step = 1, onCommit, disabled }: {
   label: string
-  /** Changes identity whenever fresh data arrives, so a draft left by a refused write is dropped; what is being typed in the field is kept */
-  fresh: unknown
+  chars: number
   value: number
   format: (n: number) => string
   parse: (text: string) => number | null
+  /** What one notch of the wheel adds, in stored units */
+  step?: number
   onCommit: (n: number) => void
   disabled?: boolean
 }) {
+  /** Changes whenever fresh data arrives, so a draft left by a refused write is dropped; what is being typed in the field is kept */
+  const fresh = useContext(Fresh)
   const stored = format(value)
-  const [text, setText] = useState(stored)
-  const input = useRef<HTMLInputElement>(null)
+  const [text, setTextState] = useState(stored)
+  const textRef = useRef(stored)
+  const setText = (t: string) => {
+    textRef.current = t
+    setTextState(t)
+  }
+  const valueRef = useRef(value)
+  valueRef.current = value
+  const input = useRef<HTMLInputElement | null>(null)
   const shown = useRef(stored)
   /** Sent and not typed in since: the next fresh data shows what the file holds, even with the field entered again */
   const committed = useRef(false)
+
+  const send = (n: number) => {
+    if (n !== valueRef.current) {
+      committed.current = true
+      onCommit(n)
+    } else setText(format(valueRef.current))
+  }
+  const settle = useSettle(send)
+
   // A new stored value always shows. Fresh data with the same value shows it again, but not over
-  // what is being typed here: leaving one field for another writes the first while the second is typed in
+  // what is being typed here: leaving one field for another writes the first while the second is
+  // typed in. Steps of the wheel still waiting to be written keep showing too.
   useEffect(() => {
     const changed = stored !== shown.current
     shown.current = stored
+    if (settle.waiting()) return
     if (changed || committed.current || document.activeElement !== input.current) setText(stored)
     committed.current = false
-  }, [stored, fresh])
+  }, [stored, fresh]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const commit = () => {
-    const parsed = parse(text)
-    if (parsed !== null && parsed !== value) {
-      committed.current = true
-      onCommit(parsed)
-    } else setText(stored)
+    settle.cancel()
+    const parsed = parse(textRef.current)
+    if (parsed !== null) send(parsed)
+    else setText(stored)
   }
+
+  const wheelRef = useWheelStep(disabled ? null : (by) => {
+    const next = parse(format((parse(textRef.current) ?? valueRef.current) + by * step))
+    // Past either end of the range
+    if (next === null) return
+    committed.current = false
+    setText(format(next))
+    settle.hold(next)
+  }, '.setting-value')
+  const ref = useCallback((node: HTMLInputElement | null) => {
+    input.current = node
+    return wheelRef(node)
+  }, [wheelRef])
 
   return (
     <input
-      ref={input}
+      ref={ref}
       type="text"
       inputMode="decimal"
-      className="setting-input"
+      className="setting-value setting-editable"
+      style={boxWidth(chars)}
       aria-label={label}
       value={text}
       disabled={disabled}
@@ -78,31 +214,75 @@ function NumberField({ label, value, format, parse, onCommit, disabled, fresh }:
   )
 }
 
-function Select({ label, value, options, onChange }: {
+function Select({ label, chars, value, options, onChange }: {
   label: string
-  value: number | string
-  options: { value: number | string; text: string }[]
+  chars: number
+  value: number
+  options: { value: number; text: string }[]
   onChange: (n: number) => void
 }) {
+  const v = useStepped(value, onChange)
+  const latest = useRef({ v, options })
+  latest.current = { v, options }
+  // The wheel walks the list as it does everywhere in the app, but a burst is written once
+  // rather than once per notch: here every write is a bank write and an Undo step
+  const wheelRef = useCallback((node: HTMLSelectElement | null) => {
+    if (!node) return
+    const onWheel = (e: WheelEvent) => {
+      const { v, options } = latest.current
+      const by = direction(e)
+      const next = options[options.findIndex((o) => o.value === v.current()) + by]
+      // Nothing left to step to, so the wheel goes back to being the page's
+      if (!by || !next) return
+      // Also keeps the app-wide stepping from writing this notch on its own
+      e.preventDefault()
+      v.step(next.value)
+    }
+    node.addEventListener('wheel', onWheel, { passive: false })
+    return () => node.removeEventListener('wheel', onWheel)
+  }, [])
+
   return (
     <select
-      className="setting-select"
+      ref={wheelRef}
+      className="setting-value setting-editable setting-select"
+      style={boxWidth(chars)}
       aria-label={label}
-      value={value}
-      onChange={(e) => onChange(parseInt(e.target.value, 10))}
+      value={v.shown}
+      onChange={(e) => v.pick(parseInt(e.target.value, 10))}
     >
       {options.map((o) => <option key={o.value} value={o.value}>{o.text}</option>)}
     </select>
   )
 }
 
-function Checkbox({ label, checked, onChange }: {
+/**
+ * An on/off setting: YES or NO, lit when on. In Edit mode a check box covers the whole box,
+ * invisible, so a click anywhere on it switches the setting and the keyboard reaches it; the
+ * wheel or a drag switches it too, up for on.
+ */
+function Toggle({ label, on, text, isEditMode, onChange }: {
   label: string
-  checked: boolean
+  on: boolean
+  /** Shown instead of YES and NO */
+  text?: string
+  isEditMode: boolean
   onChange: (on: boolean) => void
 }) {
+  const v = useStepped(on ? 1 : 0, (n) => onChange(n === 1))
+  const wheelRef = useWheelStep(isEditMode ? (by) => {
+    const n = by > 0 ? 1 : 0
+    if (n !== v.current()) v.step(n)
+  } : null, '.setting-value')
+  const lit = v.shown === 1
+  const className = `setting-value setting-toggle${lit ? ' on' : ''}`
+  const shownText = text ?? (lit ? 'YES' : 'NO')
+  if (!isEditMode) return <Value chars={CHARS.yesNo} className={className}>{shownText}</Value>
   return (
-    <input type="checkbox" aria-label={label} checked={checked} onChange={(e) => onChange(e.target.checked)} />
+    <label ref={wheelRef} className={`${className} setting-editable`} style={boxWidth(CHARS.yesNo)}>
+      <input type="checkbox" aria-label={label} checked={lit} onChange={(e) => v.pick(e.target.checked ? 1 : 0)} />
+      {shownText}
+    </label>
   )
 }
 
@@ -126,10 +306,10 @@ export function PatternSettingsBlock({
   }))
   const partText = partOptions[raw.part]?.text ?? `Part ${raw.part + 1}`
 
-  const field = (label: string, control: ReactNode) => (
-    <div className="setting-field">
+  const field = (label: string, control: ReactNode, title?: string) => (
+    <div className="setting-field" title={title}>
       <span className="setting-label">{label}</span>
-      {control}
+      <div className="setting-controls">{control}</div>
     </div>
   )
 
@@ -137,162 +317,139 @@ export function PatternSettingsBlock({
   const speedLabel = perTrack ? 'Master speed' : 'Speed'
   const speedCode = perTrack ? raw.master_scale_per_track : raw.master_scale
 
-  const lengthControl = !isEditMode
-    ? (perTrack ? (masterInf ? 'INF' : String(raw.master_len_per_track)) : String(raw.master_len))
-    : perTrack
-      ? (
-        <>
-          <NumberField
-            fresh={pattern}
-            label="Master length"
-            value={raw.master_len_per_track ?? raw.master_len}
-            format={masterInf ? () => 'INF' : asText}
-            parse={masterParse}
-            disabled={masterInf}
-            onCommit={(steps) => onEdit({ kind: 'master_length', steps })}
-          />
-          <label className="setting-inline">
-            <Checkbox
-              label="Master length INF"
-              checked={masterInf}
-              onChange={(inf) => onEdit({ kind: 'master_length', steps: inf ? null : raw.master_len })}
-            />
-            INF
-          </label>
-        </>
-      )
-      : (
-        <NumberField
-          fresh={pattern}
-          label="Length"
-          value={raw.master_len}
-          format={asText}
-          parse={lengthParse}
-          onCommit={(steps) => onEdit({ kind: 'length', steps })}
-        />
-      )
+  const lengthControl = !perTrack
+    ? (isEditMode
+      ? <NumberField label="Length" chars={CHARS.length} value={raw.master_len} format={asText}
+          parse={lengthParse} onCommit={(steps) => onEdit({ kind: 'length', steps })} />
+      : <Value chars={CHARS.length}>{raw.master_len}</Value>)
+    : (
+      <>
+        {isEditMode
+          ? <NumberField label="Master length" chars={CHARS.length}
+              value={raw.master_len_per_track ?? raw.master_len} format={masterInf ? () => '-' : asText}
+              parse={masterParse} disabled={masterInf} onCommit={(steps) => onEdit({ kind: 'master_length', steps })} />
+          : masterInf ? na(CHARS.length) : <Value chars={CHARS.length}>{raw.master_len_per_track}</Value>}
+        <Toggle label="Master length INF" text="INF" on={masterInf} isEditMode={isEditMode}
+          onChange={(inf) => onEdit({ kind: 'master_length', steps: inf ? null : raw.master_len })} />
+      </>
+    )
 
   const speedEdit = (scale: number) =>
     onEdit(perTrack ? { kind: 'master_speed', scale } : { kind: 'speed', scale })
 
   return (
-    <div className="pattern-settings-block" data-pattern={patternIndex}>
-      <div className="pattern-settings-global">
-        {field('Part', isEditMode
-          ? <Select label="Part" value={raw.part} options={partOptions} onChange={(part) => onEdit({ kind: 'part', part })} />
-          : partText)}
-        {field('Scale mode', isEditMode
-          ? <Select label="Scale mode" value={raw.scale_mode}
-              options={[{ value: 0, text: 'NORMAL' }, { value: 1, text: 'PER TRACK' }]}
-              onChange={(m) => onEdit({ kind: 'scale_mode', per_track: m === 1 })} />
-          : (perTrack ? 'PER TRACK' : 'NORMAL'))}
-        {field(lengthLabel, lengthControl)}
-        {field(speedLabel, isEditMode
-          ? <Select label={speedLabel} value={speedCode} options={speedOptions} onChange={speedEdit} />
-          : (SPEED_LABELS[speedCode] ?? String(speedCode)))}
-        {field('Tempo', isEditMode
-          ? (
-            <NumberField
-              fresh={pattern}
-              label="Tempo"
-              value={raw.tempo_tenths}
-              format={formatTempo}
-              parse={parseTempo}
-              onCommit={(tenths) => onEdit({ kind: 'tempo', tenths })}
-            />
-          )
-          : formatTempo(raw.tempo_tenths))}
-        {!patternTempoEnabled && <span className="tempo-note">project tempo in use</span>}
-        {field('Chain', isEditMode
-          ? (
+    <Fresh.Provider value={pattern}>
+      <div className="pattern-settings-block" data-pattern={patternIndex}>
+        <div className="pattern-settings-global">
+          {field('Part', isEditMode
+            ? <Select label="Part" chars={CHARS.part} value={raw.part} options={partOptions}
+                onChange={(part) => onEdit({ kind: 'part', part })} />
+            : <Value chars={CHARS.part}>{partText}</Value>)}
+          {field('Scale mode', isEditMode
+            ? <Select label="Scale mode" chars={CHARS.scaleMode} value={raw.scale_mode}
+                options={[{ value: 0, text: 'NORMAL' }, { value: 1, text: 'PER TRACK' }]}
+                onChange={(m) => onEdit({ kind: 'scale_mode', per_track: m === 1 })} />
+            : <Value chars={CHARS.scaleMode}>{perTrack ? 'PER TRACK' : 'NORMAL'}</Value>)}
+          {field(lengthLabel, lengthControl)}
+          {field(speedLabel, isEditMode
+            ? <Select label={speedLabel} chars={CHARS.speed} value={speedCode} options={speedOptions} onChange={speedEdit} />
+            : <Value chars={CHARS.speed}>{SPEED_LABELS[speedCode] ?? String(speedCode)}</Value>)}
+          {field('Tempo', (
             <>
-              <label className="setting-inline">
-                <Checkbox
-                  label="Use project chain"
-                  checked={useProjectChain}
-                  onChange={(on) => onEdit({ kind: 'chain', value: on ? 255 : 0 })}
-                />
-                USE PRJ SET
-              </label>
-              {useProjectChain ? NA : (
-                <select
-                  className="setting-select"
-                  aria-label="Chain after"
-                  value={raw.chain}
-                  onChange={(e) => onEdit({ kind: 'chain', value: parseInt(e.target.value, 10) })}
-                >
-                  {CHAIN_VALUES.map((v) => <option key={v} value={v}>{formatChainAfter(v)}</option>)}
-                </select>
-              )}
+              {isEditMode
+                ? <NumberField label="Tempo" chars={CHARS.tempo} value={raw.tempo_tenths}
+                    format={formatTempo} parse={parseTempo} step={10} onCommit={(tenths) => onEdit({ kind: 'tempo', tenths })} />
+                : <Value chars={CHARS.tempo}>{formatTempo(raw.tempo_tenths)}</Value>}
+              <i
+                className={`fa-solid ${patternTempoEnabled ? 'fa-table-cells pattern' : 'fa-folder'} tempo-source`}
+                aria-hidden="true"
+              />
             </>
-          )
-          : (useProjectChain ? 'USE PRJ SET' : formatChainAfter(raw.chain)))}
-      </div>
-
-      <table className="pattern-settings-table">
-        <thead>
-          <tr>
-            <th>Track</th>
-            {perTrack && <th>Len</th>}
-            {perTrack && <th>Speed</th>}
-            <th>Swing</th>
-            <th>Start silent</th>
-            <th>Plays free</th>
-            <th>1-shot trk</th>
-            <th>Trig mode</th>
-            <th>Trig quant</th>
-          </tr>
-        </thead>
-        <tbody>
-          {trackIndices.map((t) => {
-            const track = pattern.tracks[t]
-            if (!track) return null
-            const s = track.raw_settings
-            const name = t < 8 ? `T${t + 1}` : `M${t - 7}`
-            const on = s.plays_free
-            return (
-              <tr key={t}>
-                <td><TrackBadge trackId={t} /></td>
-                {perTrack && <td>{isEditMode
-                  ? <NumberField fresh={pattern} label={`Len ${name}`} value={s.per_track_len} format={asText} parse={lengthParse}
-                      onCommit={(steps) => onEdit({ kind: 'track_length', track: t, steps })} />
-                  : s.per_track_len}</td>}
-                {perTrack && <td>{isEditMode
-                  ? <Select label={`Speed ${name}`} value={s.per_track_scale} options={speedOptions}
-                      onChange={(scale) => onEdit({ kind: 'track_speed', track: t, scale })} />
-                  : (SPEED_LABELS[s.per_track_scale] ?? s.per_track_scale)}</td>}
-                <td>{isEditMode
-                  ? <NumberField fresh={pattern} label={`Swing ${name}`} value={s.swing + 50} format={asText} parse={swingParse}
-                      onCommit={(n) => onEdit({ kind: 'swing', track: t, amount: n - 50 })} />
-                  : s.swing + 50}</td>
-                <td>{isEditMode
-                  ? <Select label={`Start silent ${name}`} value={s.start_silent}
-                      options={START_SILENT_OPTIONS.map((o) => ({ value: o.code, text: o.label }))}
-                      onChange={(value) => onEdit({ kind: 'start_silent', track: t, value })} />
-                  : (START_SILENT_OPTIONS.find((o) => o.code === s.start_silent)?.label ?? s.start_silent)}</td>
-                <td>{isEditMode
-                  ? <Checkbox label={`Plays free ${name}`} checked={on}
-                      onChange={(v) => onEdit({ kind: 'plays_free', track: t, on: v })} />
-                  : (on ? 'YES' : 'NO')}</td>
-                <td>{!on ? NA : isEditMode
-                  ? <Checkbox label={`1-shot trk ${name}`} checked={s.oneshot_trk}
-                      onChange={(v) => onEdit({ kind: 'oneshot_track', track: t, on: v })} />
-                  : (s.oneshot_trk ? 'YES' : 'NO')}</td>
-                <td>{!on ? NA : isEditMode
-                  ? <Select label={`Trig mode ${name}`} value={s.trig_mode}
-                      options={TRIG_MODE_LABELS.map((text, i) => ({ value: i, text }))}
-                      onChange={(mode) => onEdit({ kind: 'trig_mode', track: t, mode })} />
-                  : (TRIG_MODE_LABELS[s.trig_mode] ?? s.trig_mode)}</td>
-                <td>{!on ? NA : isEditMode
-                  ? <Select label={`Trig quant ${name}`} value={s.trig_quant}
-                      options={TRIG_QUANT_OPTIONS.map((o) => ({ value: o.code, text: o.label }))}
-                      onChange={(quant) => onEdit({ kind: 'trig_quant', track: t, quant })} />
-                  : (TRIG_QUANT_OPTIONS.find((o) => o.code === s.trig_quant)?.label ?? s.trig_quant)}</td>
-              </tr>
+          ), patternTempoEnabled
+            ? 'Pattern tempo in use: the pattern plays at this tempo'
+            : 'Project tempo in use: the pattern keeps this tempo but plays at the project tempo')}
+          {field('Use prj set', (
+            <Toggle label="Use project chain" on={useProjectChain} isEditMode={isEditMode}
+              onChange={(on) => onEdit({ kind: 'chain', value: on ? 255 : 0 })} />
+          ))}
+          {field('Chain after', useProjectChain ? na(CHARS.chainAfter) : isEditMode
+            ? (
+              <Select label="Chain after" chars={CHARS.chainAfter} value={raw.chain}
+                options={CHAIN_VALUES.map((v) => ({ value: v, text: formatChainAfter(v) }))}
+                onChange={(value) => onEdit({ kind: 'chain', value })} />
             )
-          })}
-        </tbody>
-      </table>
-    </div>
+            : <Value chars={CHARS.chainAfter}>{formatChainAfter(raw.chain)}</Value>)}
+        </div>
+
+        <div className="pattern-settings-tracks">
+          <table className="pattern-settings-table">
+            <thead>
+              <tr>
+                <th>Track</th>
+                {perTrack && <th>Len</th>}
+                {perTrack && <th>Speed</th>}
+                <th>Swing</th>
+                <th>Start silent</th>
+                <th>Plays free</th>
+                <th>1-shot trk</th>
+                <th>Trig mode</th>
+                <th>Trig quant</th>
+              </tr>
+            </thead>
+            <tbody>
+              {trackIndices.map((t) => {
+                const track = pattern.tracks[t]
+                if (!track) return null
+                const s = track.raw_settings
+                const name = t < 8 ? `T${t + 1}` : `M${t - 7}`
+                const on = s.plays_free
+                return (
+                  <tr key={t}>
+                    <td><TrackBadge trackId={t} /></td>
+                    {perTrack && <td>{isEditMode
+                      ? <NumberField label={`Len ${name}`} chars={CHARS.steps} value={s.per_track_len}
+                          format={asText} parse={lengthParse} onCommit={(steps) => onEdit({ kind: 'track_length', track: t, steps })} />
+                      : <Value chars={CHARS.steps}>{s.per_track_len}</Value>}</td>}
+                    {perTrack && <td>{isEditMode
+                      ? <Select label={`Speed ${name}`} chars={CHARS.speed} value={s.per_track_scale} options={speedOptions}
+                          onChange={(scale) => onEdit({ kind: 'track_speed', track: t, scale })} />
+                      : <Value chars={CHARS.speed}>{SPEED_LABELS[s.per_track_scale] ?? s.per_track_scale}</Value>}</td>}
+                    <td>{isEditMode
+                      ? <NumberField label={`Swing ${name}`} chars={CHARS.steps} value={s.swing + 50}
+                          format={asText} parse={swingParse} onCommit={(n) => onEdit({ kind: 'swing', track: t, amount: n - 50 })} />
+                      : <Value chars={CHARS.steps}>{s.swing + 50}</Value>}</td>
+                    <td>{isEditMode
+                      ? <Select label={`Start silent ${name}`} chars={CHARS.startSilent} value={s.start_silent}
+                          options={START_SILENT_OPTIONS.map((o) => ({ value: o.code, text: o.label }))}
+                          onChange={(value) => onEdit({ kind: 'start_silent', track: t, value })} />
+                      : <Value chars={CHARS.startSilent}>
+                          {START_SILENT_OPTIONS.find((o) => o.code === s.start_silent)?.label ?? s.start_silent}
+                        </Value>}</td>
+                    <td><Toggle label={`Plays free ${name}`} on={on} isEditMode={isEditMode}
+                      onChange={(v) => onEdit({ kind: 'plays_free', track: t, on: v })} /></td>
+                    <td>{!on ? na(CHARS.yesNo) : (
+                      <Toggle label={`1-shot trk ${name}`} on={s.oneshot_trk} isEditMode={isEditMode}
+                        onChange={(v) => onEdit({ kind: 'oneshot_track', track: t, on: v })} />
+                    )}</td>
+                    <td>{!on ? na(CHARS.trigMode) : isEditMode
+                      ? <Select label={`Trig mode ${name}`} chars={CHARS.trigMode} value={s.trig_mode}
+                          options={TRIG_MODE_LABELS.map((text, i) => ({ value: i, text }))}
+                          onChange={(mode) => onEdit({ kind: 'trig_mode', track: t, mode })} />
+                      : <Value chars={CHARS.trigMode}>{TRIG_MODE_LABELS[s.trig_mode] ?? s.trig_mode}</Value>}</td>
+                    <td>{!on ? na(CHARS.trigQuant) : isEditMode
+                      ? <Select label={`Trig quant ${name}`} chars={CHARS.trigQuant} value={s.trig_quant}
+                          options={TRIG_QUANT_OPTIONS.map((o) => ({ value: o.code, text: o.label }))}
+                          onChange={(quant) => onEdit({ kind: 'trig_quant', track: t, quant })} />
+                      : <Value chars={CHARS.trigQuant}>
+                          {TRIG_QUANT_OPTIONS.find((o) => o.code === s.trig_quant)?.label ?? s.trig_quant}
+                        </Value>}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </Fresh.Provider>
   )
 }

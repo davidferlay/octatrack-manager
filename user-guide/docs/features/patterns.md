@@ -114,11 +114,11 @@ The pattern row shows:
 
 - Part: The part the pattern is linked to, with its name when it has one
 - Scale mode: NORMAL or PER TRACK
-- Length and Speed: In NORMAL scale mode, the length in steps and the speed multiplier. In PER TRACK scale mode they become Master length (a step count, or INF) and Master speed
-- Tempo: The pattern's own tempo, shown cut to one decimal as the device shows it. While the project is in PROJECT tempo mode, a dimmed "project tempo in use" note sits next to it
-- Chain: USE PRJ SET, or the pattern's own CHAIN AFTER value
+- Length and Speed: In NORMAL scale mode, the length in steps and the speed multiplier. In PER TRACK scale mode they become Master length and Master speed. Master length is a step count with an INF box next to it; while INF is lit, the step count reads a dimmed "-"
+- Tempo: The pattern's own tempo, shown cut to one decimal as the device shows it. The icon next to it shows which tempo plays: a dimmed folder while the project is in PROJECT tempo mode, where the pattern keeps its tempo but plays at the project's, and a lit step grid in PATTERN tempo mode. Hovering the tempo says which one is in use
+- Use prj set and Chain after: YES when the pattern follows the project's CHAIN AFTER setting, its own Chain after value then reads a dimmed "-"; NO with the pattern's own Chain after value
 
-The table below it has one row per displayed track, following the Track selector (T1 to T8, M1 to M8, or a single track):
+The track table sits beside the pattern row when the window is wide enough and below it otherwise. It has one row per displayed track, following the Track selector (T1 to T8, M1 to M8, or a single track):
 
 - Len and Speed: PER TRACK scale mode only
 - Swing: 50 to 80
@@ -126,11 +126,13 @@ The table below it has one row per displayed track, following the Track selector
 - Plays free: YES or NO
 - 1-shot trk, Trig mode and Trig quant: Only apply while Plays free is on; otherwise their cells show a dimmed "-". The stored values are kept when Plays free is switched off
 
-Settings are stored per pattern, so each pattern shows its own.
+On/off values read YES or NO, YES lit in orange. Settings are stored per pattern, so each pattern shows its own.
 
 ### Editing patterns
 
-In Edit mode, every value of the block becomes a control: a list for choices, a check box for on/off values, and a number field for lengths, swing and tempo (the tempo takes at most one decimal). A number field writes when Enter is pressed or when the field is left; a value that is out of range or cannot be read is dropped and the stored value is shown again.
+In Edit mode, every value of the block becomes a control in the same place and at the same size, so nothing moves when switching between View and Edit mode. The controls get an amber border: a list for choices, a YES/NO box that switches with a click for on/off values, and a number field for lengths, swing and tempo (the tempo takes at most one decimal). A number field writes when Enter is pressed or when the field is left; a value that is out of range or cannot be read is dropped and the stored value is shown again.
+
+As in the Parts editor, the scroll wheel over a control steps its value, up for more, and so does a drag up or down on a number field or a YES/NO box. The tempo steps a whole BPM at a time and keeps its tenth. Each step shows at once; only the last value is written, once the wheel or the drag has rested for half a second, so a burst of steps is one write and one Undo step.
 
 - Each change is written to the bank file at once, with no Apply or Cancel
 - Each change is one step in Undo and Redo, as for Parts and Scenes edits, see [Undo / Redo](./undo-redo.md)

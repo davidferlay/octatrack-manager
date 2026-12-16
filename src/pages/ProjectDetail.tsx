@@ -2019,7 +2019,7 @@ export function ProjectDetail() {
                   {/* PROJECT or PATTERN tempo mode: one setting for the whole project */}
                   {isEditMode ? (
                     <select
-                      className="setting-select"
+                      className="setting-value setting-editable setting-select tempo-mode"
                       aria-label="Tempo mode"
                       title={TEMPO_MODE_TITLE}
                       value={metadata.pattern_tempo_enabled ? 'pattern' : 'project'}
@@ -2029,7 +2029,7 @@ export function ProjectDetail() {
                       <option value="pattern">Tempo: Pattern</option>
                     </select>
                   ) : (
-                    <span className="toggle-label" aria-label="Tempo mode" title={TEMPO_MODE_TITLE}>
+                    <span className="setting-value tempo-mode" aria-label="Tempo mode" title={TEMPO_MODE_TITLE}>
                       {metadata.pattern_tempo_enabled ? 'Tempo: Pattern' : 'Tempo: Project'}
                     </span>
                   )}

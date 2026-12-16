@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { PatternSettingsBlock } from './PatternSettingsBlock'
 import type { Pattern, TrackInfo, PatternSettingsRaw, TrackSettingsRaw } from '../context/ProjectsContext'
@@ -56,6 +56,113 @@ describe('PatternSettingsBlock', () => {
     expect(view.container.querySelector('.pattern-settings-block')).toHaveAttribute('data-pattern', '3')
   })
 
+  it('View and Edit mode draw the same value boxes, so switching moves nothing', () => {
+    const boxes = (edit: boolean, pattern: Pattern) => {
+      const { view } = setup(pattern, { edit, tempo: false })
+      const widths = [...view.container.querySelectorAll<HTMLElement>('.setting-value')].map((e) => e.style.width)
+      view.unmount()
+      return widths
+    }
+    for (const pattern of [
+      makePattern(),
+      makePattern({ scale_mode: 1, chain: 255, master_len_per_track: null }, { plays_free: false }),
+    ]) {
+      const view = boxes(false, pattern)
+      expect(view.length).toBeGreaterThan(10)
+      expect(view.every((w) => w.startsWith('calc('))).toBe(true)
+      expect(boxes(true, pattern)).toEqual(view)
+    }
+  })
+
+  it('on/off settings read YES or NO in Edit mode too, and the box switches them', async () => {
+    const { onEdit, user } = setup(makePattern({}, { plays_free: true, oneshot_trk: false }))
+    const box = screen.getByLabelText('1-shot trk T1')
+    expect(box.closest('.setting-toggle')).toHaveTextContent('NO')
+    expect(screen.getByLabelText('Plays free T1').closest('.setting-toggle')).toHaveTextContent('YES')
+    await user.click(box.closest('.setting-toggle') as HTMLElement)
+    expect(onEdit).toHaveBeenCalledWith({ kind: 'oneshot_track', track: 0, on: true })
+  })
+
+  describe('the wheel, as in the Parts editor', () => {
+    const props = { patternIndex: 0, trackIndices: [0], partNames: ['', '', '', ''], patternTempoEnabled: true }
+    const up = (el: HTMLElement, times = 1) => { for (let i = 0; i < times; i++) fireEvent.wheel(el, { deltaY: -100 }) }
+    const down = (el: HTMLElement) => fireEvent.wheel(el, { deltaY: 100 })
+    const rest = () => act(() => { vi.advanceTimersByTime(500) })
+    const draw = (pattern = makePattern()) => {
+      const onEdit = vi.fn()
+      const view = render(<PatternSettingsBlock pattern={pattern} isEditMode onEdit={onEdit} {...props} />)
+      return { onEdit, view }
+    }
+    beforeEach(() => { vi.useFakeTimers() })
+    afterEach(() => { vi.useRealTimers() })
+
+    it('steps a number field at once and writes only the last value, once the steps rest', () => {
+      const { onEdit } = draw()
+      const swing = screen.getByLabelText('Swing T1')
+      up(swing, 3)
+      expect(swing).toHaveValue('53')
+      expect(onEdit).not.toHaveBeenCalled()
+      rest()
+      expect(onEdit).toHaveBeenCalledTimes(1)
+      expect(onEdit).toHaveBeenCalledWith({ kind: 'swing', track: 0, amount: 3 })
+    })
+
+    it('steps the tempo a whole BPM and keeps the tenth', () => {
+      const { onEdit } = draw(makePattern({ tempo_tenths: 1215 }))
+      down(screen.getByLabelText('Tempo'))
+      expect(screen.getByLabelText('Tempo')).toHaveValue('120.5')
+      rest()
+      expect(onEdit).toHaveBeenCalledWith({ kind: 'tempo', tenths: 1205 })
+    })
+
+    it('stops at the end of the range', () => {
+      const { onEdit } = draw(makePattern({}, { swing: 30 }))
+      up(screen.getByLabelText('Swing T1'))
+      expect(screen.getByLabelText('Swing T1')).toHaveValue('80')
+      rest()
+      expect(onEdit).not.toHaveBeenCalled()
+    })
+
+    it('walks a list and writes the last entry once', () => {
+      const { onEdit } = draw()
+      const part = screen.getByLabelText('Part')
+      up(part, 2)
+      expect(part).toHaveValue('2')
+      rest()
+      expect(onEdit).toHaveBeenCalledTimes(1)
+      expect(onEdit).toHaveBeenCalledWith({ kind: 'part', part: 2 })
+    })
+
+    it('a pick from the list writes at once and drops the steps still waiting', () => {
+      const { onEdit } = draw()
+      const speed = screen.getByLabelText('Speed')
+      up(speed)
+      fireEvent.change(speed, { target: { value: '5' } })
+      expect(onEdit).toHaveBeenCalledWith({ kind: 'speed', scale: 5 })
+      rest()
+      expect(onEdit).toHaveBeenCalledTimes(1)
+    })
+
+    it('switches YES and NO: up is YES', () => {
+      const { onEdit } = draw(makePattern({}, { plays_free: true }))
+      const box = screen.getByLabelText('Plays free T1')
+      up(box)
+      rest()
+      expect(onEdit).not.toHaveBeenCalled()
+      down(box)
+      expect(box.closest('.setting-toggle')).toHaveTextContent('NO')
+      rest()
+      expect(onEdit).toHaveBeenCalledWith({ kind: 'plays_free', track: 0, on: false })
+    })
+
+    it('leaving Edit mode writes the steps still waiting', () => {
+      const { onEdit, view } = draw()
+      up(screen.getByLabelText('Length'))
+      view.rerender(<PatternSettingsBlock pattern={makePattern()} isEditMode={false} onEdit={onEdit} {...props} />)
+      expect(onEdit).toHaveBeenCalledWith({ kind: 'length', steps: 17 })
+    })
+  })
+
   it('sends a part edit', async () => {
     const { onEdit, user } = setup(makePattern())
     const select = screen.getByLabelText('Part')
@@ -95,13 +202,15 @@ describe('PatternSettingsBlock', () => {
     expect(input).toHaveValue('120.0')
   })
 
-  it('shows the project tempo note while PROJECT tempo is in use', () => {
+  it('the tempo icon shows which tempo plays, and the hover says it', () => {
     const { view } = setup(makePattern(), { tempo: false })
-    expect(view.container.querySelector('.tempo-note')).toHaveTextContent('project tempo in use')
-    expect(screen.getByLabelText('Tempo')).toBeInTheDocument()
+    const field = () => screen.getByLabelText('Tempo').closest('.setting-field') as HTMLElement
+    expect(field()).toHaveAttribute('title', expect.stringMatching(/^Project tempo in use/))
+    expect(field().querySelector('.tempo-source')).toHaveClass('fa-folder')
     view.unmount()
-    const again = setup(makePattern(), { tempo: true })
-    expect(again.view.container.querySelector('.tempo-note')).toBeNull()
+    setup(makePattern(), { tempo: true })
+    expect(field()).toHaveAttribute('title', expect.stringMatching(/^Pattern tempo in use/))
+    expect(field().querySelector('.tempo-source')).toHaveClass('fa-table-cells')
   })
 
   it('PER TRACK swaps in master length and the Len and Speed columns', async () => {

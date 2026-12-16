@@ -13,7 +13,7 @@ import { useCallback, useRef } from 'react';
  */
 
 /** Which way a wheel event is asking to go: 1 for the next value, -1 for the previous. */
-function direction(e: WheelEvent): 1 | -1 | 0 {
+export function direction(e: WheelEvent): 1 | -1 | 0 {
   const delta = e.deltaY || e.deltaX;
   if (!delta) return 0;
   return delta < 0 ? 1 : -1;
