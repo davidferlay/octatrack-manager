@@ -2417,7 +2417,7 @@ mod tests {
     mod pattern_edit_commands {
         use super::*;
         use crate::pattern_edit::PatternEdit;
-        use crate::project_reader::tests::TestProject;
+        use crate::project_reader::tests::{pattern_block_starts, TestProject};
         use ot_tools_io::OctatrackFileIO;
 
         fn bank_bytes(project: &TestProject) -> Vec<u8> {
@@ -2434,7 +2434,20 @@ mod tests {
             )
             .unwrap();
             assert_eq!(bank.patterns.0[2].part_assignment, 1);
-            assert_ne!(bank_bytes(&project), before);
+            let after = bank_bytes(&project);
+            assert_eq!(after.len(), before.len());
+            // Only the Part byte (5 bytes before pattern 3's block end) and the checksum move
+            let starts = pattern_block_starts(&before);
+            let part_at = starts[2] + (starts[1] - starts[0]) - 5;
+            let n = after.len();
+            let diff: Vec<usize> = (0..n).filter(|&i| before[i] != after[i]).collect();
+            assert_eq!(after[part_at], 1);
+            assert!(diff.contains(&part_at));
+            assert!(diff.iter().all(|&i| i == part_at || i >= n - 2), "{diff:?}");
+            // The checksum bytes hold what the bank computes
+            let checksum = bank.calculate_checksum().unwrap();
+            assert_eq!(bank.checksum, checksum);
+            assert_eq!(after[n - 2..], checksum.to_le_bytes());
             assert!(write_history::undo(&project.path).unwrap().is_some());
             assert_eq!(bank_bytes(&project), before);
         }
