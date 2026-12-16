@@ -5588,6 +5588,63 @@ th.col-usage .header-content .sort-indicator {
   color: var(--elektron-orange);
 }
 
+/* An opened import package: the destination field's look and hover, which
+   here hints at its right-click path menu. Only the Remove label clicks. */
+.tools-package-row {
+  margin-top: 0.5rem;
+  cursor: context-menu;
+}
+
+.tools-package-row:hover .tools-destination-browse-label {
+  color: var(--elektron-text-secondary);
+}
+
+.tools-package-remove {
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+.tools-package-row .tools-package-remove:hover:not(:disabled) {
+  color: var(--elektron-orange);
+}
+
+/* Export success: "Exported N banks to", the folder, one line per package */
+.modal-body p.export-status-message {
+  margin-bottom: 0.25rem;
+}
+
+.modal-body p.export-status-dir {
+  font-size: 0.9rem;
+  color: var(--elektron-text-secondary);
+  overflow-wrap: anywhere;
+  cursor: context-menu;
+}
+
+.modal-body p.export-status-file {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+  cursor: context-menu;
+}
+
+.modal-body p.export-status-file:last-child {
+  margin-bottom: 0;
+}
+
+.modal-body p.export-status-file i {
+  color: var(--elektron-text-secondary);
+}
+
+.tools-package-remove:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
 /* Project Selector Modal */
 .modal-content.project-selector-modal {
   max-width: 950px;

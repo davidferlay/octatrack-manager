@@ -14,6 +14,8 @@ export interface ExportImportPanelProps {
   loadedBankIndices: Set<number>;
   onBankUpdated?: (bankIndex: number) => void;
   onProjectRefresh?: () => void;
+  /** ToolsPanel's Copy path / Open in file explorer menu. */
+  onPathContextMenu?: (path: string, isDirectory?: boolean) => (e: React.MouseEvent) => void;
 }
 
 interface ExportedPackage {
@@ -27,6 +29,8 @@ interface BankPackage {
   project_path: string;
   name: string;
   temp: boolean;
+  /** What the user opened, the zip or the folder: set here, not by the backend. */
+  source: string;
 }
 
 interface PackageValidation {
@@ -42,7 +46,8 @@ interface PackageValidation {
 
 type Mode = "export" | "import";
 type SlotPlacement = "keep_position" | "stack_from_first";
-type Status = { kind: "ok" | "error"; message: string };
+/** dir and files: an export's destination folder and package paths, listed under the message. */
+type Status = { kind: "ok" | "error"; message: string; dir?: string; files?: string[] };
 
 const DIR_KEY = "otm-export-dir";
 const ZIP_KEY = "otm-export-zip";
@@ -64,10 +69,11 @@ function describeValidation(v: PackageValidation): string {
     v.flex_needed > 0 ? `${v.flex_needed} Flex` : null,
   ].filter(Boolean).join(", ");
   const dedup = v.static_dedup + v.flex_dedup;
-  return `${total} slot${total !== 1 ? "s" : ""} to copy${kinds ? ` (${kinds})` : ""}${dedup > 0 ? ` - ${dedup} already in destination and reused` : ""}`;
+  // Import only ever takes the package's Bank A (an export writes its bank there).
+  return `Bank A + ${total} slot${total !== 1 ? "s" : ""} to copy${kinds ? ` (${kinds})` : ""}${dedup > 0 ? ` - ${dedup} already in destination and reused` : ""}`;
 }
 
-export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBankUpdated, onProjectRefresh }: ExportImportPanelProps) {
+export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBankUpdated, onProjectRefresh, onPathContextMenu }: ExportImportPanelProps) {
   const [mode, setMode] = useState<Mode>("export");
   const [bankSelection, setBankSelection] = useState<SelectionState>({ selection: [], anchor: null });
   const [destDir, setDestDir] = useState<string>(() => localStorage.getItem(DIR_KEY) ?? "");
@@ -180,7 +186,9 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
       });
       setStatus({
         kind: "ok",
-        message: `Exported ${packages.length} bank(s):\n${packages.map((p) => p.path).join("\n")}`,
+        message: `Exported ${packages.length} bank${packages.length === 1 ? "" : "s"} to`,
+        dir: destDir,
+        files: packages.map((p) => p.path),
       });
     } catch (e) {
       setStatus({ kind: "error", message: String(e) });
@@ -207,7 +215,7 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
     const opened: BankPackage[] = [];
     for (const path of paths) {
       try {
-        opened.push(await invoke<BankPackage>("open_bank_package", { path }));
+        opened.push({ ...(await invoke<Omit<BankPackage, "source">>("open_bank_package", { path })), source: path });
       } catch (e) {
         errors.push(`${path}: ${String(e)}`);
       }
@@ -215,7 +223,6 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
     setOpenErrors(errors);
     if (opened.length > 0) {
       setPackages((prev) => [...prev, ...opened]);
-      setDestSelection({ selection: [], anchor: null });
     }
     setStatus(null);
   }
@@ -235,13 +242,26 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
     const pkg = packages[index];
     if (pkg.temp) invoke("discard_bank_package", { projectPath: pkg.project_path }).catch(() => {});
     setPackages((prev) => prev.filter((_, i) => i !== index));
-    setDestSelection({ selection: [], anchor: null });
     setStatus(null);
   }
 
   // One package: free multi-select. Several: a run of `count` consecutive banks.
-  const runFits = (start: number) =>
-    start + count <= 16 && Array.from({ length: count }, (_, i) => start + i).every((i) => loadedBankIndices.has(i));
+  const runFits = (start: number, n = count) =>
+    start + n <= 16 && Array.from({ length: n }, (_, i) => start + i).every((i) => loadedBankIndices.has(i));
+
+  // Opening or removing packages preselects one bank per package: from the
+  // current start if the run still fits there, else from the first bank it fits.
+  useEffect(() => {
+    setDestSelection((prev) => {
+      const preferred = prev.anchor ?? 0;
+      const start = count === 0 ? -1 : runFits(preferred) ? preferred : [...Array(16).keys()].find((i) => runFits(i)) ?? -1;
+      return start < 0
+        ? { selection: [], anchor: null }
+        : { selection: Array.from({ length: count }, (_, i) => start + i), anchor: start };
+    });
+    // Only a change in the number of packages moves the selection.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [count]);
 
   function clickDestBank(idx: number, e: React.MouseEvent) {
     setStatus(null);
@@ -329,7 +349,7 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
       setPackages([]);
       setOpenErrors([]);
       setDestSelection({ selection: [], anchor: null });
-      setStatus({ kind: "ok", message: `Imported ${imported} bank(s)` });
+      setStatus({ kind: "ok", message: `Imported ${imported} bank${imported === 1 ? "" : "s"}: ${destIndices.map(bankLetter).join(", ")}` });
     } catch (e) {
       setStatus({ kind: "error", message: String(e) });
     } finally {
@@ -394,9 +414,14 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
                 <button type="button" className="tools-toggle-btn" disabled={isExecuting} onClick={() => pickPackages(true)}>Open folder...</button>
               </div>
               {packages.map((p, i) => (
-                <div className="tools-hint" key={`${p.project_path}-${i}`}>
-                  <span>{p.name}</span>{" "}
-                  <button type="button" className="tools-toggle-btn" aria-label={`Remove ${p.name}`} title="Remove" disabled={isExecuting} onClick={() => removePackage(i)}>x</button>
+                <div key={`${p.project_path}-${i}`}>
+                  <div className="tools-project-selector-btn tools-package-row" title={p.source} onContextMenu={onPathContextMenu?.(p.source, !p.temp)}>
+                    <span className="tools-destination-path">{p.name}</span>
+                    <button type="button" className="tools-destination-browse-label tools-package-remove" aria-label={`Remove ${p.name}`} title="Remove" disabled={isExecuting} onClick={() => removePackage(i)}>
+                      <i className="fas fa-times"></i>
+                      Remove
+                    </button>
+                  </div>
                   {validations[p.project_path] && (
                     <div className={`tools-validation-status ${validations[p.project_path].is_valid && !validations[p.project_path].flex_memory_warning ? "valid" : "invalid"}`}>
                       {describeValidation(validations[p.project_path])}
@@ -484,7 +509,7 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
 
             <div className="tools-field">
               <label>Destination folder</label>
-              <button type="button" className="tools-project-selector-btn" aria-label="Destination folder" title={destDir || "Browse..."} disabled={isExecuting} onClick={pickFolder}>
+              <button type="button" className="tools-project-selector-btn" aria-label="Destination folder" title={destDir || "Browse..."} disabled={isExecuting} onClick={pickFolder} onContextMenu={destDir ? onPathContextMenu?.(destDir, true) : undefined}>
                 <span className="tools-destination-path">{destDir || "Choose a destination folder..."}</span>
                 <span className="tools-destination-browse-label">
                   <i className="fas fa-folder-open"></i>
@@ -562,7 +587,16 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
               <button className="modal-close" onClick={() => setStatus(null)}>×</button>
             </div>
             <div className="modal-body">
-              <p style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{status.message}</p>
+              <p className={status.dir ? "export-status-message" : undefined} style={{ overflowWrap: "anywhere" }}>{status.message}</p>
+              {status.dir && (
+                <p className="export-status-dir" onContextMenu={onPathContextMenu?.(status.dir, true)}>{status.dir}</p>
+              )}
+              {status.files?.map((f) => (
+                <p className="export-status-file" key={f} title={f} onContextMenu={onPathContextMenu?.(f, !f.endsWith(".zip"))}>
+                  <i className={`fas ${f.endsWith(".zip") ? "fa-file-archive" : "fa-folder"}`}></i>
+                  {f.split(/[\\/]/).pop()}
+                </p>
+              ))}
             </div>
           </div>
         </div>
@@ -575,7 +609,8 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
               <h3>Import</h3>
             </div>
             <div className="modal-body">
-              <p>Replace {destIndices.length > 0 ? `Bank ${destIndices.map(bankLetter).join(", ")}` : "the selected banks"} with the imported banks? This cannot be undone (a backup is made).</p>
+              <p>Replace {destIndices.length > 0 ? `Bank ${destIndices.map(bankLetter).join(", ")}` : "the selected banks"} with the imported {count === 1 ? "bank" : "banks"}?</p>
+              <p style={{ fontSize: "0.95rem", fontStyle: "italic", color: "var(--elektron-text-secondary)" }}>This cannot be undone.<br />A backup will be available in project directory.</p>
             </div>
             <div className="modal-footer">
               <div className="modal-buttons-row">

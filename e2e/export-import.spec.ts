@@ -103,9 +103,18 @@ test.describe('Tools Tab - Export / Import', () => {
     await page.getByRole('button', { name: /Destination folder/ }).click()
     await expect(page.getByText('/backups', { exact: true })).toBeVisible()
     await page.getByRole('button', { name: /Execute/ }).click()
-    await expect(page.getByText('/backups/TestProject_B_16Dec2026-120000')).toBeVisible()
+    await expect(page.getByText('Exported 1 bank to')).toBeVisible()
+    await expect(page.locator('.export-status-file')).toHaveText('TestProject_B_16Dec2026-120000')
     const args = await page.evaluate(() => (window as any).__exportArgs__)
     expect(args).toEqual({ sourceProject: '/test/project', bankIndices: [1], destDir: '/backups', zip: false })
+  })
+
+  test('right-click on an opened package shows the path menu', async ({ page }) => {
+    await page.getByRole('button', { name: 'Import', exact: true }).click()
+    await page.getByRole('button', { name: /Open \.zip/ }).click()
+    await page.locator('.tools-package-row').click({ button: 'right' })
+    await expect(page.locator('.context-menu')).toContainText('Open in file explorer')
+    await expect(page.locator('.context-menu')).toContainText('Copy file path')
   })
 
   test('imports a package into bank C', async ({ page }) => {
@@ -114,9 +123,10 @@ test.describe('Tools Tab - Export / Import', () => {
     await expect(page.getByText('TestProject_A_16Dec2026-120000')).toBeVisible()
     await page.locator('.bank-btn', { hasText: /^C$/ }).click()
     await page.getByRole('button', { name: /Execute/ }).click()
-    await expect(page.getByText('Replace Bank C with the imported banks? This cannot be undone (a backup is made).')).toBeVisible()
+    await expect(page.getByText('Replace Bank C with the imported bank?')).toBeVisible()
+    await expect(page.getByText(/^This cannot be undone\.\s*A backup will be available in project directory\.$/)).toBeVisible()
     await page.locator('.modal-button.primary').click()
-    await expect(page.getByText('Imported 1 bank(s)')).toBeVisible()
+    await expect(page.getByText('Imported 1 bank: C')).toBeVisible()
     const args = await page.evaluate(() => (window as any).__copyArgs__)
     expect(args.sourceProject).toBe('/tmp/pkg_proj')
     expect(args.destBankIndices).toEqual([2])

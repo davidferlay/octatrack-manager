@@ -1509,6 +1509,7 @@ export function ToolsPanel({ projectPath, projectName, banks, loadedBankIndices,
           loadedBankIndices={loadedBankIndices}
           onBankUpdated={onBankUpdated}
           onProjectRefresh={onProjectRefresh}
+          onPathContextMenu={openPathMenu}
         />
       )}
 

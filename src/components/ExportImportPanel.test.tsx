@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
@@ -57,6 +57,8 @@ beforeEach(() => {
 function renderPanel() {
   const onBankUpdated = vi.fn()
   const onProjectRefresh = vi.fn()
+  const pathMenuHandler = vi.fn()
+  const onPathContextMenu = vi.fn((_path: string, _isDirectory?: boolean) => pathMenuHandler)
   const view = render(
     <ExportImportPanel
       projectPath="/set/MyProject"
@@ -64,9 +66,10 @@ function renderPanel() {
       loadedBankIndices={new Set([0, 1, 2, 3])}
       onBankUpdated={onBankUpdated}
       onProjectRefresh={onProjectRefresh}
+      onPathContextMenu={onPathContextMenu}
     />
   )
-  return { onBankUpdated, onProjectRefresh, ...view }
+  return { onBankUpdated, onProjectRefresh, onPathContextMenu, pathMenuHandler, ...view }
 }
 
 const callsOf = (cmd: string) => mockInvoke.mock.calls.filter((c) => c[0] === cmd)
@@ -101,7 +104,7 @@ describe('ExportImportPanel', () => {
     await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith('export_banks', {
       sourceProject: '/set/MyProject', bankIndices: [0, 2], destDir: '/backups', zip: false,
     }))
-    expect(await screen.findByText(/\/backups\/MyProject_A_x/)).toBeInTheDocument()
+    expect(await screen.findByText('MyProject_A_x')).toHaveAttribute('title', '/backups/MyProject_A_x')
     expect(localStorage.getItem('otm-export-dir')).toBe('/backups')
   })
 
@@ -169,6 +172,9 @@ describe('ExportImportPanel', () => {
     await waitFor(() => expect(screen.getByText('/backups')).toBeInTheDocument())
     await user.click(screen.getByRole('button', { name: /Execute/ }))
     expect(await screen.findByRole('heading', { name: 'Success' })).toBeInTheDocument()
+    expect(screen.getByText('Exported 1 bank to')).toBeInTheDocument()
+    expect(document.querySelector('.export-status-dir')).toHaveTextContent('/backups')
+    expect(document.querySelector('.export-status-file')).toHaveTextContent(/^MyProject_A_x$/)
     await user.click(screen.getByRole('button', { name: '×' }))
     expect(screen.queryByText(/Exported 1 bank/)).not.toBeInTheDocument()
   })
@@ -182,6 +188,32 @@ describe('ExportImportPanel', () => {
   })
 
   describe('Import', () => {
+    const selectedBanks = () => [...document.querySelectorAll('.bank-btn.selected')].map((b) => b.textContent)
+
+    it('preselects one bank per package and keeps the start as packages change', async () => {
+      const user = userEvent.setup()
+      renderPanel()
+      await openZips(user, ['/p/a.zip'])
+      await waitFor(() => expect(selectedBanks()).toEqual(['A']))
+      await user.click(bankBtn('B'))
+      mockOpen.mockResolvedValueOnce(['/p/b.zip'] as never)
+      await user.click(screen.getByRole('button', { name: /Open \.zip/ }))
+      await waitFor(() => expect(selectedBanks()).toEqual(['B', 'C']))
+      await user.click(screen.getByRole('button', { name: /Remove a\.zip/ }))
+      expect(selectedBanks()).toEqual(['B'])
+    })
+
+    it('moves the preselection to where the run fits', async () => {
+      const user = userEvent.setup()
+      renderPanel()
+      await openZips(user, ['/p/a.zip'])
+      await user.click(bankBtn('D'))
+      mockOpen.mockResolvedValueOnce(['/p/b.zip'] as never)
+      await user.click(screen.getByRole('button', { name: /Open \.zip/ }))
+      // D is the last loaded bank: two banks from it do not fit
+      await waitFor(() => expect(selectedBanks()).toEqual(['A', 'B']))
+    })
+
     it('locks the destination to 2 consecutive banks for two packages', async () => {
       const user = userEvent.setup()
       renderPanel()
@@ -202,7 +234,8 @@ describe('ExportImportPanel', () => {
       await openZips(user, ['/p/a.zip'])
       await user.click(bankBtn('C'))
       await user.click(screen.getByRole('button', { name: /Execute/ }))
-      expect(screen.getByText('Replace Bank C with the imported banks? This cannot be undone (a backup is made).')).toBeInTheDocument()
+      expect(screen.getByText('Replace Bank C with the imported bank?')).toBeInTheDocument()
+      expect(screen.getByText(/^This cannot be undone\.\s*A backup will be available in project directory\.$/)).toBeInTheDocument()
       expect(callsOf('copy_bank')).toHaveLength(0)
       await user.click(document.querySelector('.modal-button.primary') as HTMLElement)
       await waitFor(() => expect(callsOf('copy_bank')).toHaveLength(1))
@@ -220,7 +253,17 @@ describe('ExportImportPanel', () => {
       expect(callsOf('discard_bank_package')[0][1]).toEqual({ projectPath: '/p/a.zip_proj' })
       expect(onBankUpdated).toHaveBeenCalledWith(2)
       expect(onProjectRefresh).toHaveBeenCalled()
-      expect(await screen.findByText('Imported 1 bank(s)')).toBeInTheDocument()
+      expect(await screen.findByText('Imported 1 bank: C')).toBeInTheDocument()
+    })
+
+    it('gives an opened package the path menu of what the user picked', async () => {
+      const user = userEvent.setup()
+      const { onPathContextMenu, pathMenuHandler } = renderPanel()
+      await openZips(user, ['/p/a.zip'])
+      fireEvent.contextMenu(await screen.findByText('a.zip'))
+      expect(pathMenuHandler).toHaveBeenCalledTimes(1)
+      // A zip is a file, not the temp folder it was extracted to.
+      expect(onPathContextMenu).toHaveBeenLastCalledWith('/p/a.zip', false)
     })
 
     it('imports two packages into consecutive banks, one call each', async () => {
@@ -229,10 +272,12 @@ describe('ExportImportPanel', () => {
       await openZips(user, ['/p/a.zip', '/p/b.zip'])
       await user.click(bankBtn('B'))
       await user.click(screen.getByRole('button', { name: /Execute/ }))
+      expect(screen.getByText('Replace Bank B, C with the imported banks?')).toBeInTheDocument()
       await user.click(document.querySelector('.modal-button.primary') as HTMLElement)
       await waitFor(() => expect(callsOf('copy_bank')).toHaveLength(2))
       expect(callsOf('copy_bank').map((c) => (c[1] as { destBankIndices: number[] }).destBankIndices)).toEqual([[1], [2]])
       expect(callsOf('copy_bank').map((c) => (c[1] as { sourceProject: string }).sourceProject)).toEqual(['/p/a.zip_proj', '/p/b.zip_proj'])
+      expect(await screen.findByText('Imported 2 banks: B, C')).toBeInTheDocument()
     })
 
     it('imports one package into several banks with one copy_bank call', async () => {
@@ -270,7 +315,6 @@ describe('ExportImportPanel', () => {
       const user = userEvent.setup()
       renderPanel()
       await openZips(user, ['/p/a.zip'])
-      await user.click(bankBtn('A'))
       await user.click(screen.getByRole('button', { name: /Execute/ }))
       await user.click(screen.getByRole('button', { name: 'Cancel' }))
       expect(callsOf('backup_project_files')).toHaveLength(0)
@@ -308,7 +352,7 @@ describe('ExportImportPanel', () => {
       const user = userEvent.setup()
       renderPanel()
       await openZips(user, ['/p/a.zip'])
-      expect(await screen.findByText(/3 slots to copy \(2 Static, 1 Flex\) - 1 already in destination and reused/)).toBeInTheDocument()
+      expect(await screen.findByText(/^Bank A \+ 3 slots to copy \(2 Static, 1 Flex\) - 1 already in destination and reused/)).toBeInTheDocument()
       expect(callsOf('validate_bank_sample_slots').some((c) => (c[1] as { sourceProject: string }).sourceProject === '/p/a.zip_proj')).toBe(true)
     })
 
@@ -370,7 +414,7 @@ describe('ExportImportPanel', () => {
       expect(screen.getByRole('button', { name: 'Keep position' })).toBeDisabled()
       expect(bankBtn('A')).toBeDisabled()
       release()
-      expect(await screen.findByText('Imported 1 bank(s)')).toBeInTheDocument()
+      expect(await screen.findByText('Imported 1 bank: C')).toBeInTheDocument()
       await waitFor(() => expect(screen.queryByRole('heading', { name: 'Processing' })).not.toBeInTheDocument())
       expect(screen.getByRole('button', { name: /Open \.zip/ })).toBeEnabled()
     })
