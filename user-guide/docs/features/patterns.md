@@ -1,9 +1,9 @@
 ---
 sidebar_position: 6
-sidebar_label: View Patterns
+sidebar_label: View and Edit Patterns
 ---
 
-# View Patterns
+# View and Edit Patterns
 
 The Patterns tab provides a visual representation of the sequencer data. It allows to inspect triggers, parameter locks, and trig conditions of every step in projects - all at a glance.
 
@@ -143,9 +143,10 @@ What the controls accept:
 - Start silent: AUTO, NO or YES
 - Length: 2 to 64 steps in NORMAL scale mode, and 2 to 64 steps for each track in PER TRACK scale mode
 - Master length: 2 to 1024 steps, or INF, in PER TRACK scale mode
-- Total pattern length: Follows the length, 16, 32, 48 or 64 steps; it is derived, not stored
 - Tempo: 30.0 to 300.0 BPM in tenths
 - Swing: 50 to 80
+
+In NORMAL scale mode the device also shows a total pattern length of 16, 32, 48 or 64 steps. It is not stored: the device derives it from the length, 16 for 2 to 16 steps, 32 for 17 to 32, 48 for 33 to 48 and 64 for 49 to 64.
 
 Changing a length in the app only changes the length. It never copies trigs the way the device's page autocopy does, and trigs past the new length are kept, so lengthening the pattern back brings them back.
 

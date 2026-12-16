@@ -28,6 +28,7 @@ Every write made by the editors goes on one list, in the order it happened, whic
 | [Parts](./parts-editor.md) and [Scenes](./scenes.md) | Reload value from Part (one value or one group) |
 | [Scenes](./scenes.md) | Any scene change: values, Paste, Clear, Randomize, Swap A/B, track copies |
 | [Scenes](./scenes.md) | Moving a crossfader end, muting or unmuting an end |
+| [Patterns](./patterns.md) | Any pattern settings change, and the Tempo mode switch |
 | [Overview](./project-detail.md) | Memory settings |
 | [Flex / Static slots](./sample-slots.md) | Assigning samples, clearing slots or samples, resetting slot attributes, moving, swapping and Tidying slots |
 

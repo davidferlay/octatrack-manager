@@ -61,7 +61,7 @@
 | PT70 | Pattern settings | A refused change writes nothing | Type an out of range value and press Enter | The save indicator is not shown for a value dropped by the field; the stored value comes back and the Undo list gains no step |
 | PT71 | Pattern settings | View mode is read-only | Leave Edit mode with the Settings toggle on | The block shows the same values as text with no controls |
 | PT72 | Pattern settings | Hide empty | Turn Hide empty on and look at a bank with empty patterns | A pattern left without a card has no settings block either |
-| PT73 | Pattern settings | Hardware: START SILENT | Set AUTO, NO and YES on tracks in the app, save, open the project on the device | The device menu reads the same value for each track |
+| PT73 | Pattern settings | Hardware: START SILENT | Set AUTO, NO and YES on tracks in the app, open the project on the device | The device menu reads the same value for each track |
 | PT74 | Pattern settings | Hardware: lengths | Set NORMAL length 12, a track length of 2, a master length of 1024 and INF in the app, open the project on the device | The device reads the same lengths; the total pattern length follows the length |
 | PT75 | Pattern settings | Hardware: tempo | Set 30.0, 121.5 and 300.0 on three patterns in the app with the project in PATTERN tempo mode, open the project on the device | Each pattern shows the same tempo on the device and plays at it |
 | PT76 | Pattern settings | Hardware: scale mode and speed | Set PER TRACK with a master speed and track speeds in the app, open the project on the device | The scale mode, master speed and every track speed read the same in the SCALE SETUP menu |
