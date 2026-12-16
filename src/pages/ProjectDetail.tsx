@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import type { ProjectMetadata, Bank, PartsDataResponse, SampleSlotUsage } from "../context/ProjectsContext";
 import { BankSelector, ALL_BANKS, formatBankName } from "../components/BankSelector";
-import { useWriteHistory, WriteHistoryControls } from "../components/WriteHistoryControls";
+import { useWriteHistory, WriteHistoryControls, type WriteHistory } from "../components/WriteHistoryControls";
 import { TrackSelector, ALL_AUDIO_TRACKS, ALL_MIDI_TRACKS } from "../components/TrackSelector";
 import { ScenesPanel, ScenesResponse } from "../components/ScenesPanel";
 import { PatternSelector, ALL_PATTERNS } from "../components/PatternSelector";
@@ -666,12 +666,12 @@ export function ProjectDetail() {
   }, []);
   const refreshProjectDataRef = useRef<(() => Promise<void>) | null>(null);
 
-  const writeHistory = useWriteHistory({
+  const projectHistory = useWriteHistory({
     projectPath,
     onWriteStatusChange: handleWriteStatusChange,
     onRestored: handleRestored,
   });
-  refreshHistoryRef.current = writeHistory.refresh;
+  refreshHistoryRef.current = projectHistory.refresh;
 
   // A slot move or sort renumbered slots under every panel: read it all again, as after an
   // Undo. The table refreshes the history itself, failed or not (onWriteHistoryChanged).
@@ -886,6 +886,14 @@ export function ProjectDetail() {
     editQueue.current = done.catch(() => {});
     return done;
   }, [projectPath, handleWriteStatusChange, reloadBank]);
+
+  // Undo or Redo waits for the pattern writes still queued: run before them, it would take
+  // back the step before, and their late write would then drop Redo
+  const writeHistory: WriteHistory = {
+    ...projectHistory,
+    undo: () => { void editQueue.current.then(projectHistory.undo); },
+    redo: () => { void editQueue.current.then(projectHistory.redo); },
+  };
 
   // PROJECT or PATTERN tempo mode, then the metadata is read again either way
   const setPatternTempoMode = useCallback(async (enabled: boolean): Promise<void> => {

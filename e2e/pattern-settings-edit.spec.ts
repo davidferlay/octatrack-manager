@@ -14,12 +14,14 @@ interface MockOptions {
   editFails?: boolean
   /** The first edit_pattern takes this long to land */
   firstEditDelayMs?: number
+  /** The history offers an Undo; undo_write lands in the written list as 'undo' */
+  canUndo?: boolean
 }
 
 async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
   await page.addInitScript((o: MockOptions) => {
     const w = window as any
-    // Every call as made; edit_pattern parts in the order the writes land; the Part
+    // Every call as made; edit_pattern parts (and undos) in the order the writes land; the Part
     // each pattern holds, as the mocked card stores it; the project tempo mode
     w.__invokes = []
     w.__written = []
@@ -112,6 +114,13 @@ async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
           }
           case 'set_pattern_tempo_mode':
             tempoEnabled = args.enabled
+            return null
+          case 'write_history_state':
+            return o.canUndo
+              ? { can_undo: true, can_redo: false, undo_label: 'Set pattern 1 to Part 2', redo_label: null }
+              : null
+          case 'undo_write':
+            w.__written.push('undo')
             return null
           case 'backup_project_files':
             return '1 file(s) backed up'
@@ -279,6 +288,19 @@ test.describe('Patterns tab - pattern settings', () => {
     await expect.poll(() => page.evaluate(() => (window as any).__written)).toEqual([1, 2])
     // The file ends on Part 3
     await expect(partSelect(page)).toHaveValue('2')
+  })
+
+  test('Undo pressed while a write is queued waits for it', async ({ page }) => {
+    await openPatterns(page, { firstEditDelayMs: 300, canUndo: true })
+    await enterEditMode(page)
+    const undo = page.locator('.write-history-controls').getByRole('button', { name: 'Undo' })
+    await expect(undo).toBeEnabled()
+
+    await partSelect(page).selectOption('1')
+    await undo.click()
+
+    // The edit lands first, then the undo takes it back
+    await expect.poll(() => page.evaluate(() => (window as any).__written)).toEqual([1, 'undo'])
   })
 
   test('the tempo mode switch writes the project and shows pattern tempos', async ({ page }) => {
