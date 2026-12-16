@@ -1,8 +1,9 @@
 use crate::project_manager::{
     check_free_space, create_project_sync, FS_FORBIDDEN, MAX_NAME_LEN, OT_CHARSET,
 };
-use crate::project_reader::{copy_bank, CopyBankResult};
+use crate::project_reader::{copy_bank, normalize_path_lexically, CopyBankResult};
 use chrono::{Datelike, NaiveDateTime, Timelike};
+use ot_tools_io::{OctatrackFileIO, ProjectFile};
 use serde::Serialize;
 use std::ffi::OsStr;
 use std::fs;
@@ -308,7 +309,8 @@ fn open_zip(zip_path: &Path, temp_root: &Path) -> Result<BankPackage, String> {
             } else {
                 Err(format!("Not an Octatrack bank package: {}", file))
             }
-        });
+        })
+        .and_then(|project| check_sample_paths(&project, &dir).map(|()| project));
     match opened {
         Ok(project) => Ok(BankPackage {
             project_path: project.to_string_lossy().into_owned(),
@@ -378,6 +380,34 @@ fn extract_zip(zip_path: &Path, file: &str, dir: &Path) -> Result<(), String> {
                 file,
                 entry.name()
             ));
+        }
+    }
+    Ok(())
+}
+
+/// A zip may come from anyone, and so may its slot PATHs: an absolute PATH, or one going
+/// `..` out of the extraction folder `root`, makes the import copy that file of the user's
+/// into the destination project, and a later export would ship it. Fails on the first static
+/// or flex slot PATH that resolves (lexically, from `project`) outside `root` to a file that
+/// exists. One naming nothing is allowed: an export keeps a missing file's original PATH, and
+/// the copy finds nothing to take. Both project files are read; one that cannot be parsed
+/// is skipped, since the copy reads it with the same parser and fails on it.
+fn check_sample_paths(project: &Path, root: &Path) -> Result<(), String> {
+    let root = normalize_path_lexically(root);
+    for name in ["project.work", "project.strd"] {
+        let Ok(parsed) = ProjectFile::from_data_file(&project.join(name)) else {
+            continue;
+        };
+        let slots = parsed
+            .slots
+            .static_slots
+            .iter()
+            .chain(parsed.slots.flex_slots.iter());
+        for path in slots.flatten().filter_map(|slot| slot.path.as_ref()) {
+            let target = project.join(path);
+            if !normalize_path_lexically(&target).starts_with(&root) && target.exists() {
+                return Err(format!("Unsafe sample path in zip: {}", path.display()));
+            }
         }
     }
     Ok(())
@@ -597,7 +627,7 @@ mod tests {
         }
 
         /// Part 1 track 1 plays static slot 1
-        fn plays_static_1(bank: &mut BankFile) {
+        pub(super) fn plays_static_1(bank: &mut BankFile) {
             let part = &mut bank.parts.unsaved.0[0];
             part.audio_track_machine_types[0] = 0;
             part.audio_track_machine_slots[0].static_slot_id = 0;
@@ -889,13 +919,16 @@ mod tests {
 
     mod import_tests {
         use super::export_tests::{
-            attributes, dir_names, now, plays_static_5_and_flex_9, source_project,
+            attributes, dir_names, now, plays_static_1, plays_static_5_and_flex_9, source_project,
         };
         use super::*;
         use crate::project_manager::create_project_sync;
         use crate::project_reader::copy_bank;
         use crate::project_reader::tests::copy_bank_sample_tests::assigned;
-        use crate::project_reader::tests::surgical_write_tests::read_raw_project_work;
+        use crate::project_reader::tests::surgical_write_tests::{
+            create_raw_project_work_with_custom_fields, read_raw_project_work,
+        };
+        use crate::test_fixtures::default_bank_bytes;
         use ot_tools_io::{MarkersFile, OctatrackFileIO};
         use std::fs;
         use std::io::Write;
@@ -1084,6 +1117,100 @@ mod tests {
             assert_eq!(err, "Unsafe path in zip: Song/out");
             assert!(dir_names(&root).is_empty(), "{:?}", dir_names(&root));
             assert!(!tmp.path().join("evil.txt").exists());
+        }
+
+        /// A zip holding `Song/` with a project.work whose static slot 1 plays `sample_path`
+        fn zip_playing(zip: &Path, sample_path: &str) {
+            let raw = create_raw_project_work_with_custom_fields(&[(
+                "STATIC",
+                1,
+                sample_path,
+                None,
+                None,
+                None,
+            )]);
+            let (project, _, _) = encoding_rs::WINDOWS_1258.encode(&raw);
+            zip_with(
+                zip,
+                &[
+                    ("Song/project.work", &*project),
+                    ("Song/bank01.work", default_bank_bytes()),
+                ],
+            );
+        }
+
+        /// A slot PATH out of the extraction folder to a file that exists would copy the
+        /// user's own file into the destination project: absolute, or `..` past the root
+        #[test]
+        fn zip_slot_path_to_an_existing_outside_file_is_rejected() {
+            let tmp = TempDir::new().unwrap();
+            let root = temp_root(&tmp);
+            let outside = tmp.path().join("SCRATCH/secret.wav");
+            fs::create_dir_all(outside.parent().unwrap()).unwrap();
+            fs::write(&outside, b"not yours").unwrap();
+            // From <root>/otm-import-*/Song: up to <tmp>, then into SCRATCH
+            for evil in [
+                outside.to_string_lossy().into_owned(),
+                "../../../SCRATCH/secret.wav".to_string(),
+            ] {
+                let zip = tmp.path().join("Song.zip");
+                zip_playing(&zip, &evil);
+
+                let err = open_zip(&zip, &root).unwrap_err();
+
+                assert_eq!(err, format!("Unsafe sample path in zip: {evil}"));
+                assert!(dir_names(&root).is_empty(), "{:?}", dir_names(&root));
+                assert_eq!(fs::read(&outside).unwrap(), b"not yours");
+            }
+        }
+
+        /// The same PATHs naming no file copy nothing, and an export keeps a missing file's
+        /// original PATH: such a zip still opens
+        #[test]
+        fn zip_slot_path_to_a_missing_outside_file_still_opens() {
+            let tmp = TempDir::new().unwrap();
+            let root = temp_root(&tmp);
+            let gone = tmp.path().join("SCRATCH/gone.wav");
+            for dangling in [
+                gone.to_string_lossy().into_owned(),
+                "../../../SCRATCH/gone.wav".to_string(),
+            ] {
+                let zip = tmp.path().join("Song.zip");
+                zip_playing(&zip, &dangling);
+
+                let pkg = open_zip(&zip, &root).unwrap();
+
+                assert!(pkg.temp, "{dangling}");
+            }
+        }
+
+        #[test]
+        fn exported_zip_with_a_missing_pool_file_still_opens() {
+            let tmp = TempDir::new().unwrap();
+            let root = temp_root(&tmp);
+            let set = tmp.path().join("SET");
+            fs::create_dir_all(set.join("AUDIO")).unwrap();
+            let src = source_project(
+                &set,
+                "SRC",
+                0,
+                &[("STATIC", 1, "../AUDIO/gone.wav", None, None, None)],
+                plays_static_1,
+            );
+            let dest = tmp.path().join("OUT");
+            fs::create_dir(&dest).unwrap();
+            let out = export_banks_impl(&src, &[0], &dest, true, now()).unwrap();
+
+            let pkg = open_zip(Path::new(&out[0].path), &root).unwrap();
+
+            assert_eq!(
+                assigned(
+                    &read_raw_project_work(Path::new(&pkg.project_path)),
+                    "STATIC"
+                ),
+                vec![(1, "../AUDIO/gone.wav".to_string())],
+                "the package keeps the missing file's PATH"
+            );
         }
 
         #[test]

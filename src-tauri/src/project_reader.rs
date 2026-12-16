@@ -7361,12 +7361,17 @@ type SlotProfilePair = (
 
 /// True if both paths are the same file, or two files of the same size and bytes.
 /// Streams both files in chunks, so a large sample is never read into memory whole.
-/// False if either is missing or unreadable.
+/// When either is missing (or cannot be resolved), true only if both spell the same path
+/// once `.` and `..` are resolved: a slot playing a missing file is still the same slot.
+/// False otherwise, and if either is unreadable.
 fn files_identical(a: &Path, b: &Path) -> bool {
     use std::io::Read;
 
     let (Ok(a), Ok(b)) = (a.canonicalize(), b.canonicalize()) else {
-        return false;
+        let lexical = |p: &Path| {
+            normalize_path_lexically(&std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf()))
+        };
+        return lexical(a) == lexical(b);
     };
     if a == b {
         return true;
@@ -12367,6 +12372,66 @@ pub(crate) mod tests {
             }
         }
 
+        /// Copy Banks inside one project (its default source), bank A to bank B: a slot
+        /// whose audio file is missing is the same slot on both sides, so it is reused
+        /// rather than duplicated onto a new slot pointing at the same missing file, and
+        /// the preview counts it as reused.
+        #[test]
+        fn a_slot_with_a_missing_file_is_reused_within_one_project() {
+            for audio_mode in ["mirror", "copy"] {
+                let pair = build(
+                    &[("STATIC", 4, "kick.wav", None, None, None)],
+                    &[],
+                    uses_static_slot_4,
+                );
+                let project = Path::new(&pair.src);
+                fs::remove_file(project.join("kick.wav")).unwrap();
+
+                let validation = validate_bank_sample_slots(
+                    &pair.src,
+                    &[0],
+                    &pair.src,
+                    "referenced_only",
+                    "keep_position",
+                )
+                .expect("validation should succeed");
+                let result = copy_bank(
+                    &pair.src,
+                    0,
+                    &pair.src,
+                    &[1],
+                    true,
+                    "referenced_only",
+                    audio_mode,
+                    "keep_position",
+                    true,
+                    &attrs(),
+                )
+                .expect("copy should succeed");
+
+                assert_eq!(
+                    validation.static_dedup, 1,
+                    "{audio_mode}: the preview must count slot 4 as reused"
+                );
+                assert_eq!(
+                    result.slots_deduplicated, 1,
+                    "{audio_mode}: slot 4 must be reused, log {:?}",
+                    result.remap_log
+                );
+                assert_eq!(
+                    assigned(&read_raw_project_work(project), "STATIC"),
+                    vec![(4, "kick.wav".to_string())],
+                    "{audio_mode}: reuse must not add a slot"
+                );
+                assert_eq!(
+                    source_bank_data(&pair.src, 1).parts.unsaved.0[0].audio_track_machine_slots[0]
+                        .static_slot_id,
+                    3,
+                    "{audio_mode}: bank B must play slot 4"
+                );
+            }
+        }
+
         /// A bank that uses no sample copies none, so the preview must not read the
         /// slot profiles either: an unreadable markers file cannot fail it.
         #[test]
@@ -12418,6 +12483,20 @@ pub(crate) mod tests {
             assert!(
                 !files_identical(&a, &dir.path().join("missing.wav")),
                 "missing file"
+            );
+            assert!(
+                files_identical(
+                    &dir.path().join("missing.wav"),
+                    &dir.path().join("sub/./../missing.wav")
+                ),
+                "two spellings of one missing file"
+            );
+            assert!(
+                !files_identical(
+                    &dir.path().join("missing.wav"),
+                    &dir.path().join("sub/missing.wav")
+                ),
+                "two different missing files"
             );
         }
 

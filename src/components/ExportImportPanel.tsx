@@ -31,6 +31,7 @@ interface BankPackage {
 
 interface PackageValidation {
   is_valid: boolean;
+  missing_files: number;
   static_needed: number;
   flex_needed: number;
   static_dedup: number;
@@ -48,6 +49,11 @@ const ZIP_KEY = "otm-export-zip";
 const MULTI_HINT = " - shift-click for a range, ctrl-click to add";
 const bankLetter = (i: number) => String.fromCharCode(65 + i);
 const bankFile = (i: number) => `bank${String(i + 1).padStart(2, "0")}.work`;
+
+function discardTemp(packages: BankPackage[]) {
+  return Promise.all(packages.filter((p) => p.temp).map((p) =>
+    invoke("discard_bank_package", { projectPath: p.project_path }).catch(() => {})));
+}
 
 function describeValidation(v: PackageValidation): string {
   if (v.flex_memory_warning) return v.flex_memory_warning;
@@ -68,6 +74,7 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
   const [zip, setZip] = useState<boolean>(() => localStorage.getItem(ZIP_KEY) === "1");
   const [missingFiles, setMissingFiles] = useState(0);
   const [isExecuting, setIsExecuting] = useState(false);
+  const [progress, setProgress] = useState("");
   const [status, setStatus] = useState<Status | null>(null);
 
   const [packages, setPackages] = useState<BankPackage[]>([]);
@@ -81,10 +88,16 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
   // Unmount cleanup needs the latest list, not the one the effect closed over.
   const packagesRef = useRef<BankPackage[]>([]);
   packagesRef.current = packages;
-  useEffect(() => () => {
-    packagesRef.current.filter((p) => p.temp).forEach((p) => {
-      invoke("discard_bank_package", { projectPath: p.project_path }).catch(() => {});
-    });
+  // An import still reads its packages after the panel is gone (tab change, Shift+digit,
+  // leaving the project): it discards them itself when it ends.
+  const importingRef = useRef(false);
+  const unmountedRef = useRef(false);
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      if (!importingRef.current) discardTemp(packagesRef.current);
+    };
   }, []);
 
   const bankIndices = bankSelection.selection;
@@ -143,6 +156,7 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
 
   async function execute() {
     setIsExecuting(true);
+    setProgress(`Exporting Bank ${bankIndices.map(bankLetter).join(", ")}`);
     setStatus(null);
     try {
       const packages = await invoke<ExportedPackage[]>("export_banks", {
@@ -168,7 +182,8 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
     ? "Open at least one package"
     : (count === 1 ? destIndices.length === 0 : destIndices.length !== count)
       ? count === 1 ? "Select at least one destination bank" : `Select the first of ${count} consecutive destination banks`
-      : packages.some((p) => validations[p.project_path] && !validations[p.project_path].is_valid)
+      : packages.some((p) => validations[p.project_path]
+          && (!validations[p.project_path].is_valid || validations[p.project_path].flex_memory_warning))
         ? "A package cannot be imported (see above)"
         : null;
 
@@ -247,7 +262,10 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
   async function executeImport() {
     setConfirming(false);
     setIsExecuting(true);
+    setProgress(`Importing into Bank ${destIndices.map(bankLetter).join(", ")}`);
     setStatus(null);
+    importingRef.current = true;
+    let discarded = false;
     try {
       await invoke("backup_project_files", {
         projectPath,
@@ -294,8 +312,8 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
       }
       destIndices.forEach((i) => onBankUpdated?.(i));
       onProjectRefresh?.();
-      await Promise.all(packages.filter((p) => p.temp).map((p) =>
-        invoke("discard_bank_package", { projectPath: p.project_path }).catch(() => {})));
+      discarded = true;
+      await discardTemp(packages);
       const imported = destIndices.length;
       setPackages([]);
       setOpenErrors([]);
@@ -304,6 +322,9 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
     } catch (e) {
       setStatus({ kind: "error", message: String(e) });
     } finally {
+      importingRef.current = false;
+      // The panel is gone: nobody else will discard them, imported or not.
+      if (unmountedRef.current && !discarded) discardTemp(packagesRef.current);
       setIsExecuting(false);
     }
   }
@@ -321,7 +342,7 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
               key={idx}
               type="button"
               className={`tools-multi-btn bank-btn ${selected.includes(idx) ? "selected" : ""} ${isDisabled(idx) ? "disabled" : ""}`}
-              disabled={isDisabled(idx)}
+              disabled={isExecuting || isDisabled(idx)}
               onClick={(e) => onClick(idx, e)}
               title={loadedBankIndices.has(idx)
                 ? `${banks[idx] ? formatBankName(banks[idx].name, idx) : `Bank ${bankLetter(idx)}`}${count <= 1 ? MULTI_HINT : ""}`
@@ -340,8 +361,8 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
       <div className="tools-source-panel">
         <div className="tools-field">
           <div className="tools-toggle-group">
-            <button type="button" className={`tools-toggle-btn ${mode === "export" ? "selected" : ""}`} onClick={() => setMode("export")}>Export</button>
-            <button type="button" className={`tools-toggle-btn ${mode === "import" ? "selected" : ""}`} onClick={() => setMode("import")}>Import</button>
+            <button type="button" className={`tools-toggle-btn ${mode === "export" ? "selected" : ""}`} disabled={isExecuting} onClick={() => setMode("export")}>Export</button>
+            <button type="button" className={`tools-toggle-btn ${mode === "import" ? "selected" : ""}`} disabled={isExecuting} onClick={() => setMode("import")}>Import</button>
           </div>
         </div>
 
@@ -358,16 +379,21 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
             <div className="tools-field">
               <label>Packages</label>
               <div className="tools-toggle-group">
-                <button type="button" className="tools-toggle-btn" onClick={() => pickPackages(false)}>Open .zip...</button>
-                <button type="button" className="tools-toggle-btn" onClick={() => pickPackages(true)}>Open folder...</button>
+                <button type="button" className="tools-toggle-btn" disabled={isExecuting} onClick={() => pickPackages(false)}>Open .zip...</button>
+                <button type="button" className="tools-toggle-btn" disabled={isExecuting} onClick={() => pickPackages(true)}>Open folder...</button>
               </div>
               {packages.map((p, i) => (
                 <div className="tools-hint" key={`${p.project_path}-${i}`}>
                   <span>{p.name}</span>{" "}
-                  <button type="button" className="tools-toggle-btn" aria-label={`Remove ${p.name}`} title="Remove" onClick={() => removePackage(i)}>x</button>
+                  <button type="button" className="tools-toggle-btn" aria-label={`Remove ${p.name}`} title="Remove" disabled={isExecuting} onClick={() => removePackage(i)}>x</button>
                   {validations[p.project_path] && (
                     <div className={`tools-validation-status ${validations[p.project_path].is_valid && !validations[p.project_path].flex_memory_warning ? "valid" : "invalid"}`}>
                       {describeValidation(validations[p.project_path])}
+                    </div>
+                  )}
+                  {(validations[p.project_path]?.missing_files ?? 0) > 0 && (
+                    <div className="tools-validation-status warning">
+                      {validations[p.project_path].missing_files} audio file(s) missing in package
                     </div>
                   )}
                 </div>
@@ -388,8 +414,8 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
             <div className="tools-field">
               <label>Slot Placement</label>
               <div className="tools-toggle-group">
-                <button type="button" className={`tools-toggle-btn ${slotPlacement === "keep_position" ? "selected" : ""}`} onClick={() => setSlotPlacement("keep_position")}>Keep position</button>
-                <button type="button" className={`tools-toggle-btn ${slotPlacement === "stack_from_first" ? "selected" : ""}`} onClick={() => setSlotPlacement("stack_from_first")}>Stack from first</button>
+                <button type="button" className={`tools-toggle-btn ${slotPlacement === "keep_position" ? "selected" : ""}`} disabled={isExecuting} onClick={() => setSlotPlacement("keep_position")}>Keep position</button>
+                <button type="button" className={`tools-toggle-btn ${slotPlacement === "stack_from_first" ? "selected" : ""}`} disabled={isExecuting} onClick={() => setSlotPlacement("stack_from_first")}>Stack from first</button>
               </div>
             </div>
           </>
@@ -407,7 +433,7 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
                         key={idx}
                         type="button"
                         className={`tools-multi-btn bank-btn ${bankIndices.includes(idx) ? "selected" : ""} ${!loadedBankIndices.has(idx) ? "disabled" : ""}`}
-                        disabled={!loadedBankIndices.has(idx)}
+                        disabled={isExecuting || !loadedBankIndices.has(idx)}
                         onClick={(e) => setBankSelection((prev) =>
                           applyItemClick(prev, idx, { shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey }, (i) => loadedBankIndices.has(i)))}
                         title={loadedBankIndices.has(idx)
@@ -423,6 +449,7 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
                   <button
                     type="button"
                     className="tools-multi-btn bank-btn tools-select-all"
+                    disabled={isExecuting}
                     onClick={() => setBankSelection({ selection: [], anchor: null })}
                     title="Deselect all banks"
                   >
@@ -431,6 +458,7 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
                   <button
                     type="button"
                     className={`tools-multi-btn bank-btn tools-select-all ${bankIndices.length === selectableBanks.length && selectableBanks.length > 0 ? "selected" : ""}`}
+                    disabled={isExecuting}
                     onClick={() => setBankSelection((prev) =>
                       prev.selection.length === selectableBanks.length
                         ? { selection: [], anchor: null }
@@ -445,15 +473,15 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
 
             <div className="tools-field">
               <label>Destination folder</label>
-              <button type="button" className="tools-toggle-btn" onClick={pickFolder}>Destination folder...</button>
+              <button type="button" className="tools-toggle-btn" disabled={isExecuting} onClick={pickFolder}>Destination folder...</button>
               {destDir && <div className="tools-hint">{destDir}</div>}
             </div>
 
             <div className="tools-field">
               <label>Zip</label>
               <div className="tools-toggle-group">
-                <button type="button" className={`tools-toggle-btn ${zip ? "selected" : ""}`} onClick={() => chooseZip(true)}>Yes</button>
-                <button type="button" className={`tools-toggle-btn ${!zip ? "selected" : ""}`} onClick={() => chooseZip(false)}>No</button>
+                <button type="button" className={`tools-toggle-btn ${zip ? "selected" : ""}`} disabled={isExecuting} onClick={() => chooseZip(true)}>Yes</button>
+                <button type="button" className={`tools-toggle-btn ${!zip ? "selected" : ""}`} disabled={isExecuting} onClick={() => chooseZip(false)}>No</button>
               </div>
             </div>
 
@@ -482,6 +510,23 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
               {status.message}
             </div>
           )}
+        </div>
+      )}
+
+      {/* ToolsPanel's progress modal: it also keeps the mouse off the panel and the header tabs */}
+      {isExecuting && (
+        <div className="modal-overlay">
+          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>
+                <span className="loading-spinner-small"></span>
+                Processing
+              </h3>
+            </div>
+            <div className="modal-body">
+              <p>{progress}</p>
+            </div>
+          </div>
         </div>
       )}
 

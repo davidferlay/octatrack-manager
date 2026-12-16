@@ -13,6 +13,17 @@ const banks = Array.from({ length: 16 }, (_, i) => ({ name: `Bank ${String.fromC
 let missingFiles = 0
 let exportFails = false
 let failCopyOn: string | null = null
+let flexWarning: string | null = null
+let backupFails = false
+// While set, copy_bank and export_banks wait for it: the command is still running
+let gate: Promise<void> | null = null
+
+/** Holds copy_bank and export_banks until the returned function is called */
+function holdCommands() {
+  let release!: () => void
+  gate = new Promise<void>((resolve) => { release = resolve })
+  return release
+}
 
 beforeEach(() => {
   localStorage.clear()
@@ -22,15 +33,20 @@ beforeEach(() => {
   mockOpen.mockResolvedValue('/backups' as never)
   exportFails = false
   failCopyOn = null
+  flexWarning = null
+  backupFails = false
+  gate = null
   mockInvoke.mockImplementation((async (cmd: string, args?: unknown) => {
     if (cmd === 'validate_bank_sample_slots') return {
-      missing_files: missingFiles, is_valid: true, static_needed: 2, flex_needed: 1, static_dedup: 1, flex_dedup: 0, flex_memory_warning: null, error_message: null,
+      missing_files: missingFiles, is_valid: true, static_needed: 2, flex_needed: 1, static_dedup: 1, flex_dedup: 0, flex_memory_warning: flexWarning, error_message: null,
     }
     if (cmd === 'open_bank_package') {
       const path = (args as { path: string }).path
       if (path.includes('bad')) throw `Not an Octatrack bank package: ${path}`
       return { project_path: `${path}_proj`, name: path.split('/').pop(), temp: path.endsWith('.zip') }
     }
+    if (cmd === 'backup_project_files' && backupFails) throw 'backup refused'
+    if ((cmd === 'copy_bank' || cmd === 'export_banks') && gate) await gate
     if (cmd === 'copy_bank' && failCopyOn && (args as { sourceProject: string }).sourceProject === failCopyOn) throw 'no space'
     if (cmd === 'export_banks' && exportFails) throw 'disk full'
     if (cmd === 'export_banks') return [{ bank_index: 0, path: '/backups/MyProject_A_x', slots_static: 1, slots_flex: 0 }]
@@ -291,5 +307,116 @@ describe('ExportImportPanel', () => {
       unmount()
       expect(callsOf('discard_bank_package')[0][1]).toEqual({ projectPath: '/p/a.zip_proj' })
     })
+
+    async function startImport(user: ReturnType<typeof userEvent.setup>, paths: string[], firstBank: string) {
+      await openZips(user, paths)
+      await user.click(bankBtn(firstBank))
+      await user.click(screen.getByRole('button', { name: /Execute/ }))
+      await user.click(document.querySelector('.modal-button.primary') as HTMLElement)
+      await waitFor(() => expect(callsOf('copy_bank')).toHaveLength(1))
+    }
+
+    const discarded = () => callsOf('discard_bank_package').map((c) => (c[1] as { projectPath: string }).projectPath)
+
+    it('leaves the packages to a running import when unmounted, which discards them once done', async () => {
+      const release = holdCommands()
+      const user = userEvent.setup()
+      const { unmount } = renderPanel()
+      await startImport(user, ['/p/a.zip', '/p/b.zip'], 'B')
+      unmount()
+      expect(callsOf('discard_bank_package')).toHaveLength(0)
+      release()
+      await waitFor(() => expect(callsOf('discard_bank_package')).toHaveLength(2))
+      expect(callsOf('copy_bank')).toHaveLength(2)
+      expect(discarded()).toEqual(['/p/a.zip_proj', '/p/b.zip_proj'])
+    })
+
+    it('discards every temp package after an import that fails once unmounted', async () => {
+      failCopyOn = '/p/b.zip_proj'
+      const release = holdCommands()
+      const user = userEvent.setup()
+      const { unmount } = renderPanel()
+      await startImport(user, ['/p/a.zip', '/p/b.zip'], 'B')
+      unmount()
+      expect(callsOf('discard_bank_package')).toHaveLength(0)
+      release()
+      await waitFor(() => expect(callsOf('discard_bank_package')).toHaveLength(2))
+      expect(discarded()).toEqual(['/p/a.zip_proj', '/p/b.zip_proj'])
+    })
+
+    it('locks the panel behind a Processing overlay while an import runs', async () => {
+      const release = holdCommands()
+      const user = userEvent.setup()
+      renderPanel()
+      await startImport(user, ['/p/a.zip'], 'C')
+      expect(screen.getByText('Processing')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Remove a\.zip/ })).toBeDisabled()
+      expect(screen.getByRole('button', { name: /Open \.zip/ })).toBeDisabled()
+      expect(screen.getByRole('button', { name: /Open folder/ })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Export' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Keep position' })).toBeDisabled()
+      expect(bankBtn('A')).toBeDisabled()
+      expect(screen.getByRole('button', { name: /Execute/ })).toBeDisabled()
+      release()
+      expect(await screen.findByText('Imported 1 bank(s)')).toBeInTheDocument()
+      expect(screen.queryByText('Processing')).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Open \.zip/ })).toBeEnabled()
+    })
+
+    it('warns about audio files missing in a package without blocking', async () => {
+      missingFiles = 2
+      const user = userEvent.setup()
+      renderPanel()
+      await openZips(user, ['/p/a.zip'])
+      expect(await screen.findByText('2 audio file(s) missing in package')).toBeInTheDocument()
+      await user.click(bankBtn('C'))
+      expect(screen.getByRole('button', { name: /Execute/ })).toBeEnabled()
+    })
+
+    it('blocks the import on a Flex RAM warning, as Copy Banks does', async () => {
+      flexWarning = 'Not enough Flex RAM: 9.00 MB to load, 1.00 MB free'
+      const user = userEvent.setup()
+      renderPanel()
+      await openZips(user, ['/p/a.zip'])
+      expect(await screen.findByText(flexWarning)).toBeInTheDocument()
+      await user.click(bankBtn('C'))
+      expect(screen.getByRole('button', { name: /Execute/ })).toBeDisabled()
+      expect(screen.getByRole('button', { name: /Execute/ })).toHaveAttribute('title', 'A package cannot be imported (see above)')
+    })
+
+    it('stops the import when the strict backup fails', async () => {
+      backupFails = true
+      const user = userEvent.setup()
+      renderPanel()
+      await openZips(user, ['/p/a.zip'])
+      await user.click(bankBtn('C'))
+      await user.click(screen.getByRole('button', { name: /Execute/ }))
+      await user.click(document.querySelector('.modal-button.primary') as HTMLElement)
+      expect(await screen.findByText(/backup refused/)).toBeInTheDocument()
+      expect(callsOf('backup_project_files')).toHaveLength(1)
+      expect(callsOf('copy_bank')).toHaveLength(0)
+      expect(callsOf('discard_bank_package')).toHaveLength(0)
+    })
+  })
+
+  it('locks the panel behind a Processing overlay while an export runs', async () => {
+    const release = holdCommands()
+    const user = userEvent.setup()
+    renderPanel()
+    await user.click(bankBtn('A'))
+    await user.click(screen.getByRole('button', { name: /Destination folder/ }))
+    await waitFor(() => expect(screen.getByText('/backups')).toBeInTheDocument())
+    await user.click(screen.getByRole('button', { name: /Execute/ }))
+    await waitFor(() => expect(callsOf('export_banks')).toHaveLength(1))
+    expect(screen.getByText('Processing')).toBeInTheDocument()
+    expect(bankBtn('B')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'All' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'None' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Destination folder/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Yes' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Import' })).toBeDisabled()
+    release()
+    expect(await screen.findByText(/Exported 1 bank/)).toBeInTheDocument()
+    expect(screen.queryByText('Processing')).not.toBeInTheDocument()
   })
 })
