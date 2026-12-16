@@ -2,7 +2,8 @@ import { test, expect, Page } from '@playwright/test'
 
 /**
  * Export / Import tool E2E tests, with mocked Tauri responses (minimum the
- * project detail page needs to load, plus the export commands).
+ * project detail page needs to load, plus the export commands). A test changes
+ * them through window.__mockOpts__ (see setMockOpts), read at call time.
  */
 async function setupTauriMocks(page: Page) {
   await page.addInitScript(() => {
@@ -22,8 +23,11 @@ async function setupTauriMocks(page: Page) {
         { name: 'PART 4', patterns: [] },
       ],
     })
+    ;(window as any).__copyCalls__ = []
+    ;(window as any).__backupCalls__ = []
     ;(window as any).__TAURI_INTERNALS__ = {
       invoke: async (cmd: string, args?: any) => {
+        const o = (window as any).__mockOpts__ ?? {}
         switch (cmd) {
           case 'load_project_metadata':
             return {
@@ -52,14 +56,21 @@ async function setupTauriMocks(page: Page) {
           case 'scan_devices':
             return { locations: [], standalone_projects: [] }
           case 'plugin:dialog|open':
-            return args?.options?.filters ? ['/packs/TestProject_A_16Dec2026-120000.zip'] : '/backups'
-          case 'open_bank_package':
-            return { project_path: '/tmp/pkg_proj', name: 'TestProject_A_16Dec2026-120000', temp: true, content_banks: [0] }
+            return args?.options?.filters ? (o.zips ?? ['/packs/TestProject_A_16Dec2026-120000.zip']) : '/backups'
+          case 'open_bank_package': {
+            if (o.openFails) throw `Not an Octatrack bank package: ${args.path}`
+            const name = args.path.split('/').pop().replace(/\.zip$/, '')
+            return { project_path: `/tmp/${name}`, name, temp: true, content_banks: o.contentBanks ?? [0] }
+          }
           case 'backup_project_files':
+            ;(window as any).__backupCalls__.push(args)
+            return null
           case 'discard_bank_package':
             return null
           case 'copy_bank':
             ;(window as any).__copyArgs__ = args
+            ;(window as any).__copyCalls__.push(args)
+            if (o.copyFails) throw 'No space left on device'
             return { slots_copied_static: 0, slots_copied_flex: 0, slots_deduplicated: 0 }
           case 'get_audio_pool_status':
             return { exists: false, path: null, set_path: '/test/set' }
@@ -79,7 +90,7 @@ async function setupTauriMocks(page: Page) {
             }
           case 'export_banks':
             ;(window as any).__exportArgs__ = args
-            return [{ bank_index: 1, path: '/backups/TestProject_B_16Dec2026-120000', slots_static: 2, slots_flex: 1 }]
+            return o.exportResult ?? [{ bank_index: 1, path: '/backups/TestProject_B_16Dec2026-120000', slots_static: 2, slots_flex: 1 }]
           default:
             return null
         }
@@ -88,6 +99,11 @@ async function setupTauriMocks(page: Page) {
     }
     ;(window as any).__TAURI__ = { invoke: (window as any).__TAURI_INTERNALS__.invoke }
   })
+}
+
+/** Options the mocked commands read at call time */
+async function setMockOpts(page: Page, opts: Record<string, unknown>) {
+  await page.evaluate((o) => { (window as any).__mockOpts__ = o }, opts)
 }
 
 test.describe('Tools Tab - Export / Import', () => {
@@ -128,8 +144,108 @@ test.describe('Tools Tab - Export / Import', () => {
     await page.locator('.modal-button.primary').click()
     await expect(page.getByText('Imported 1 bank: C')).toBeVisible()
     const args = await page.evaluate(() => (window as any).__copyArgs__)
-    expect(args.sourceProject).toBe('/tmp/pkg_proj')
+    expect(args.sourceProject).toBe('/tmp/TestProject_A_16Dec2026-120000')
     expect(args.destBankIndices).toEqual([2])
     expect(args.audioMode).toBe('copy')
+  })
+
+  test('exports two banks as zips and lists them with their path menus', async ({ page }) => {
+    await setMockOpts(page, {
+      exportResult: [
+        { bank_index: 0, path: '/backups/TestProject_A_16Dec2026-120000.zip', slots_static: 0, slots_flex: 0 },
+        { bank_index: 2, path: '/backups/TestProject_C_16Dec2026-120000.zip', slots_static: 0, slots_flex: 0 },
+      ],
+    })
+    await page.locator('.bank-btn', { hasText: /^A$/ }).click()
+    await page.locator('.bank-btn', { hasText: /^C$/ }).click({ modifiers: ['Control'] })
+    await page.getByRole('button', { name: /Destination folder/ }).click()
+    await page.getByRole('button', { name: 'Yes', exact: true }).click()
+    await page.getByRole('button', { name: /Execute/ }).click()
+    await expect(page.getByText('Exported 2 banks to')).toBeVisible()
+    await expect(page.locator('.export-status-file')).toHaveText([
+      'TestProject_A_16Dec2026-120000.zip',
+      'TestProject_C_16Dec2026-120000.zip',
+    ])
+    const args = await page.evaluate(() => (window as any).__exportArgs__)
+    expect(args).toEqual({ sourceProject: '/test/project', bankIndices: [0, 2], destDir: '/backups', zip: true })
+    // A zip is a file, the folder is a folder: each gets its own copy wording
+    await page.locator('.export-status-file').first().click({ button: 'right' })
+    await expect(page.locator('.context-menu')).toContainText('Copy file path')
+    await page.locator('.export-status-dir').click({ button: 'right' })
+    await expect(page.locator('.context-menu')).toContainText('Copy path to clipboard')
+  })
+
+  test('imports two banks picked in a regular project into consecutive banks', async ({ page }) => {
+    await setMockOpts(page, { zips: ['/packs/Song.zip'], contentBanks: [0, 1, 3] })
+    await page.getByRole('button', { name: 'Import', exact: true }).click()
+    await page.getByRole('button', { name: /Open \.zip/ }).click()
+    const pick = (letter: string) => page.getByRole('button', { name: `Import Bank ${letter} of Song` })
+    await expect(pick('A')).toHaveClass(/selected/)
+    await expect(pick('C')).toBeDisabled()
+    await expect(pick('C')).toHaveAttribute('title', 'Empty bank')
+    await pick('D').click({ modifiers: ['Control'] })
+    await expect(page.getByText('2 banks to import - destination locked to 2 consecutive banks')).toBeVisible()
+    await expect(page.locator('.bank-btn.selected')).toHaveText(['A', 'B'])
+    await expect(page.getByText(/^Bank A, D \+ 0 slots to copy$/)).toBeVisible()
+    await page.getByRole('button', { name: /Execute/ }).click()
+    await expect(page.getByText('Replace Bank A, B with the imported banks?')).toBeVisible()
+    await page.locator('.modal-button.primary').click()
+    await expect(page.getByText('Imported 2 banks: A, B')).toBeVisible()
+    const calls = await page.evaluate(() => (window as any).__copyCalls__)
+    expect(calls.map((c: any) => [c.sourceProject, c.sourceBankIndex, c.destBankIndices])).toEqual([
+      ['/tmp/Song', 0, [0]],
+      ['/tmp/Song', 3, [1]],
+    ])
+    const backups = await page.evaluate(() => (window as any).__backupCalls__)
+    expect(backups.map((b: any) => b.files)).toEqual([['bank01.work', 'bank02.work', 'project.work', 'markers.work']])
+  })
+
+  test('opened packages each sit in their own card with a Remove', async ({ page }) => {
+    await setMockOpts(page, { zips: ['/packs/One_A.zip', '/packs/Two_B.zip'] })
+    await page.getByRole('button', { name: 'Import', exact: true }).click()
+    await page.getByRole('button', { name: /Open \.zip/ }).click()
+    await expect(page.locator('.tools-package-entry')).toHaveCount(2)
+    await expect(page.locator('.tools-package-entry').first()).toContainText('One_A')
+    await expect(page.locator('.tools-package-entry').first()).toContainText('Bank A + 0 slots to copy')
+    await expect(page.locator('.bank-btn.selected')).toHaveText(['A', 'B'])
+    await page.getByRole('button', { name: 'Remove One_A' }).click()
+    await expect(page.locator('.tools-package-entry')).toHaveCount(1)
+    await expect(page.locator('.tools-package-entry')).toContainText('Two_B')
+    await expect(page.locator('.bank-btn.selected')).toHaveText(['A'])
+  })
+
+  test('shows a failed import in an Error modal', async ({ page }) => {
+    await setMockOpts(page, { copyFails: true })
+    await page.getByRole('button', { name: 'Import', exact: true }).click()
+    await page.getByRole('button', { name: /Open \.zip/ }).click()
+    await page.getByRole('button', { name: /Execute/ }).click()
+    await page.locator('.modal-button.primary').click()
+    await expect(page.getByRole('heading', { name: 'Error' })).toBeVisible()
+    await expect(page.getByText('TestProject_A_16Dec2026-120000 failed: No space left on device')).toBeVisible()
+    // The package stays, ready for another try
+    await page.getByRole('button', { name: '×' }).click()
+    await expect(page.locator('.tools-package-entry')).toContainText('TestProject_A_16Dec2026-120000')
+  })
+
+  test('Escape closes the import confirmation without writing anything', async ({ page }) => {
+    await page.getByRole('button', { name: 'Import', exact: true }).click()
+    await page.getByRole('button', { name: /Open \.zip/ }).click()
+    await page.getByRole('button', { name: /Execute/ }).click()
+    await expect(page.getByText('Replace Bank A with the imported bank?')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByText('Replace Bank A with the imported bank?')).toBeHidden()
+    // Escape went to the dialog, not to the page: still on the project's Tools tab
+    await expect(page.locator('.tools-package-entry')).toBeVisible()
+    expect(await page.evaluate(() => (window as any).__backupCalls__)).toEqual([])
+    expect(await page.evaluate(() => (window as any).__copyCalls__)).toEqual([])
+  })
+
+  test('shows a package that cannot be opened under the buttons', async ({ page }) => {
+    await setMockOpts(page, { openFails: true, zips: ['/packs/notes.zip'] })
+    await page.getByRole('button', { name: 'Import', exact: true }).click()
+    await page.getByRole('button', { name: /Open \.zip/ }).click()
+    await expect(page.locator('.tools-hint-error')).toHaveText('/packs/notes.zip: Not an Octatrack bank package: /packs/notes.zip')
+    await expect(page.locator('.tools-package-entry')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /Execute/ })).toBeDisabled()
   })
 })

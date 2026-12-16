@@ -3961,6 +3961,51 @@ mod tests {
         assert_eq!(r.unwrap(), "0 file(s) backed up");
     }
 
+    /// What an import backs up: the destination banks and both project files
+    #[test]
+    fn test_backup_strict_copies_every_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        for f in ["bank03.work", "project.work", "markers.work"] {
+            std::fs::write(project.join(f), f.as_bytes()).unwrap();
+        }
+        let files: Vec<String> = ["bank03.work", "project.work", "markers.work"]
+            .iter()
+            .map(|f| f.to_string())
+            .collect();
+
+        let r = backup_project_files_opts(project.to_str().unwrap(), &files, "import_bank", true);
+
+        assert_eq!(r.unwrap(), "3 file(s) backed up");
+        let entries: Vec<_> = std::fs::read_dir(project.join("backups"))
+            .unwrap()
+            .flatten()
+            .collect();
+        assert_eq!(entries.len(), 1);
+        let backup = entries[0].path();
+        assert!(
+            backup.to_string_lossy().ends_with("_import_bank"),
+            "{}",
+            backup.display()
+        );
+        for f in ["bank03.work", "project.work", "markers.work"] {
+            assert_eq!(std::fs::read(backup.join(f)).unwrap(), f.as_bytes());
+        }
+    }
+
+    /// A project without markers.work still imports: strict is about failed copies only
+    #[test]
+    fn test_backup_strict_skips_files_that_do_not_exist() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        std::fs::write(project.join("bank01.work"), b"b").unwrap();
+        let files = vec!["bank01.work".to_string(), "markers.work".to_string()];
+
+        let r = backup_project_files_opts(project.to_str().unwrap(), &files, "import_bank", true);
+
+        assert_eq!(r.unwrap(), "1 file(s) backed up");
+    }
+
     #[test]
     fn test_backup_copies_existing_files() {
         let dir = tempfile::tempdir().unwrap();

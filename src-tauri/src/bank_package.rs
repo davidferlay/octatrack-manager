@@ -913,6 +913,78 @@ mod tests {
         }
 
         #[test]
+        fn export_rejects_a_bank_index_past_p() {
+            let tmp = TempDir::new().unwrap();
+            let src = source_project(tmp.path(), "SRC", 0, &[], |_| {});
+            let dest = tmp.path().join("OUT");
+            fs::create_dir(&dest).unwrap();
+
+            let err = export_banks_impl(&src, &[0, 16], &dest, false, now()).unwrap_err();
+
+            assert_eq!(err, "Bank index 16 must be between 0 and 15");
+            assert!(dir_names(&dest).is_empty(), "{:?}", dir_names(&dest));
+        }
+
+        #[test]
+        fn export_rejects_a_missing_destination_folder() {
+            let tmp = TempDir::new().unwrap();
+            let src = source_project(tmp.path(), "SRC", 0, &[], |_| {});
+            let dest = tmp.path().join("GONE");
+
+            let err = export_banks_impl(&src, &[0], &dest, false, now()).unwrap_err();
+
+            assert_eq!(
+                err,
+                format!("Destination folder does not exist: {}", dest.display())
+            );
+            assert!(!dest.exists());
+        }
+
+        #[test]
+        fn export_of_no_bank_writes_nothing() {
+            let tmp = TempDir::new().unwrap();
+            let src = source_project(tmp.path(), "SRC", 0, &[], |_| {});
+            let dest = tmp.path().join("OUT");
+            fs::create_dir(&dest).unwrap();
+
+            let out = export_banks_impl(&src, &[], &dest, true, now()).unwrap();
+
+            assert!(out.is_empty());
+            assert!(dir_names(&dest).is_empty(), "{:?}", dir_names(&dest));
+        }
+
+        /// Without a date a zip entry reads 1980 in file managers
+        #[test]
+        fn export_zip_entries_are_dated_at_export_time() {
+            let tmp = TempDir::new().unwrap();
+            let src = source_project(tmp.path(), "SRC", 0, &[], |_| {});
+            let dest = tmp.path().join("OUT");
+            fs::create_dir(&dest).unwrap();
+
+            let out = export_banks_impl(&src, &[0], &dest, true, now()).unwrap();
+
+            let mut archive = zip::ZipArchive::new(fs::File::open(&out[0].path).unwrap()).unwrap();
+            assert!(!archive.is_empty());
+            for i in 0..archive.len() {
+                let entry = archive.by_index(i).unwrap();
+                let d = entry.last_modified().unwrap();
+                assert_eq!(
+                    (
+                        d.year(),
+                        d.month(),
+                        d.day(),
+                        d.hour(),
+                        d.minute(),
+                        d.second()
+                    ),
+                    (2026, 11, 24, 23, 30, 12),
+                    "{}",
+                    entry.name()
+                );
+            }
+        }
+
+        #[test]
         fn export_with_missing_audio_still_produces_importable_package() {
             let tmp = TempDir::new().unwrap();
             let src = source_project(
@@ -1069,6 +1141,135 @@ mod tests {
             let folder = project_with_banks(tmp.path(), &banks, "strd");
 
             assert_eq!(content_banks(&folder), vec![1]);
+        }
+
+        /// Two groups of two: the one holding the highest bank is the empty one
+        #[test]
+        fn content_banks_tie_goes_to_the_group_holding_the_highest_bank() {
+            let tmp = TempDir::new().unwrap();
+            let banks: [&[u8]; 4] = [b"x", b"x", b"y", b"y"];
+            let folder = project_with_banks(tmp.path(), &banks, "work");
+
+            assert_eq!(content_banks(&folder), vec![0, 1]);
+        }
+
+        /// The working copy is what the OT loads: a saved copy only stands in for a missing one
+        #[test]
+        fn content_banks_prefers_the_working_copy() {
+            let tmp = TempDir::new().unwrap();
+            let mut banks = vec![b"blank".as_slice(); 16];
+            banks[0] = b"a".as_slice();
+            let folder = project_with_banks(tmp.path(), &banks, "work");
+            fs::write(folder.join("bank01.strd"), b"blank").unwrap();
+            fs::write(folder.join("bank02.strd"), b"b").unwrap();
+
+            assert_eq!(content_banks(&folder), vec![0]);
+        }
+
+        /// The OT's own empty bank, copied unmodified from a device project
+        fn device_empty_bank() -> Vec<u8> {
+            fs::read(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/fixtures/device_empty_bank/bank.work"),
+            )
+            .unwrap()
+        }
+
+        #[test]
+        fn content_banks_of_a_device_project_skips_its_empty_banks() {
+            let empty = device_empty_bank();
+            // Why there is no one empty bank to compare with
+            assert_ne!(empty, default_bank_bytes());
+            let used = fs::read(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/fixtures/real_device/bank01.work"),
+            )
+            .unwrap();
+            let tmp = TempDir::new().unwrap();
+            let mut banks = vec![empty.as_slice(); 16];
+            banks[2] = used.as_slice();
+            let folder = project_with_banks(tmp.path(), &banks, "work");
+
+            assert_eq!(content_banks(&folder), vec![2]);
+        }
+
+        /// A package holds its bank in A and blank banks after it. An exported empty bank
+        /// leaves nothing to list: the panel then imports bank A
+        #[test]
+        fn exported_package_has_only_bank_a_as_content() {
+            let tmp = TempDir::new().unwrap();
+            let src = source_project(tmp.path(), "SRC", 2, &[], plays_static_5_and_flex_9);
+            let dest = tmp.path().join("OUT");
+            fs::create_dir(&dest).unwrap();
+
+            let out = export_banks_impl(&src, &[2, 3], &dest, false, now()).unwrap();
+
+            let used = open_bank_package_impl(Path::new(&out[0].path)).unwrap();
+            assert_eq!(used.content_banks, vec![0]);
+            let blank = open_bank_package_impl(Path::new(&out[1].path)).unwrap();
+            assert!(blank.content_banks.is_empty(), "{:?}", blank.content_banks);
+        }
+
+        #[test]
+        fn zip_of_a_regular_project_lists_its_used_banks() {
+            let tmp = TempDir::new().unwrap();
+            let root = temp_root(&tmp);
+            let zip = tmp.path().join("Song.zip");
+            zip_with(
+                &zip,
+                &[
+                    ("Song/project.work", b"p"),
+                    ("Song/bank01.work", b"a"),
+                    ("Song/bank02.work", b"blank"),
+                    ("Song/bank03.work", b"c"),
+                    ("Song/bank04.work", b"blank"),
+                ],
+            );
+
+            let pkg = open_zip(&zip, &root).unwrap();
+
+            assert_eq!(pkg.content_banks, vec![0, 2]);
+        }
+
+        /// Zipped from inside the project folder, or with more folders above it
+        #[test]
+        fn zip_project_folder_may_sit_at_any_depth() {
+            for (prefix, project) in [("", ""), ("Outer/Song/", "Outer/Song")] {
+                let tmp = TempDir::new().unwrap();
+                let root = temp_root(&tmp);
+                let zip = tmp.path().join("Song.zip");
+                let (p, b) = (
+                    format!("{prefix}project.work"),
+                    format!("{prefix}bank01.work"),
+                );
+                zip_with(&zip, &[(p.as_str(), b"p"), (b.as_str(), b"b")]);
+
+                let pkg = open_zip(&zip, &root).unwrap();
+
+                assert_eq!(pkg.name, "Song");
+                let import = root.join(&dir_names(&root)[0]);
+                assert_eq!(PathBuf::from(&pkg.project_path), import.join(project));
+            }
+        }
+
+        #[test]
+        fn zip_that_cannot_be_read_errors_and_leaves_nothing() {
+            let tmp = TempDir::new().unwrap();
+            let root = temp_root(&tmp);
+            let garbage = tmp.path().join("Garbage.zip");
+            fs::write(&garbage, b"not a zip at all").unwrap();
+            for (zip, file) in [
+                (tmp.path().join("Gone.zip"), "Gone.zip"),
+                (garbage, "Garbage.zip"),
+            ] {
+                let err = open_zip(&zip, &root).unwrap_err();
+
+                assert!(
+                    err.starts_with(&format!("Failed to extract {file}: ")),
+                    "{err}"
+                );
+                assert!(dir_names(&root).is_empty(), "{:?}", dir_names(&root));
+            }
         }
 
         #[test]
@@ -1510,6 +1711,65 @@ mod tests {
                 fs::read(dest.join("bank02.work")).unwrap(),
                 fs::read(dest.join("bank01.work")).unwrap()
             );
+        }
+
+        /// A regular project opened for import: bank B plays static slot 12, bank D static
+        /// slot 5 and flex slot 9. Importing bank D brings only bank D's samples. Not a slot
+        /// from 1 to 8: track N of a blank Part plays slot N, so every bank uses those
+        #[test]
+        fn importing_one_bank_of_a_regular_project_copies_only_its_samples() {
+            let tmp = TempDir::new().unwrap();
+            let src = source_project(
+                tmp.path(),
+                "SONG",
+                3,
+                &[
+                    ("STATIC", 12, "b.wav", None, None, None),
+                    ("STATIC", 5, "d.wav", None, None, None),
+                    ("FLEX", 9, "f.wav", None, None, None),
+                ],
+                plays_static_5_and_flex_9,
+            );
+            let mut bank_b = ot_tools_io::BankFile::default();
+            let part = &mut bank_b.parts.unsaved.0[0];
+            part.audio_track_machine_types[0] = 0;
+            part.audio_track_machine_slots[0].static_slot_id = 11;
+            bank_b.checksum = ot_tools_io::HasChecksumField::calculate_checksum(&bank_b).unwrap();
+            bank_b.to_data_file(&src.join("bank02.work")).unwrap();
+            for f in ["b.wav", "d.wav", "f.wav"] {
+                fs::write(src.join(f), f.as_bytes()).unwrap();
+            }
+            let pkg = open_bank_package_impl(&src).unwrap();
+            assert_eq!(pkg.content_banks, vec![1, 3]);
+            let set = tmp.path().join("SET");
+            fs::create_dir(&set).unwrap();
+            let dest = create_project_sync(&set, "DST").unwrap();
+
+            copy_bank(
+                &pkg.project_path,
+                3,
+                &dest,
+                &[0],
+                true,
+                "referenced_only",
+                "copy",
+                "keep_position",
+                true,
+                &attributes(),
+            )
+            .unwrap();
+
+            let dest = Path::new(&dest);
+            assert_eq!(
+                fs::read(dest.join("bank01.work")).unwrap(),
+                fs::read(src.join("bank04.work")).unwrap()
+            );
+            let raw = read_raw_project_work(dest);
+            assert_eq!(assigned(&raw, "STATIC"), vec![(5, "d.wav".to_string())]);
+            assert_eq!(assigned(&raw, "FLEX"), vec![(9, "f.wav".to_string())]);
+            assert!(dest.join("d.wav").is_file());
+            assert!(dest.join("f.wav").is_file());
+            assert!(!dest.join("b.wav").exists(), "bank B's sample came along");
         }
     }
 }
