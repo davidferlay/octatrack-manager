@@ -5640,7 +5640,7 @@ th.col-usage .header-content .sort-indicator {
 
 .tools-package-banks .tools-multi-btn:disabled {
   opacity: 0.35;
-  cursor: not-allowed;
+  cursor: default;
 }
 
 .tools-package-banks .tools-multi-btn {

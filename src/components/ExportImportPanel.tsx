@@ -455,7 +455,7 @@ export function ExportImportPanel({ projectPath, banks, loadedBankIndices, onBan
                             type="button"
                             className={`tools-multi-btn ${p.pick.selection.includes(b) ? "selected" : ""}`}
                             aria-label={`Import Bank ${bankLetter(b)} of ${p.name}`}
-                            title={p.content_banks.includes(b) ? `Import Bank ${bankLetter(b)}${MULTI_HINT}` : "Nothing in this bank"}
+                            title={p.content_banks.includes(b) ? `Import Bank ${bankLetter(b)}${MULTI_HINT}` : "Empty bank"}
                             disabled={isExecuting || !p.content_banks.includes(b)}
                             onClick={(e) => pickSourceBank(i, b, e)}
                           >
