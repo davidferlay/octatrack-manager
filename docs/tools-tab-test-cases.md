@@ -385,3 +385,17 @@
 | CSC-21 | Copy Scenes | Summary | Copy 1 scene into 2 Parts of 1 bank | The confirmation reads "1 scene copied to 2 parts in 1 bank" |
 | CSC-22 | Copy Scenes | The bank is backed up | Copy a scene, then look in the project directory | A backups/ entry labelled copy_scenes holds the bank's previous state |
 | CSC-23 | Copy Scenes | It survives Reload Part | Copy a scene, then press Reload Part on the hardware for that Part | The copied scene is still there - it was written to the saved state as well as the edited one |
+| **Export / Import** | | | | |
+| EX1 | Export / Import | Export one bank to a folder | Tools tab, Export / Import, Export, Banks. Select bank C, pick an empty destination folder, Zip No, Execute | A folder named `<project>_C_<DDMonYYYY>-<HHMMSS>` appears; it contains project.work, bank01.work, markers.work and the audio files the bank uses |
+| EX2 | Export / Import | Export one bank as a zip | Same as EX1 with Zip Yes | A single `.zip` with the same name is created; unzipped it holds the package folder |
+| EX3 | Export / Import | Two banks, two packages | Select banks A and B, Execute | Two packages are created, one per bank, with letters A and B in their names |
+| EX4 | Export / Import | Package name format | Export from a project with a long name (over 32 characters in total) | Name matches `<project>_<letter>_<DDMonYYYY>-<HHMMSS>`, at most 32 characters, project part shortened |
+| EX5 | Export / Import | Missing source file warning | Delete or rename an audio file used by the bank, then export it | A warning lists the missing file(s); the export still completes |
+| EX6 | Export / Import | Patterns and Parts disabled | Look at the content selector | Banks is enabled; Patterns and Parts are shown disabled with "Coming later" |
+| EX7 | Export / Import | Import a folder package | Import mode, "Open folder...", pick an EX1 package, pick destination bank D, Execute and confirm | A validation line is shown for the package, a confirmation precedes the write, and bank D matches the exported bank (Parts, Patterns, sample slots, sample locks) |
+| EX8 | Export / Import | Import a zip package | Import mode, "Open .zip...", pick an EX2 package, import | Same result as EX7 |
+| EX9 | Export / Import | Zip made on macOS | Import a zip created with Finder's Compress (contains `__MACOSX`) | The package is found and imports as in EX8 |
+| EX10 | Export / Import | Two packages lock the destination | Open two packages at once | The destination selection is locked to 2 consecutive banks; they land in order, one per bank |
+| EX11 | Export / Import | Confirm and cancel | Import, then cancel the confirmation; import again and confirm | Cancel writes nothing and creates no backup; confirm backs up the project files first (backups/ entry) then replaces the banks |
+| EX12 | Export / Import | Re-import reuses slots | Import the same package twice into the same project (different banks) | The second validation line reports the samples as "already in destination and reused"; no `-2` files are created and no new slots are used |
+| EX13 | Export / Import | Package loads on the Octatrack (hardware) | Copy an exported folder package into a Set on the CF card, put the card in the Octatrack and load the project | The project loads, and bank A plays as the source bank did (patterns, parts, samples, sample locks) |
