@@ -7341,10 +7341,168 @@ fn get_source_slot_filenames(
     Ok((static_filenames, flex_filenames))
 }
 
+/// A slot as reuse sees it: the audio file it plays and the settings it plays it with.
+#[derive(Debug, Clone)]
+struct SlotProfile {
+    /// The project directory joined with the slot's PATH (which may be `../AUDIO/...`).
+    file: PathBuf,
+    attrs: ResolvedAttributes,
+    /// The slot's raw `TRIM_BARSx100`, `None` when its `[SAMPLE]` block has no such line.
+    /// ot-tools-io does not model it, so `attrs` cannot carry it, yet it changes how the
+    /// device plays the slot and Copy attributes copies it.
+    trim_bars: Option<String>,
+}
+
+/// (static, flex) slot profiles keyed by 0-based slot id.
+type SlotProfilePair = (
+    std::collections::HashMap<u8, SlotProfile>,
+    std::collections::HashMap<u8, SlotProfile>,
+);
+
+/// True if both paths are the same file, or two files of the same size and bytes.
+/// Streams both files in chunks, so a large sample is never read into memory whole.
+/// False if either is missing or unreadable.
+fn files_identical(a: &Path, b: &Path) -> bool {
+    use std::io::Read;
+
+    let (Ok(a), Ok(b)) = (a.canonicalize(), b.canonicalize()) else {
+        return false;
+    };
+    if a == b {
+        return true;
+    }
+    let (Ok(meta_a), Ok(meta_b)) = (a.metadata(), b.metadata()) else {
+        return false;
+    };
+    if !meta_a.is_file() || !meta_b.is_file() || meta_a.len() != meta_b.len() {
+        return false;
+    }
+    let (Ok(mut file_a), Ok(mut file_b)) = (std::fs::File::open(&a), std::fs::File::open(&b))
+    else {
+        return false;
+    };
+
+    let mut buf_a = vec![0u8; 64 * 1024];
+    let mut buf_b = vec![0u8; 64 * 1024];
+    loop {
+        let n = match file_a.read(&mut buf_a) {
+            Ok(0) => return true,
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return false,
+        };
+        // Same size, so `b` has at least as many bytes left as `a` just gave.
+        if file_b.read_exact(&mut buf_b[..n]).is_err() || buf_a[..n] != buf_b[..n] {
+            return false;
+        }
+    }
+}
+
+/// Every slot of a project that has a sample, with what `same_sample` compares: its file,
+/// its project.work fields and its markers.work entry (the default one when the project
+/// has no markers file).
+fn load_slot_profiles(project_path: &Path) -> Result<SlotProfilePair, String> {
+    let project_file_path = if project_path.join("project.work").exists() {
+        project_path.join("project.work")
+    } else if project_path.join("project.strd").exists() {
+        project_path.join("project.strd")
+    } else {
+        return Err(format!(
+            "Project file not found in {}",
+            project_path.display()
+        ));
+    };
+    let project = ProjectFile::from_data_file(&project_file_path)
+        .map_err(|e| format!("Failed to read project: {:?}", e))?;
+    let raw_fields = read_raw_sample_fields(&project_file_path)?;
+
+    let markers_path = if project_path.join("markers.work").exists() {
+        Some(project_path.join("markers.work"))
+    } else if project_path.join("markers.strd").exists() {
+        Some(project_path.join("markers.strd"))
+    } else {
+        None
+    };
+    let markers = markers_path
+        .map(|p| MarkersFile::from_data_file(&p))
+        .transpose()
+        .map_err(|e| format!("Failed to read markers file: {:?}", e))?;
+
+    let default_markers = SlotMarkers::default();
+    let profiles = |slots: &[Option<SlotAttributes>],
+                    slot_markers: Option<&[SlotMarkers]>,
+                    type_name: &str| {
+        let mut out = std::collections::HashMap::new();
+        // The array index is the 0-based slot id; only the 128 sample slots, not the
+        // flex recorder buffers past them.
+        for (idx, slot) in slots.iter().enumerate().take(128) {
+            let Some(slot) = slot else { continue };
+            let Some(path) = slot.path.as_ref().filter(|p| !p.as_os_str().is_empty()) else {
+                continue;
+            };
+            let markers = slot_markers
+                .and_then(|m| m.get(idx))
+                .unwrap_or(&default_markers);
+            let trim_bars = raw_fields
+                .get(&(type_name.to_string(), idx as u16 + 1))
+                .and_then(|f| f.get("TRIM_BARSX100"))
+                .cloned();
+            out.insert(
+                idx as u8,
+                SlotProfile {
+                    file: project_path.join(path),
+                    attrs: read_slot_attributes(slot, markers),
+                    trim_bars,
+                },
+            );
+        }
+        out
+    };
+
+    Ok((
+        profiles(
+            &project.slots.static_slots[..],
+            markers.as_ref().map(|m| &m.static_slots[..]),
+            "STATIC",
+        ),
+        profiles(
+            &project.slots.flex_slots[..],
+            markers.as_ref().map(|m| &m.flex_slots[..]),
+            "FLEX",
+        ),
+    ))
+}
+
+/// Two slots hold the same sample: the same settings and the same audio.
+fn same_sample(a: &SlotProfile, b: &SlotProfile) -> bool {
+    a.attrs == b.attrs && a.trim_bars == b.trim_bars && files_identical(&a.file, &b.file)
+}
+
+/// The reuse test `build_remap_table` takes, over the source's and destination's profiles.
+fn slots_hold_same_sample(
+    source: &SlotProfilePair,
+    dest: &SlotProfilePair,
+    is_static: bool,
+    src_slot: u8,
+    dest_slot: u8,
+) -> bool {
+    let (source, dest) = if is_static {
+        (&source.0, &dest.0)
+    } else {
+        (&source.1, &dest.1)
+    };
+    matches!(
+        (source.get(&src_slot), dest.get(&dest_slot)),
+        (Some(a), Some(b)) if same_sample(a, b)
+    )
+}
+
 /// Build a remap table mapping source slot IDs to destination slot IDs.
 ///
 /// Strategy per slot:
-/// 1. Dedup: if dest already has a slot with the same filename, reuse it
+/// 1. Reuse: the first destination slot (ascending) with the same file name for which
+///    `same(is_static, src_slot, dest_slot)` holds. A file name alone is not enough: the
+///    destination's file may be other audio, or the slot may play it with other settings
 /// 2. Same position: if dest slot at the same ID is free, use it
 /// 3. First available: scan 0..127 for first free slot
 ///
@@ -7357,6 +7515,7 @@ fn build_remap_table(
     dest_state_static: &std::collections::HashMap<u8, String>,
     dest_state_flex: &std::collections::HashMap<u8, String>,
     slot_placement: &str,
+    same: &dyn Fn(bool, u8, u8) -> bool,
 ) -> Result<SlotRemapResult, String> {
     let mut dedup_count: u32 = 0;
     let keep_position = slot_placement != "stack_from_first";
@@ -7368,28 +7527,44 @@ fn build_remap_table(
         dedup_count: &mut u32,
         type_name: &str,
         keep_position: bool,
+        is_static: bool,
+        same: &dyn Fn(bool, u8, u8) -> bool,
     ) -> Result<std::collections::HashMap<u8, u8>, String> {
         let mut remap = std::collections::HashMap::new();
         let mut dest_occupied: std::collections::HashSet<u8> = dest_state.keys().copied().collect();
 
-        // Build a reverse index of dest: filename → slot_id for dedup lookup
-        let dest_by_filename: std::collections::HashMap<&str, u8> = dest_state
-            .iter()
-            .map(|(&slot_id, fname)| (fname.as_str(), slot_id))
-            .collect();
+        // Reverse index of dest: filename → its slot ids, ascending, as reuse candidates
+        let mut dest_by_filename: std::collections::HashMap<&str, Vec<u8>> =
+            std::collections::HashMap::new();
+        for (&slot_id, fname) in dest_state {
+            dest_by_filename
+                .entry(fname.as_str())
+                .or_default()
+                .push(slot_id);
+        }
+        for candidates in dest_by_filename.values_mut() {
+            candidates.sort_unstable();
+        }
 
         // Process source slots in sorted order for determinism
         let mut sorted_slots: Vec<u8> = source_slots.iter().copied().collect();
         sorted_slots.sort();
 
         for src_slot in sorted_slots {
-            // 1. Dedup: check if dest already has a slot with the same filename
-            if let Some(src_filename) = source_filenames.get(&src_slot) {
-                if let Some(&existing_dest_slot) = dest_by_filename.get(src_filename.as_str()) {
-                    remap.insert(src_slot, existing_dest_slot);
-                    *dedup_count += 1;
-                    continue;
-                }
+            // 1. Reuse: a dest slot with the same filename that holds the same sample
+            let reused = source_filenames
+                .get(&src_slot)
+                .and_then(|name| dest_by_filename.get(name.as_str()))
+                .and_then(|candidates| {
+                    candidates
+                        .iter()
+                        .copied()
+                        .find(|&dest_slot| same(is_static, src_slot, dest_slot))
+                });
+            if let Some(existing_dest_slot) = reused {
+                remap.insert(src_slot, existing_dest_slot);
+                *dedup_count += 1;
+                continue;
             }
 
             // 2. Same position: if dest slot at same ID is free, use it (only in keep_position mode)
@@ -7431,6 +7606,8 @@ fn build_remap_table(
         &mut dedup_count,
         "Static",
         keep_position,
+        true,
+        same,
     );
 
     let flex_result = build_remap_for_type(
@@ -7440,6 +7617,8 @@ fn build_remap_table(
         &mut dedup_count,
         "Flex",
         keep_position,
+        false,
+        same,
     );
 
     match (static_result, flex_result) {
@@ -8018,7 +8197,9 @@ pub fn validate_bank_sample_slots(
 
     let flex_ram_free_mb = truncate_bytes_to_mib(flex_ram_free);
 
-    // Try building remap table to check feasibility
+    // Try building remap table to check feasibility, with the reuse test copy_bank uses
+    let source_profiles = load_slot_profiles(source_path)?;
+    let dest_profiles = load_slot_profiles(dest_path)?;
     match build_remap_table(
         &source_static,
         &source_flex,
@@ -8027,16 +8208,20 @@ pub fn validate_bank_sample_slots(
         &dest_state_static,
         &dest_state_flex,
         slot_placement,
+        &|is_static, src, dest| {
+            slots_hold_same_sample(&source_profiles, &dest_profiles, is_static, src, dest)
+        },
     ) {
         Ok((static_remap, flex_remap, _dedup_count)) => {
-            // Count actual new slots needed (excluding deduped)
-            let static_new = static_remap
-                .iter()
-                .filter(|(src, dest)| src != dest || !dest_state_static.contains_key(dest))
+            // Reused slots: those mapped onto an occupied destination slot, as in
+            // copy_bank. A new slot only ever lands on a free one.
+            let static_dedup = static_remap
+                .values()
+                .filter(|dest| dest_state_static.contains_key(dest))
                 .count() as u32;
-            let flex_new = flex_remap
-                .iter()
-                .filter(|(src, dest)| src != dest || !dest_state_flex.contains_key(dest))
+            let flex_dedup = flex_remap
+                .values()
+                .filter(|dest| dest_state_flex.contains_key(dest))
                 .count() as u32;
 
             // Calculate flex RAM after copy
@@ -8065,8 +8250,8 @@ pub fn validate_bank_sample_slots(
                 flex_needed: source_flex.len() as u32,
                 static_available: (128 - dest_state_static.len()) as u32,
                 flex_available: (128 - dest_state_flex.len()) as u32,
-                static_dedup: static_remap.len() as u32 - static_new,
-                flex_dedup: flex_remap.len() as u32 - flex_new,
+                static_dedup,
+                flex_dedup,
                 missing_files,
                 flex_ram_free_mb,
                 flex_ram_new_mb,
@@ -8196,7 +8381,10 @@ pub fn copy_bank(
                 get_source_slot_filenames(source_path, &source_static, &source_flex)?;
             let (dest_state_static, dest_state_flex) = get_dest_slot_state(dest_path)?;
 
-            // 3. Build remap table (validates slot availability)
+            // 3. Build remap table (validates slot availability). A destination slot is
+            // reused only for the same sample, the test validate_bank_sample_slots uses
+            let source_profiles = load_slot_profiles(source_path)?;
+            let dest_profiles = load_slot_profiles(dest_path)?;
             let (static_remap, flex_remap, dedup_count) = build_remap_table(
                 &source_static,
                 &source_flex,
@@ -8205,6 +8393,9 @@ pub fn copy_bank(
                 &dest_state_static,
                 &dest_state_flex,
                 slot_placement,
+                &|is_static, src, dest| {
+                    slots_hold_same_sample(&source_profiles, &dest_profiles, is_static, src, dest)
+                },
             )?;
 
             result.slots_deduplicated = dedup_count;
@@ -9352,7 +9543,7 @@ pub fn clear_tracks(
 /// Result of a copy_sample_slots operation
 /// Resolved Audio Editor attributes for a sample slot, read from .ot file (priority) or
 /// project.work + markers.work.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct ResolvedAttributes {
     gain: u8,
     bpm: u16,
@@ -11899,6 +12090,253 @@ pub(crate) mod tests {
             );
         }
 
+        // ─── reuse requires the same sample ───
+
+        /// A raw field of one `[SAMPLE]` block, read straight from the file text.
+        fn slot_field(raw: &str, slot_type: &str, slot: u16, name: &str) -> Option<String> {
+            raw.split("[SAMPLE]").skip(1).find_map(|block| {
+                let field = |n: &str| {
+                    block
+                        .lines()
+                        .find(|l| l.starts_with(&format!("{}=", n)))
+                        .map(|l| l[n.len() + 1..].trim().to_string())
+                };
+                let is_it = field("TYPE").as_deref() == Some(slot_type)
+                    && field("SLOT").and_then(|s| s.parse::<u16>().ok()) == Some(slot);
+                if is_it {
+                    field(name)
+                } else {
+                    None
+                }
+            })
+        }
+
+        /// Part 0 track 0 plays static slot 4 (0-based id 3), so "referenced_only"
+        /// picks up the source's slot 4.
+        fn uses_static_slot_4(bank: &mut BankFile) {
+            bank.parts.unsaved.0[0].audio_track_machine_types[0] = 0;
+            bank.parts.unsaved.0[0].audio_track_machine_slots[0].static_slot_id = 3;
+        }
+
+        /// Source and destination both hold `kick.wav` in static slot 4, under the same
+        /// settings, but the destination's file is other audio.
+        fn same_name_different_audio() -> SamplePair {
+            let pair = build(
+                &[("STATIC", 4, "kick.wav", None, None, None)],
+                &[("STATIC", 4, "kick.wav", None, None, None)],
+                uses_static_slot_4,
+            );
+            fs::write(Path::new(&pair.dest).join("kick.wav"), b"other audio").unwrap();
+            pair
+        }
+
+        /// Same file bytes; the source slot has `TRIM_BARSx100=400`, the destination's
+        /// slot has no such line.
+        fn same_audio_different_trim_bars() -> SamplePair {
+            build(
+                &[("STATIC", 4, "kick.wav", None, None, Some(400))],
+                &[("STATIC", 4, "kick.wav", None, None, None)],
+                uses_static_slot_4,
+            )
+        }
+
+        /// Same file bytes and project.work fields; the source's markers.work entry has
+        /// trim end 400, the destination's is the default.
+        fn same_audio_different_markers_trim() -> SamplePair {
+            let pair = build(
+                &[("STATIC", 4, "kick.wav", None, None, None)],
+                &[("STATIC", 4, "kick.wav", None, None, None)],
+                uses_static_slot_4,
+            );
+            let mut markers = MarkersFile::default();
+            markers.static_slots[3].trim_end = 400;
+            markers
+                .to_data_file(&Path::new(&pair.src).join("markers.work"))
+                .unwrap();
+            pair
+        }
+
+        fn copy_referenced_slots(pair: &SamplePair) -> CopyBankResult {
+            copy_bank(
+                &pair.src,
+                0,
+                &pair.dest,
+                &[0],
+                true,
+                "referenced_only",
+                "copy",
+                "keep_position",
+                true,
+                &attrs(),
+            )
+            .expect("copy should succeed")
+        }
+
+        /// The source slot must land on a slot of its own: slot 4 stays the
+        /// destination's, the incoming one goes elsewhere and the bank follows it.
+        fn assert_got_its_own_slot(pair: &SamplePair, result: &CopyBankResult) {
+            assert_eq!(
+                result.slots_deduplicated, 0,
+                "a different sample must not reuse the destination slot, log {:?}",
+                result.remap_log
+            );
+            let got = assigned(&pair.dest_project_work(), "STATIC");
+            assert_eq!(
+                got.len(),
+                2,
+                "the destination must hold its own slot and the incoming one, got {got:?}"
+            );
+            assert!(
+                got.iter().any(|(slot, _)| *slot == 4),
+                "slot 4 must stay configured, got {got:?}"
+            );
+            let machine_slot =
+                pair.dest_bank(0).parts.unsaved.0[0].audio_track_machine_slots[0].static_slot_id;
+            assert_ne!(
+                machine_slot, 3,
+                "the copied part must point at the incoming slot, not the destination's slot 4"
+            );
+            assert!(
+                got.iter().any(|(slot, _)| *slot == machine_slot as u16 + 1),
+                "the part must point at a configured slot, got {machine_slot} in {got:?}"
+            );
+        }
+
+        #[test]
+        fn same_name_different_audio_gets_its_own_slot() {
+            let pair = same_name_different_audio();
+            let result = copy_referenced_slots(&pair);
+            assert_got_its_own_slot(&pair, &result);
+        }
+
+        #[test]
+        fn same_audio_different_trim_gets_its_own_slot() {
+            let pair = same_audio_different_trim_bars();
+            let result = copy_referenced_slots(&pair);
+            assert_got_its_own_slot(&pair, &result);
+            let dest = pair.dest_project_work();
+            assert_eq!(
+                slot_field(&dest, "STATIC", 4, "TRIM_BARSx100"),
+                None,
+                "the destination's own slot 4 must keep its settings"
+            );
+            // Positive control: the incoming slot carries the source's setting.
+            let incoming = pair.dest_bank(0).parts.unsaved.0[0].audio_track_machine_slots[0]
+                .static_slot_id as u16
+                + 1;
+            assert_eq!(
+                slot_field(&dest, "STATIC", incoming, "TRIM_BARSx100").as_deref(),
+                Some("400"),
+                "the incoming slot {incoming} must carry the source's TRIM_BARSx100"
+            );
+        }
+
+        #[test]
+        fn same_audio_different_markers_trim_gets_its_own_slot() {
+            let pair = same_audio_different_markers_trim();
+            let result = copy_referenced_slots(&pair);
+            assert_got_its_own_slot(&pair, &result);
+        }
+
+        /// The "N already in destination and reused" preview must say what the copy
+        /// then does.
+        #[test]
+        fn validation_counts_match_the_copy() {
+            for (case, pair) in [
+                ("different audio", same_name_different_audio()),
+                ("different TRIM_BARSx100", same_audio_different_trim_bars()),
+                (
+                    "different markers trim",
+                    same_audio_different_markers_trim(),
+                ),
+            ] {
+                let validation = validate_bank_sample_slots(
+                    &pair.src,
+                    &[0],
+                    &pair.dest,
+                    "referenced_only",
+                    "keep_position",
+                )
+                .expect("validation should succeed");
+                let result = copy_referenced_slots(&pair);
+                assert_eq!(
+                    validation.static_dedup, result.slots_deduplicated,
+                    "{case}: preview and copy disagree"
+                );
+                assert_eq!(validation.static_dedup, 0, "{case}: nothing to reuse");
+            }
+        }
+
+        /// The same sample in another destination slot is reused there, and the preview
+        /// counts it: it used to count only reuse at the same slot number.
+        #[test]
+        fn validation_counts_a_slot_reused_at_another_position() {
+            let pair = build(
+                &[("STATIC", 2, "kick.wav", None, None, None)],
+                &[("STATIC", 5, "kick.wav", None, None, None)],
+                |_| {},
+            );
+            let validation = validate_bank_sample_slots(
+                &pair.src,
+                &[0],
+                &pair.dest,
+                "all_configured",
+                "keep_position",
+            )
+            .expect("validation should succeed");
+            let result = copy_bank(
+                &pair.src,
+                0,
+                &pair.dest,
+                &[0],
+                true,
+                "all_configured",
+                "copy",
+                "keep_position",
+                true,
+                &attrs(),
+            )
+            .expect("copy should succeed");
+
+            assert_eq!(result.slots_deduplicated, 1, "slot 5 holds the same sample");
+            assert_eq!(
+                validation.static_dedup, 1,
+                "the preview must count the reuse at slot 5"
+            );
+            assert_eq!(
+                assigned(&pair.dest_project_work(), "STATIC"),
+                vec![(5, "kick.wav".to_string())],
+                "reuse must not add a slot"
+            );
+        }
+
+        /// Files larger than one 64 KiB read chunk, differing only in their last byte.
+        #[test]
+        fn files_identical_compares_every_chunk() {
+            let dir = TempDir::new().unwrap();
+            let a = dir.path().join("a.wav");
+            let b = dir.path().join("b.wav");
+            let c = dir.path().join("c.wav");
+            let bytes: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+            fs::write(&a, &bytes).unwrap();
+            fs::write(&b, &bytes).unwrap();
+            let mut last_differs = bytes.clone();
+            *last_differs.last_mut().unwrap() ^= 1;
+            fs::write(&c, &last_differs).unwrap();
+            fs::create_dir(dir.path().join("sub")).unwrap();
+
+            assert!(files_identical(&a, &b), "same bytes");
+            assert!(!files_identical(&a, &c), "last byte differs");
+            assert!(
+                files_identical(&a, &dir.path().join("sub/../a.wav")),
+                "two spellings of one path"
+            );
+            assert!(
+                !files_identical(&a, &dir.path().join("missing.wav")),
+                "missing file"
+            );
+        }
+
         // ─── bank remapping ───
 
         /// The remap table and the bank's machine slot ids share the same 0-based space
@@ -12390,6 +12828,7 @@ pub(crate) mod tests {
                 &dest_state,
                 &HashMap::new(),
                 "keep_position",
+                &|_, _, _| true,
             )
             .unwrap();
 
@@ -12414,6 +12853,7 @@ pub(crate) mod tests {
                 &dest_state,
                 &HashMap::new(),
                 "keep_position",
+                &|_, _, _| true,
             )
             .unwrap();
 
@@ -12437,6 +12877,7 @@ pub(crate) mod tests {
                 &dest_state,
                 &HashMap::new(),
                 "keep_position",
+                &|_, _, _| true,
             )
             .unwrap();
 
@@ -12464,6 +12905,7 @@ pub(crate) mod tests {
                 &dest_state,
                 &HashMap::new(),
                 "keep_position",
+                &|_, _, _| true,
             );
 
             assert!(result.is_err(), "Should error when no free slots");

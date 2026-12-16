@@ -156,7 +156,7 @@ Before executing, the app validates the destination project against every select
 
 ### Automatic Remapping
 
-When copying samples, the app automatically remaps all slot references in the copied bank data (Parts and Patterns) to point to the new slot positions in the destination. If a file with the same name already exists in the destination, the existing slot is reused instead of creating a duplicate.
+When copying samples, the app automatically remaps all slot references in the copied bank data (Parts and Patterns) to point to the new slot positions in the destination. If the same file with the same Audio Editor settings already exists in the destination, the existing slot is reused instead of creating a duplicate. A file that only shares the name, or the same file under other settings, gets a slot of its own.
 
 Samples used only by a saved Part are copied too, so Reload Part plays the right sample.
 
