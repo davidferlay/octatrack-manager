@@ -2263,6 +2263,8 @@ pub fn run() {
             project_manager::create_set,
             project_manager::rename_set,
             project_manager::delete_set,
+            // Bank Export / Import
+            bank_package::export_banks,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

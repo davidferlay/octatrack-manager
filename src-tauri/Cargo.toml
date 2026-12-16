@@ -41,6 +41,7 @@ rubato = "0.15"
 once_cell = "1.19"
 chrono = "0.4"
 encoding_rs = "0.8"
+zip = { version = "4", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
 tempfile = "3"

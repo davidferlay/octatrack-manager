@@ -10395,7 +10395,7 @@ pub(crate) mod tests {
     /// The three optionals are `None` to omit that field entirely, which is
     /// how these fixtures reproduce projects written by the device itself -
     /// TRIGQUANTIZATION is signed because -1 is a legal value.
-    pub(super) type SampleFixture<'a> =
+    pub(crate) type SampleFixture<'a> =
         (&'a str, u16, &'a str, Option<u16>, Option<i16>, Option<u16>);
 
     // Mask bytes below are taken from a real project (bank02.work, pattern 1,
@@ -11692,7 +11692,7 @@ pub(crate) mod tests {
     /// `sample_scope`, `audio_mode`, `slot_placement` and `attribute_selection` had no
     /// test that reached them through `copy_bank` at all - the remap helpers were unit
     /// tested in isolation, but nothing checked `copy_bank` wires them up. These do.
-    mod copy_bank_sample_tests {
+    pub(crate) mod copy_bank_sample_tests {
         use super::surgical_write_tests::{
             create_raw_project_work_with_custom_fields, read_raw_project_work,
             write_raw_project_work,
@@ -11822,7 +11822,7 @@ pub(crate) mod tests {
             out
         }
 
-        fn assigned(raw: &str, slot_type: &str) -> Vec<(u16, String)> {
+        pub(crate) fn assigned(raw: &str, slot_type: &str) -> Vec<(u16, String)> {
             slot_paths(raw)
                 .into_iter()
                 .filter(|(t, slot, p)| t == slot_type && !p.is_empty() && *slot <= 128)
@@ -22627,12 +22627,12 @@ pub(crate) mod tests {
         }
     }
 
-    mod surgical_write_tests {
+    pub(crate) mod surgical_write_tests {
         use super::*;
 
         /// Creates a minimal project.work file content with custom sample blocks.
         /// Uses raw text to include fields that ot-tools-io doesn't support (TRIM_BARSx100, TRIGQUANTIZATION=-1).
-        pub(super) fn create_raw_project_work_with_custom_fields(
+        pub(crate) fn create_raw_project_work_with_custom_fields(
             samples: &[crate::project_reader::tests::SampleFixture],
         ) -> String {
             let mut content = String::new();
@@ -22741,13 +22741,13 @@ pub(crate) mod tests {
             content
         }
 
-        pub(super) fn write_raw_project_work(project_dir: &Path, content: &str) {
+        pub(crate) fn write_raw_project_work(project_dir: &Path, content: &str) {
             let (encoded, _, _) = encoding_rs::WINDOWS_1258.encode(content);
             fs::write(project_dir.join("project.work"), &*encoded)
                 .expect("Failed to write raw project.work");
         }
 
-        pub(super) fn read_raw_project_work(project_dir: &Path) -> String {
+        pub(crate) fn read_raw_project_work(project_dir: &Path) -> String {
             let bytes =
                 fs::read(project_dir.join("project.work")).expect("Failed to read project.work");
             let (decoded, _, _) = encoding_rs::WINDOWS_1258.decode(&bytes);
