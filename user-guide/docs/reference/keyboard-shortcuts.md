@@ -47,7 +47,9 @@ These shortcuts work across the entire application:
 | Shortcut | Action |
 |----------|---------|
 | <kbd>E</kbd> | Toggle between View and Edit mode. |
-| <kbd>Escape</kbd> | Patterns tab, one per press: puts the trig brush down, then deselects the step, then goes back to the projects list. See [Placing trigs](../features/patterns.md#placing-trigs). |
+| <kbd>Escape</kbd> | Patterns tab, one per press: puts the trig brush down, then deselects the steps, then goes back to the projects list. See [Placing trigs](../features/patterns.md#placing-trigs). |
+| <kbd>Ctrl</kbd> + click (<kbd>Cmd</kbd> + click on macOS) | Patterns tab: add a step to the selection, or take it out. See [Selecting several steps](../features/patterns.md#selecting-several-steps). |
+| <kbd>Shift</kbd> + click | Patterns tab: select every step from the last step clicked without <kbd>Shift</kbd> to this one. |
 | <kbd>D</kbd> | Parts and Scenes tabs, in Edit mode: open or close the diffs of the Part on screen against its saved copy, when it holds edits. Not available with All Banks shown. See [Seeing what Save and Reload overwrite](../features/parts-editor.md#4-seeing-what-save-and-reload-overwrite). |
 | <kbd>L</kbd> | Parts tab: open or close the LFO design window of the selected track, or of T1 (M1) while all tracks are shown. View and Edit mode. Not available with All Banks shown. See [Custom LFO Designer](../features/parts-editor.md#custom-lfo-designer). |
 | <kbd>←</kbd> / <kbd>→</kbd> | Move between bank buttons (A–P), parts (1–4), or patterns (1–16). |

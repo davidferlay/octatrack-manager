@@ -613,7 +613,7 @@ fn track_name(track: u8) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::project_reader::tests::pattern_block_starts;
+    use crate::project_reader::tests::{pattern_block_starts, track_block};
     use ot_tools_io::OctatrackFileIO;
 
     /// (before, after, offsets that differ outside the checksum)
@@ -955,20 +955,6 @@ mod tests {
     const MIDI_SWING: usize = 33;
     const MIDI_PLOCKS: usize = 57;
     const MIDI_STEP_BYTES: usize = 2105;
-
-    /// Offset of the track's "TRAC" (T1-T8) or "MTRA" (M1-M8) header in the pattern's block
-    fn track_block(raw: &[u8], pattern: u8, track: u8) -> usize {
-        let start = pattern_block_starts(raw)[pattern as usize];
-        let (tag, n): (&[u8], usize) = if track < 8 {
-            (b"TRAC", track as usize)
-        } else {
-            (b"MTRA", track as usize - 8)
-        };
-        (start..start + 36588)
-            .filter(|&i| &raw[i..i + 4] == tag)
-            .nth(n)
-            .unwrap()
-    }
 
     /// As `edited`, on the default bank after `seed`
     fn edited_with(

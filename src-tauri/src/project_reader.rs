@@ -152,6 +152,8 @@ pub struct AudioParameterLocks {
     pub machine: MachineParams,
     pub lfo: LfoParams,
     pub amp: AmpParams,
+    pub fx1: [Option<u8>; 6],
+    pub fx2: [Option<u8>; 6],
     pub static_slot_id: Option<u8>,
     pub flex_slot_id: Option<u8>,
 }
@@ -190,6 +192,40 @@ pub struct AmpParams {
 pub struct MidiParameterLocks {
     pub midi: MidiParams,
     pub lfo: LfoParams,
+    /// TRAN, LEG, MODE, SPD, RNGE, NLEN
+    pub arp: [Option<u8>; 6],
+    /// PB, AT, CC1-CC4
+    pub ctrl1: [Option<u8>; 6],
+    /// CC5-CC10
+    pub ctrl2: [Option<u8>; 6],
+}
+
+/// A lock page's six bytes, None where the step holds no lock (255)
+fn locks6(page: [u8; 6]) -> [Option<u8>; 6] {
+    page.map(|b| (b != 255).then_some(b))
+}
+
+fn fx_page(p: &ot_tools_io::parts::AudioTrackFxParamsValues) -> [u8; 6] {
+    [
+        p.param_1, p.param_2, p.param_3, p.param_4, p.param_5, p.param_6,
+    ]
+}
+
+fn arp_page(p: &ot_tools_io::parts::MidiTrackArpParamsValues) -> [u8; 6] {
+    [p.tran, p.leg, p.mode, p.spd, p.rnge, p.nlen]
+}
+
+fn ctrl1_page(p: &ot_tools_io::parts::MidiTrackCc1ParamsValues) -> [u8; 6] {
+    [p.pb, p.at, p.cc1, p.cc2, p.cc3, p.cc4]
+}
+
+fn ctrl2_page(p: &ot_tools_io::parts::MidiTrackCc2ParamsValues) -> [u8; 6] {
+    [p.cc5, p.cc6, p.cc7, p.cc8, p.cc9, p.cc10]
+}
+
+/// How many of these pages' bytes hold a lock
+fn locked_in(pages: &[[u8; 6]]) -> u8 {
+    pages.iter().flatten().filter(|&&b| b != 255).count() as u8
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -297,6 +333,11 @@ pub struct TrackInfo {
     pub default_note: Option<u8>,         // Default note for MIDI tracks (0-127)
     pub assigned_sample_slot: Option<u8>, // Part-assigned sample slot for this track (1-based); None for MIDI / non-sample machines
     pub slice_count: Option<u32>, // Slice count of the part-assigned sample when the machine's SLIC setting is on; STRT p-locks then select slices (slice = value/2 + 1)
+    /// The machine of the part the pattern plays ("Static", "Flex", ...); None on MIDI tracks
+    pub machine_type: Option<String>,
+    /// The FX1 and FX2 types of the part the pattern plays; None on MIDI tracks
+    pub fx1_type: Option<u8>,
+    pub fx2_type: Option<u8>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1790,6 +1831,7 @@ fn read_project_banks_internal(
                             if plock.amp.f != 255 {
                                 count += 1;
                             }
+                            count += locked_in(&[fx_page(&plock.fx1), fx_page(&plock.fx2)]);
                             // Sample slot locks (static/flex_slot_id) are intentionally NOT
                             // counted: they're surfaced separately as the step's sample lock,
                             // so a sample-lock-only step shows S without a bogus P.
@@ -1836,6 +1878,11 @@ fn read_project_banks_internal(
                             if plock.lfo.dep3 != 255 {
                                 count += 1;
                             }
+                            count += locked_in(&[
+                                arp_page(&plock.arp),
+                                ctrl1_page(&plock.ctrl1),
+                                ctrl2_page(&plock.ctrl2),
+                            ]);
                             count
                         }
 
@@ -2168,6 +2215,8 @@ fn read_project_banks_internal(
                                                 None
                                             },
                                         },
+                                        fx1: locks6(fx_page(&plock.fx1)),
+                                        fx2: locks6(fx_page(&plock.fx2)),
                                         static_slot_id: if plock.static_slot_id != 255 {
                                             Some(plock.static_slot_id)
                                         } else {
@@ -2216,9 +2265,11 @@ fn read_project_banks_internal(
                             // (part-assigned). The part slot is 0-based; expose
                             // it 1-based for display. None for non-sample
                             // machines (Thru/Neighbor/Pickup).
+                            // The part the pattern plays: its machine and effects name the locks
+                            let linked_part =
+                                &bank_data.parts.unsaved.0[(part_assignment as usize).min(3)];
                             let assigned_sample_slot = {
-                                let part =
-                                    &bank_data.parts.unsaved.0[(part_assignment as usize).min(3)];
+                                let part = linked_part;
                                 let slot = &part.audio_track_machine_slots[idx];
                                 match part.audio_track_machine_types[idx] {
                                     0 => Some(slot.static_slot_id.saturating_add(1)),
@@ -2301,14 +2352,21 @@ fn read_project_banks_internal(
                                 default_note: None, // Audio tracks don't have default notes
                                 assigned_sample_slot,
                                 slice_count,
+                                machine_type: Some(
+                                    machine_type_name(linked_part.audio_track_machine_types[idx])
+                                        .to_string(),
+                                ),
+                                fx1_type: Some(linked_part.audio_track_fx1[idx]),
+                                fx2_type: Some(linked_part.audio_track_fx2[idx]),
                             });
                         }
 
                         // Process MIDI tracks (8-15)
                         for (idx, midi_track) in pattern.midi_track_trigs.0.iter().enumerate() {
-                            // Get default note from BankFile's Part data for this MIDI track
-                            let track_default_note = bank_data.parts.unsaved[part_id as usize]
-                                .midi_track_params_values[idx]
+                            // Default note of this MIDI track in the part the pattern plays
+                            let track_default_note = bank_data.parts.unsaved.0
+                                [(part_assignment as usize).min(3)]
+                            .midi_track_params_values[idx]
                                 .midi
                                 .note;
 
@@ -2521,6 +2579,9 @@ fn read_project_banks_internal(
                                                 None
                                             },
                                         },
+                                        arp: locks6(arp_page(&plock.arp)),
+                                        ctrl1: locks6(ctrl1_page(&plock.ctrl1)),
+                                        ctrl2: locks6(ctrl2_page(&plock.ctrl2)),
                                     })
                                 } else {
                                     None
@@ -2550,16 +2611,7 @@ fn read_project_banks_internal(
                                 });
                             }
 
-                            // Extract default note from BankFile's Part data for this MIDI track
-                            let default_note = {
-                                let midi_track_idx = idx; // idx is already 0-7 for MIDI tracks
-                                Some(
-                                    bank_data.parts.unsaved[part_id as usize]
-                                        .midi_track_params_values[midi_track_idx]
-                                        .midi
-                                        .note,
-                                )
-                            };
+                            let default_note = Some(track_default_note);
 
                             tracks.push(TrackInfo {
                                 track_id: (idx + 8) as u8,
@@ -2598,6 +2650,9 @@ fn read_project_banks_internal(
                                 default_note, // Default NOTE value from Part file
                                 assigned_sample_slot: None, // MIDI tracks have no sample slot
                                 slice_count: None, // MIDI tracks have no samples
+                                machine_type: None,
+                                fx1_type: None,
+                                fx2_type: None,
                             });
                         }
 
@@ -10470,6 +10525,97 @@ pub(crate) mod tests {
             assert_eq!(track_steps(&project, 0).slice_count, Some(64));
             assert_eq!(track_steps(&project, 1).slice_count, None);
         }
+
+        /// FX1 and FX2 locks (audio) and ARP, CTRL1 and CTRL2 locks (MIDI) sit at
+        /// their places in the step's lock record and come back with the step
+        #[test]
+        fn every_lock_page_is_read_from_its_offset() {
+            let project = TestProject::with_modified_bank(0, |bank| {
+                let a = &mut bank.patterns.0[0].audio_track_trigs.0[0].plocks.0[2];
+                a.fx1.param_1 = 11;
+                a.fx1.param_6 = 16;
+                a.fx2.param_1 = 21;
+                a.fx2.param_6 = 26;
+                let m = &mut bank.patterns.0[0].midi_track_trigs.0[0].plocks.0[3];
+                m.arp.tran = 31;
+                m.arp.nlen = 36;
+                m.ctrl1.pb = 41;
+                m.ctrl1.cc4 = 46;
+                m.ctrl2.cc5 = 51;
+                m.ctrl2.cc10 = 56;
+            });
+            let raw = fs::read(Path::new(&project.path).join("bank01.work")).unwrap();
+            let a = track_block(&raw, 0, 0) + 98 + 2 * 32;
+            assert_eq!(
+                [raw[a + 18], raw[a + 23], raw[a + 24], raw[a + 29]],
+                [11, 16, 21, 26]
+            );
+            let m = track_block(&raw, 0, 8) + 57 + 3 * 32;
+            assert_eq!(
+                [
+                    raw[m + 12],
+                    raw[m + 17],
+                    raw[m + 18],
+                    raw[m + 23],
+                    raw[m + 24],
+                    raw[m + 29]
+                ],
+                [31, 36, 41, 46, 51, 56]
+            );
+
+            let audio = track_steps(&project, 0).steps[2].clone();
+            let locks = audio.audio_plocks.unwrap();
+            assert_eq!(locks.fx1, [Some(11), None, None, None, None, Some(16)]);
+            assert_eq!(locks.fx2, [Some(21), None, None, None, None, Some(26)]);
+            assert_eq!(audio.plock_count, 4);
+            let midi = track_steps(&project, 8).steps[3].clone();
+            let locks = midi.midi_plocks.unwrap();
+            assert_eq!(locks.arp, [Some(31), None, None, None, None, Some(36)]);
+            assert_eq!(locks.ctrl1, [Some(41), None, None, None, None, Some(46)]);
+            assert_eq!(locks.ctrl2, [Some(51), None, None, None, None, Some(56)]);
+            assert_eq!(midi.plock_count, 6);
+        }
+
+        /// Locks are named after the part the pattern plays, not Part 1
+        #[test]
+        fn a_track_names_the_machine_and_effects_of_the_linked_part() {
+            let project = TestProject::with_modified_bank(0, |bank| {
+                bank.patterns.0[0].part_assignment = 2;
+                bank.parts.unsaved.0[0].audio_track_machine_types[0] = 1; // Part 1: Flex
+                bank.parts.unsaved.0[2].audio_track_machine_types[0] = 2; // Part 3: Thru
+                bank.parts.unsaved.0[2].audio_track_fx1[0] = 4;
+                bank.parts.unsaved.0[2].audio_track_fx2[0] = 8;
+            });
+            let t1 = track_steps(&project, 0);
+            assert_eq!(t1.machine_type.as_deref(), Some("Thru"));
+            assert_eq!((t1.fx1_type, t1.fx2_type), (Some(4), Some(8)));
+            let m1 = track_steps(&project, 8);
+            assert_eq!(
+                (m1.machine_type, m1.fx1_type, m1.fx2_type),
+                (None, None, None)
+            );
+        }
+
+        /// A MIDI track's default note, and the chord built on it, come from the part the
+        /// pattern plays, not Part 1
+        #[test]
+        fn a_midi_default_note_comes_from_the_linked_part() {
+            let project = TestProject::with_modified_bank(0, |bank| {
+                bank.patterns.0[0].part_assignment = 2;
+                bank.parts.unsaved.0[0].midi_track_params_values[0]
+                    .midi
+                    .note = 48;
+                bank.parts.unsaved.0[2].midi_track_params_values[0]
+                    .midi
+                    .note = 60;
+                let m1 = &mut bank.patterns.0[0].midi_track_trigs.0[0];
+                m1.trig_masks.trigger = [0, 0, 0, 0, 0, 0, 0, 1];
+                m1.plocks.0[0].midi.not2 = 68; // NOT2 +4 over the default note
+            });
+            let m1 = track_steps(&project, 8);
+            assert_eq!(m1.default_note, Some(60));
+            assert!(m1.steps[0].notes.contains(&64), "{:?}", m1.steps[0].notes);
+        }
     }
 
     mod sample_usage_tests {
@@ -10931,6 +11077,20 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(starts.len(), 16, "a bank holds 16 patterns");
         starts
+    }
+
+    /// Offset of the track's "TRAC" (T1-T8) or "MTRA" (M1-M8) header in the pattern's block
+    pub(crate) fn track_block(raw: &[u8], pattern: u8, track: u8) -> usize {
+        let start = pattern_block_starts(raw)[pattern as usize];
+        let (tag, n): (&[u8], usize) = if track < 8 {
+            (b"TRAC", track as usize)
+        } else {
+            (b"MTRA", track as usize - 8)
+        };
+        (start..start + 36588)
+            .filter(|&i| &raw[i..i + 4] == tag)
+            .nth(n)
+            .unwrap()
     }
 
     /// The Part assignment of each pattern, read straight out of the file

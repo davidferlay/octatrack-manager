@@ -65,6 +65,10 @@ async function setupTauriMocks(page: Page) {
       default_note: null,
       assigned_sample_slot: k === 0 ? 1 : null,
       slice_count: k === 0 ? 64 : null,
+      // The linked part's machine and effects: Flex on FILTER (FX1) and DELAY (FX2)
+      machine_type: k < 8 ? 'Flex' : null,
+      fx1_type: k < 8 ? 4 : null,
+      fx2_type: k < 8 ? 8 : null,
       pattern_settings: { trig_mode: 'ONE', trig_quant: 'DIRECT', start_silent: false, plays_free: false, oneshot_trk: false },
       raw_settings: rawTrack,
       trig_counts: emptyCounts,
@@ -554,8 +558,11 @@ test.describe('Patterns tab - step grid indicators', () => {
       const orig = internals.invoke
       internals.invoke = async (cmd: string, args?: any) => {
         const res = await orig(cmd, args)
-        if (cmd === 'load_parts_data') {
-          res.parts.forEach((p: any) => p.machines.forEach((m: any) => { m.machine_type = 'Thru' }))
+        // The pattern's linked part runs a Thru machine on every audio track
+        if (cmd === 'load_single_bank') {
+          res.parts[0].patterns.forEach((p: any) => p.tracks.forEach((t: any) => {
+            if (t.track_type === 'Audio') t.machine_type = 'Thru'
+          }))
         }
         return res
       }
@@ -569,6 +576,68 @@ test.describe('Patterns tab - step grid indicators', () => {
     // The second SRC parameter is the AB volume on a Thru machine, not STRT
     await expect(panel).toContainText('VOL (Volume AB):')
     await expect(panel).not.toContainText('STRT')
+  })
+
+  // Changes the mocked bank before the page loads it again
+  const withBank = async (page: Page, change: string) => {
+    await page.addInitScript((body) => {
+      const internals = (window as any).__TAURI_INTERNALS__
+      const orig = internals.invoke
+      const edit = new Function('bank', body)
+      internals.invoke = async (cmd: string, args?: any) => {
+        const res = await orig(cmd, args)
+        if (cmd === 'load_single_bank') edit(res)
+        return res
+      }
+    }, change)
+    await page.reload()
+    await page.locator('.header-tab', { hasText: 'Patterns' }).click()
+    await expect(page.locator('.pattern-step').first()).toBeVisible({ timeout: 10000 })
+  }
+
+  test('a page group that wraps keeps its items beside its name', async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 900 })
+    await withBank(page, `
+      Object.assign(bank.parts[0].patterns[0].tracks[0].steps[0], {
+        swing: true, slide: true, trig_condition: 'Fill', trig_repeats: 1, micro_timing: '+1/32',
+      })`)
+    await stepCell(page, 1).click()
+    const trig = page.locator('.parameter-details-panel:not(.rec-details) .param-group').first()
+    const heading = await trig.locator('.param-group-heading').boundingBox()
+    const items = trig.locator('.param-item')
+    await expect(items).toHaveCount(7)
+    for (const box of await Promise.all((await items.all()).map((i) => i.boundingBox()))) {
+      expect(box!.x).toBeGreaterThanOrEqual(heading!.x + heading!.width)
+    }
+  })
+
+  test('effect locks show under their page, named for the effect', async ({ page }) => {
+    await withBank(page, `
+      Object.assign(bank.parts[0].patterns[0].tracks[0].steps[15], {
+        trigger: true, plock_count: 2,
+        audio_plocks: { machine: {}, fx1: [90, null, null, null, null, null], fx2: [null, 30, null, null, null, null] },
+      })`)
+    await stepCell(page, 16).click()
+    const panel = page.locator('.parameter-details-panel:not(.rec-details)')
+    // FX1 is a FILTER, FX2 a DELAY
+    await expect(panel.locator('.param-group', { hasText: 'FX1' })).toContainText('BASE: 90')
+    await expect(panel.locator('.param-group', { hasText: 'FX2' })).toContainText('FB: 30')
+  })
+
+  test('MIDI ARP locks show', async ({ page }) => {
+    await withBank(page, `
+      bank.parts[0].patterns[0].tracks[8].steps = Array.from({ length: 64 }, (_, i) => ({
+        step: i, trigger: i === 0, trigless: false, plock: false, oneshot: false, swing: false,
+        slide: false, recorder: false, recorder_oneshot: false, trig_condition: null, trig_repeats: 0,
+        micro_timing: null, notes: [], velocity: null, plock_count: i === 0 ? 1 : 0, sample_slot: null,
+        audio_plocks: null,
+        midi_plocks: i === 0 ? { midi: {}, lfo: {}, arp: [70, null, null, null, null, null] } : null,
+      }))`)
+    await page.locator('#patterns-track-select').selectOption('8')
+    await stepCell(page, 1).click()
+    const panel = page.locator('.parameter-details-panel:not(.rec-details)')
+    // TRAN is an offset around 64
+    await expect(panel.locator('.param-group', { hasText: 'ARP' })).toContainText('TRAN: 6')
   })
 
   test('STRT p-lock shows the raw start value without slice mode', async ({ page }) => {
@@ -708,6 +777,43 @@ test.describe('Patterns tab - keyboard navigation', () => {
   })
 
   const detailsHeader = (page: Page) => page.locator('.parameter-details-panel:not(.rec-details) .parameter-panel-header h4')
+
+  const trackCell = (page: Page, step: number) => page.locator('.track-grid .pattern-step:not(.rec-step)').nth(step - 1)
+  const selectedCells = (page: Page) => page.locator('.track-grid .pattern-step:not(.rec-step).selected')
+
+  test('Ctrl-click and Shift-click select several steps', async ({ page }) => {
+    await trackCell(page, 1).click()
+    await trackCell(page, 3).click({ modifiers: ['ControlOrMeta'] })
+    await expect(detailsHeader(page)).toHaveText('Steps 1, 3 (2 with a trig)')
+    await expect(selectedCells(page)).toHaveCount(2)
+    // Shift selects from the last clicked step
+    await trackCell(page, 4).click({ modifiers: ['Shift'] })
+    await expect(detailsHeader(page)).toHaveText('Steps 3, 4 (2 with a trig)')
+    // A Shift-click selects steps, not the text of the grid
+    expect(await page.evaluate(() => window.getSelection()?.toString() ?? '')).toBe('')
+    await trackCell(page, 3).click({ modifiers: ['ControlOrMeta'] })
+    await expect(detailsHeader(page)).toHaveText('Step 4 details')
+    // One step left: the arrows move from it, as from any single step
+    await page.keyboard.press('ArrowRight')
+    await expect(detailsHeader(page)).toHaveText('Step 5 details')
+  })
+
+  test('from several steps, arrows select one and Esc clears all', async ({ page }) => {
+    await trackCell(page, 1).click()
+    await trackCell(page, 4).click({ modifiers: ['Shift'] })
+    await expect(detailsHeader(page)).toHaveText('Steps 1-4 (4 with a trig)')
+    // From several steps, an arrow selects the step next to the last one clicked
+    await page.keyboard.press('ArrowRight')
+    await expect(detailsHeader(page)).toHaveText('Step 5 details')
+    await expect(selectedCells(page)).toHaveCount(1)
+    await trackCell(page, 2).click({ modifiers: ['Shift'] })
+    await expect(detailsHeader(page)).toHaveText('Steps 2-5 (3 with a trig)')
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.parameter-details-panel')).toHaveCount(0)
+    await expect(selectedCells(page)).toHaveCount(0)
+    await expect(page.locator('.track-grid').first()).toBeVisible()
+    expect(page.url()).toContain('#/project')
+  })
 
   test('arrow keys and Tab move the step selection', async ({ page }) => {
     await page.locator('.pattern-step').nth(0).click()

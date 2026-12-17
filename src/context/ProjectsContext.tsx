@@ -157,6 +157,9 @@ interface AudioParameterLocks {
   machine: MachineParams;
   lfo: LfoParams;
   amp: AmpParams;
+  /** FX1 and FX2 main page locks by position; absent in older mocks */
+  fx1?: (number | null)[];
+  fx2?: (number | null)[];
   static_slot_id: number | null;
   flex_slot_id: number | null;
 }
@@ -173,6 +176,12 @@ interface MidiParams {
 interface MidiParameterLocks {
   midi: MidiParams;
   lfo: LfoParams;
+  /** By position: TRAN, LEG, MODE, SPD, RNGE, NLEN; absent in older mocks */
+  arp?: (number | null)[];
+  /** By position: PB, AT, CC1-CC4 */
+  ctrl1?: (number | null)[];
+  /** By position: CC5-CC10 */
+  ctrl2?: (number | null)[];
 }
 
 export interface TrigStep {
@@ -252,6 +261,11 @@ export interface TrackInfo {
   default_note: number | null;
   assigned_sample_slot: number | null;
   slice_count: number | null;
+  /** The machine of the part the pattern plays; null on MIDI tracks, absent in older mocks */
+  machine_type?: string | null;
+  /** FX1 and FX2 types of the part the pattern plays; null on MIDI tracks */
+  fx1_type?: number | null;
+  fx2_type?: number | null;
 }
 
 export interface Pattern {

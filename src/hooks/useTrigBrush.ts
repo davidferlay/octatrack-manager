@@ -59,9 +59,11 @@ const unpaint = () => document.querySelectorAll('[data-painted]').forEach((el) =
  * drag, the steps it crosses join it when the brush would do the same there as on the
  * first, and the release sends the whole drag as one edit.
  */
-export function useTrigBrush({ isEditMode, onEdit, busy = () => false, pinned = PINNED }: {
+export function useTrigBrush({ isEditMode, onEdit, onSelectRange, busy = () => false, pinned = PINNED }: {
   isEditMode: boolean
   onEdit: (grid: BrushGrid, edit: PatternEdit) => void
+  /** Select in Edit mode: a drag selects the run of steps from where it started to where it is */
+  onSelectRange?: (grid: BrushGrid, from: number, to: number) => void
   /** The step's write is still landing: its cell shows the old trigs, so a press would decide from them */
   busy?: (grid: BrushGrid, step: number) => boolean
   pinned?: ReadonlySet<string>
@@ -77,6 +79,8 @@ export function useTrigBrush({ isEditMode, onEdit, busy = () => false, pinned = 
   }, [])
   const onEditRef = useRef(onEdit)
   onEditRef.current = onEdit
+  // A Select drag: where it started
+  const selectRef = useRef<{ grid: BrushGrid; from: number } | null>(null)
 
   // Another brush, or none, ends the drag unwritten
   const setBrush = useCallback((b: Brush) => {
@@ -106,6 +110,7 @@ export function useTrigBrush({ isEditMode, onEdit, busy = () => false, pinned = 
 
   useEffect(() => {
     const end = () => {
+      selectRef.current = null
       const d = dragRef.current
       if (!d) return
       setDrag(null)
@@ -113,7 +118,10 @@ export function useTrigBrush({ isEditMode, onEdit, busy = () => false, pinned = 
     }
     // A release that never arrives (outside the window, under a context menu): drop
     // the drag rather than write it on some later release
-    const drop = () => setDrag(null)
+    const drop = () => {
+      selectRef.current = null
+      setDrag(null)
+    }
     const move = (e: MouseEvent) => {
       if (dragRef.current && (e.buttons & 1) === 0) drop()
     }
@@ -137,6 +145,20 @@ export function useTrigBrush({ isEditMode, onEdit, busy = () => false, pinned = 
 
   /** `all`: the grid's steps, by step number, to fill the steps a fast drag jumps over */
   const cellProps = (grid: BrushGrid, step: TrigStep, all?: readonly TrigStep[]): CellProps => {
+    if (brush === 'select') {
+      if (!isEditMode || !onSelectRange) return {}
+      return {
+        onPointerDown: (e) => {
+          // A modified press is a Ctrl or Shift click, which selects on its own
+          if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return
+          selectRef.current = { grid, from: step.step }
+        },
+        onPointerEnter: () => {
+          const sel = selectRef.current
+          if (sel && sameGrid(sel.grid, grid)) onSelectRange(grid, sel.from, step.step)
+        },
+      }
+    }
     if (!actsOn(brush, grid.row)) return {}
     const action = busy(grid, step.step) ? null : stepAction(brush, step, grid.midi, pinned)
     if (!action) return { 'data-brush': 'none' }
@@ -145,7 +167,7 @@ export function useTrigBrush({ isEditMode, onEdit, busy = () => false, pinned = 
       'data-grid': gridKey(grid),
       'data-step': step.step,
       onPointerDown: (e) => {
-        if (e.button !== 0 || brush === 'select') return
+        if (e.button !== 0) return
         e.preventDefault()
         setDrag({ grid, brush, sources, action, steps: [step.step] })
         paint(grid, [step.step], action)

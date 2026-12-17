@@ -83,6 +83,15 @@
 | PT92 | Trig brushes | Mixed step | On a step holding two trig kinds at once (not made by the device: a crafted bank), hover with Trig, then click with Erase | The tooltip says "Mixed trig: the trig brushes leave it alone, Erase clears it"; Trig does nothing there; Erase clears it |
 | PT93 | Trig brushes | Esc | With a brush, press Esc; select a step, press Esc; press Esc again | The first Esc puts the brush down (Select) and stays on the project; the second deselects the step; the last goes back to the projects list |
 | PT94 | Trig brushes | Hardware: TRIGAPPTEST | Build TRIGAPPTEST (`cargo test --lib build_trigapptest -- --ignored`), open it on the device | Every case reads as the "App check (TRIGAPPTEST)" table of the trig brushes device test says |
+| PT95 | Step details | Effect locks | On an audio track, select a step with a lock on an FX1 and an FX2 parameter | The locks show under FX1 and FX2, named for the effect in each slot of the pattern's Part (FILTER: BASE..., DELAY: TIME, FB...) |
+| PT96 | Step details | MIDI ARP and CTRL locks | On a MIDI track, select a step with ARP, CTRL1 and CTRL2 locks | The locks show under ARP, CTRL1 and CTRL2 (TRAN as an offset, CC1-CC10 as values) |
+| PT97 | Step details | Pattern's own Part | Link a pattern to a Part whose track runs another machine than the Part shown in the Parts tab; select a step with a SRC lock | The lock is named for the machine of the pattern's Part |
+| PT98 | Step selection | Ctrl/Cmd-click | Click a step, Ctrl-click (Cmd-click on macOS) two others, Ctrl-click one of them again | Three steps selected, then two; the header lists them and how many hold a trig |
+| PT99 | Step selection | Shift-click | Click step 3, Shift-click step 8 | Steps 3-8 selected; the header reads "Steps 3-8 (n with a trig)" |
+| PT100 | Step selection | Select brush drag | In Edit mode with the Select brush, drag from step 1 to step 4 | Steps 1-4 selected; nothing is written to the project |
+| PT101 | Step selection | Mixed values | Select steps whose VOL locks differ, one step without the lock | VOL reads "mixed lo to hi (n of m)"; a shared condition reads as is |
+| PT102 | Step selection | Arrows and Esc | Click step 2, Shift-click step 5, press Right; then click step 1, Ctrl-click step 3 and step 1 again, press Right; select several again and press Esc | The first Right selects step 6 alone (next to the last step clicked); with step 3 alone left, Right selects step 4; Esc deselects all and stays on the project |
+| PT103 | Step selection | Steps with no trig | Select a range that holds empty steps | Only the steps with a trig are summed up; the header counts them |
 | **Trig View** | | | | |
 | PT35 | Trig View | Rec rows line up with their steps | Open a pattern whose track has both sample trigs and recorder trigs, Trigs "All", Rec trigs "Rows" | One grid: a thin row above each row of 16 steps holds the recorder trigs, each R directly above its step, closer to its own steps than to the row above; no R inside the steps |
 | PT36 | Trig View | Track view | Set the Trigs control to "Track" | Only the track trigs are displayed, no rec rows and no R anywhere |

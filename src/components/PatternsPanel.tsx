@@ -6,12 +6,13 @@ import { PatternSelector, ALL_PATTERNS } from "./PatternSelector";
 import { TrackBadge } from "./TrackBadge";
 import { PatternSettingsBlock } from "./PatternSettingsBlock";
 import { formatChainAfter } from "../utils/chainAfter";
-import { machineParamLabels } from "../utils/partFieldSpecs";
+import { detailsHeader, getStepNotes, recDetailItems, stepDetailGroups } from "../utils/stepDetails";
 import { isPatternEmpty, type PatternEdit } from "../utils/patternSettings";
 import { BRUSH_INDICATOR, brushNote, type Brush } from "../utils/trigBrushes";
 import { useTrigBrush, type BrushGrid } from "../hooks/useTrigBrush";
 import { TrigBrushPalette } from "./TrigBrushPalette";
 import { isModalOpen } from "../hooks/useEscapeClose";
+import { NO_STEPS, arrowOrigin, clickSelection, rangeSelection, singleSelection, type StepSelection } from "../utils/stepSelection";
 
 // The Patterns tab: banks, patterns and tracks as step grids, with each pattern's settings.
 
@@ -43,31 +44,6 @@ const INDICATOR_DEFS: { key: string; label: string; glyph: ReactNode }[] = [
   { key: 'sample', label: 'Sample', glyph: <span className="indicator-sample">S</span> },
 ];
 
-// All notes for a step (including the MIDI default note when it applies).
-// step.notes already contains all notes (NOTE, NOT2, NOT3, NOT4) from the Rust parser.
-function getStepNotes(step: TrigStep, trackData: any): number[] {
-  let allNotes = [...step.notes];
-
-  // For MIDI tracks, check if we need to add the default note
-  if (trackData.track_type === "MIDI" && trackData.default_note !== null) {
-    // Check if the primary NOTE is parameter-locked
-    const noteIsLocked = step.midi_plocks?.midi?.note !== null && step.midi_plocks?.midi?.note !== undefined;
-
-    // Check if additional notes are present
-    const hasAdditionalNotes = step.midi_plocks?.midi?.not2 !== null ||
-                                step.midi_plocks?.midi?.not3 !== null ||
-                                step.midi_plocks?.midi?.not4 !== null;
-
-    // Add default note if:
-    // 1. There's a trigger but no notes at all, OR
-    // 2. There are additional notes but the primary note is not locked
-    if ((allNotes.length === 0 && step.trigger) || (hasAdditionalNotes && !noteIsLocked)) {
-      allNotes.unshift(trackData.default_note); // Add at the beginning
-    }
-  }
-
-  return allNotes;
-}
 
 // Collect the indicator keys actually present in a track's steps. Shared by the
 // per-pattern legend and the global filter chips (to disable chips for
@@ -132,7 +108,8 @@ function loadHiddenIndicators(): string[] {
  * and the filters survive leaving the tab and coming back.
  */
 export function usePatternsView() {
-  const [selectedStepNumber, setSelectedStepNumber] = useState<number | null>(null); // Selected step number (synchronized across all patterns)
+  // Selected steps, shared by every card shown (each card's panel covers its own track)
+  const [selection, setSelection] = useState<StepSelection>(NO_STEPS);
   // Indicator visibility filters: global (persisted) and per pattern card (session-only,
   // keyed "bank-pattern-track"). An indicator renders only if hidden in neither.
   const [hiddenIndicators, setHiddenIndicators] = useState<string[]>(loadHiddenIndicators);
@@ -164,8 +141,8 @@ export function usePatternsView() {
   const [trigView, setTrigView] = useState<'track' | 'both' | 'rec'>('both'); // Which trig grids to display
   const [recLayout, setRecLayout] = useState<'rows' | 'merged'>('rows'); // Where recorder trigs go in the All view
   return {
-    selectedStepNumber,
-    setSelectedStepNumber,
+    selection,
+    setSelection,
     hiddenIndicators,
     cardHiddenIndicators,
     toggleGlobalIndicator,
@@ -231,8 +208,8 @@ export function PatternsPanel({
   startTransition,
 }: PatternsPanelProps) {
   const {
-    selectedStepNumber,
-    setSelectedStepNumber,
+    selection,
+    setSelection,
     hiddenIndicators,
     cardHiddenIndicators,
     toggleGlobalIndicator,
@@ -252,6 +229,13 @@ export function PatternsPanel({
     setRecLayout,
   } = view;
 
+  // The selected steps, in step order
+  const selectedSteps = selection.steps;
+  const clearSelection = () => setSelection(NO_STEPS);
+  // A click on a step: Ctrl (Cmd) adds or removes it, Shift selects from the last clicked one
+  const clickStep = (e: React.MouseEvent, step: number) =>
+    setSelection((sel) => clickSelection(sel, step, { toggle: e.ctrlKey || e.metaKey, range: e.shiftKey }));
+
   // Steps a brush write is still landing on: their cells show the old trigs until the
   // write's bank reload, so they take no click meanwhile; other steps do
   const [writingSteps, setWritingSteps] = useState<ReadonlySet<string>>(new Set());
@@ -269,6 +253,7 @@ export function PatternsPanel({
   const trigBrush = useTrigBrush({
     isEditMode,
     onEdit: onBrushEdit,
+    onSelectRange: (_grid, from, to) => setSelection(rangeSelection(from, to)),
     busy: (g, step) => writingSteps.has(stepKey(g, step)),
   });
   const brushHeld = trigBrush.brush !== 'select';
@@ -313,7 +298,8 @@ export function PatternsPanel({
   // Escape deselects. In single-pattern view, moving horizontally past the
   // first/last step switches to the previous/next pattern.
   useEffect(() => {
-    if (selectedStepNumber === null) return;
+    const origin = arrowOrigin(selection);
+    if (origin === null) return;
     const patternLength = (patternIdx: number): number => {
       const bankIdx = selectedBankIndex === ALL_BANKS
         ? Array.from(loadedBankIndices).sort((a, b) => a - b)[0] ?? -1
@@ -335,20 +321,21 @@ export function PatternsPanel({
       e.preventDefault();
       const singlePattern = selectedPatternIndex !== ALL_PATTERNS;
       const length = singlePattern ? patternLength(selectedPatternIndex) : 64;
-      const next = selectedStepNumber + delta;
+      // From several steps, the arrows go back to one, next to the last clicked
+      const next = origin + delta;
       if (next >= 0 && next < length) {
-        setSelectedStepNumber(next);
+        setSelection(singleSelection(next));
         return;
       }
       // Only single-step horizontal moves cross pattern boundaries.
       if (!singlePattern || Math.abs(delta) !== 1) return;
       if (next >= length && selectedPatternIndex < 15) {
         setSelectedPatternIndex(selectedPatternIndex + 1);
-        setSelectedStepNumber(0);
+        setSelection(singleSelection(0));
       } else if (next < 0 && selectedPatternIndex > 0) {
         const prevPattern = selectedPatternIndex - 1;
         setSelectedPatternIndex(prevPattern);
-        setSelectedStepNumber(patternLength(prevPattern) - 1);
+        setSelection(singleSelection(patternLength(prevPattern) - 1));
       }
     };
     // Escape in the capture phase and stopped, as useEscapeClose does: the page's own
@@ -360,7 +347,7 @@ export function PatternsPanel({
       // One layer per press: a held brush goes down first, the step stays selected
       if (brushHeld) return;
       e.stopPropagation();
-      setSelectedStepNumber(null);
+      setSelection(NO_STEPS);
     };
     document.addEventListener('keydown', onKey);
     document.addEventListener('keydown', onEscape, true);
@@ -368,7 +355,7 @@ export function PatternsPanel({
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('keydown', onEscape, true);
     };
-  }, [selectedStepNumber, selectedPatternIndex, selectedBankIndex, banks, loadedBankIndices, brushHeld]);
+  }, [selection, selectedPatternIndex, selectedBankIndex, banks, loadedBankIndices, brushHeld]);
 
   return (
     <div className={`banks-tab patterns-tab${trigBrush.brush !== 'select' ? ' painting' : ''}`}>
@@ -763,9 +750,9 @@ export function PatternsPanel({
                           <div
                             key={`rec-${step.step}`}
                             {...trigBrush.cellProps(brushGrid('rec'), step, steps)}
-                            className={`pattern-step rec-step ${step.recorder ? 'has-trig' : ''} ${selectedStepNumber === step.step ? 'selected' : ''}`}
+                            className={`pattern-step rec-step ${step.recorder ? 'has-trig' : ''} ${selectedSteps.includes(step.step) ? 'selected' : ''}`}
                             title={step.recorder ? `Step ${step.step + 1}\n${recTrigLabel(step)}` : `Step ${step.step + 1}`}
-                            onClick={() => setSelectedStepNumber(step.step)}
+                            onClick={(e) => clickStep(e, step.step)}
                             style={{ cursor: 'pointer' }}
                           >
                             <div className="step-number">{step.step + 1}</div>
@@ -825,9 +812,9 @@ export function PatternsPanel({
                             <div
                               key={step.step}
                               {...brushProps}
-                              className={`pattern-step ${hasTrig ? 'has-trig' : ''} ${mergedRec ? 'has-rec' : ''} ${trigTypes.join(' ')} ${selectedStepNumber === step.step ? 'selected' : ''}`}
+                              className={`pattern-step ${hasTrig ? 'has-trig' : ''} ${mergedRec ? 'has-rec' : ''} ${trigTypes.join(' ')} ${selectedSteps.includes(step.step) ? 'selected' : ''}`}
                               title={tooltipParts.join('\n')}
-                              onClick={() => setSelectedStepNumber(step.step)}
+                              onClick={(e) => clickStep(e, step.step)}
                               // A row starts at the first column even after a short rec row
                               style={{ cursor: 'pointer', gridColumnStart: i % 16 === 0 ? 1 : undefined }}
                             >
@@ -899,116 +886,29 @@ export function PatternsPanel({
                             ))}
                         </div>
                       )}
-                      {/* Parameter Details Panel (track trigs) */}
-                      {selectedStepNumber !== null && (() => {
-                        // Find the step data for this specific pattern/track
-                        const selectedStep = trackData.steps.find(s => s.step === selectedStepNumber);
-                        if (!selectedStep) return null;
-
+                      {/* Parameter Details Panel (track trigs): the selected steps, by page */}
+                      {selectedSteps.length > 0 && (() => {
+                        const chosen = selectedSteps.map((n) => trackData.steps[n]).filter(Boolean);
+                        const groups = stepDetailGroups(chosen, trackData, { showRec: showRecGrid, length: pattern.length });
+                        if (!chosen.some((st) => st.step < pattern.length)) return null;
                         return (
                         <div className="parameter-details-panel">
                           <div className="parameter-panel-header">
-                            <h4>Step {selectedStep.step + 1} details</h4>
-                            <button onClick={() => setSelectedStepNumber(null)} className="close-button">×</button>
+                            <h4>{detailsHeader(chosen, pattern.length, false)}</h4>
+                            <button onClick={clearSelection} className="close-button">×</button>
                           </div>
                           <div className="parameter-panel-content">
                             <div className="param-grid">
-                              {/* Trig Information - only show if there's a trig */}
-                              {selectedStep.trigger && <div className="param-item"><span>Trig Type:</span> Trigger</div>}
-                              {selectedStep.trigless && <div className="param-item"><span>Trig Type:</span> Trigless</div>}
-                              {selectedStep.plock && <div className="param-item"><span>Trig Type:</span> Trigless Lock</div>}
-                              {selectedStep.oneshot && <div className="param-item"><span>One-Shot:</span> Yes</div>}
-                              {showRecGrid && selectedStep.recorder && <div className="param-item"><span>Recorder Trig:</span> {selectedStep.recorder_oneshot ? 'Yes (One-Shot)' : 'Yes'}</div>}
-                              {showRecGrid && selectedStep.recorder_sources?.length ? <div className="param-item"><span>Rec Sources:</span> {selectedStep.recorder_sources.join(', ')}</div> : null}
-                              {selectedStep.swing && <div className="param-item"><span>Swing:</span> Yes</div>}
-                              {selectedStep.slide && <div className="param-item"><span>Slide:</span> Yes</div>}
-                              {selectedStep.trig_condition && <div className="param-item"><span>Condition:</span> {selectedStep.trig_condition}</div>}
-                              {selectedStep.trig_repeats > 0 && <div className="param-item"><span>Repeats:</span> {selectedStep.trig_repeats + 1}x</div>}
-                              {selectedStep.micro_timing && <div className="param-item"><span>Micro-timing:</span> {selectedStep.micro_timing}</div>}
-                              {selectedStep.velocity !== null && <div className="param-item"><span>{trackData.track_type === "MIDI" ? "VEL (Velocity)" : "VOL (Volume)"}:</span> {selectedStep.velocity}</div>}
-                              {(() => {
-                                // A sample p-lock overrides the slot for this step; otherwise a
-                                // normal trig plays the track's part-assigned sample slot.
-                                const slot = selectedStep.sample_slot ?? (selectedStep.trigger ? trackData.assigned_sample_slot : null);
-                                return trackData.track_type !== "MIDI" && slot !== null
-                                  ? <div className="param-item"><span>Sample Slot:</span> {slot}</div>
-                                  : null;
-                              })()}
-
-                              {/* Audio P-Locks: Machine Parameters, named for the machine the
-                                  track runs - a Thru machine's first lock is an input, not a pitch */}
-                              {(() => {
-                                const machine = selectedStep.audio_plocks?.machine;
-                                if (!machine) return null;
-                                const labels = machineParamLabels(audioTrackMachineTypes[trackData.track_id]);
-                                const values = [machine.param1, machine.param2, machine.param3,
-                                  machine.param4, machine.param5, machine.param6];
-                                return values.map((value, index) => {
-                                  const label = labels[index];
-                                  if (value == null || !label) return null;
-                                  // In slice mode, STRT selects a slice: the 0-127 range always
-                                  // addresses the max 64 slices, 2 per slice, regardless of the
-                                  // sample's actual slice count (verified with 4/32/64-slice
-                                  // test patterns): slice = value / 2 + 1.
-                                  // ponytail: skipped when the step sample-locks another slot,
-                                  // whose slice mode we don't know here.
-                                  const isStrt = label.startsWith('STRT');
-                                  const sliceMode = isStrt && trackData.slice_count != null
-                                    && selectedStep.sample_slot === null;
-                                  return (
-                                    <div className="param-item" key={index}>
-                                      <span>{sliceMode ? 'STRT (Slice)' : label}:</span>{' '}
-                                      {sliceMode ? Math.floor(value / 2) + 1 : value}
-                                    </div>
-                                  );
-                                });
-                              })()}
-
-                              {/* Audio P-Locks: LFO Parameters */}
-                              {selectedStep.audio_plocks?.lfo?.spd1 != null && <div className="param-item"><span>LFO1 Speed:</span> {selectedStep.audio_plocks?.lfo?.spd1}</div>}
-                              {selectedStep.audio_plocks?.lfo?.spd2 != null && <div className="param-item"><span>LFO2 Speed:</span> {selectedStep.audio_plocks?.lfo?.spd2}</div>}
-                              {selectedStep.audio_plocks?.lfo?.spd3 != null && <div className="param-item"><span>LFO3 Speed:</span> {selectedStep.audio_plocks?.lfo?.spd3}</div>}
-                              {selectedStep.audio_plocks?.lfo?.dep1 != null && <div className="param-item"><span>LFO1 Depth:</span> {selectedStep.audio_plocks?.lfo?.dep1}</div>}
-                              {selectedStep.audio_plocks?.lfo?.dep2 != null && <div className="param-item"><span>LFO2 Depth:</span> {selectedStep.audio_plocks?.lfo?.dep2}</div>}
-                              {selectedStep.audio_plocks?.lfo?.dep3 != null && <div className="param-item"><span>LFO3 Depth:</span> {selectedStep.audio_plocks?.lfo?.dep3}</div>}
-
-                              {/* Audio P-Locks: Amp Parameters */}
-                              {selectedStep.audio_plocks?.amp?.atk != null && <div className="param-item"><span>ATK (Attack):</span> {selectedStep.audio_plocks?.amp?.atk}</div>}
-                              {selectedStep.audio_plocks?.amp?.hold != null && <div className="param-item"><span>HOLD (Hold):</span> {selectedStep.audio_plocks?.amp?.hold}</div>}
-                              {selectedStep.audio_plocks?.amp?.rel != null && <div className="param-item"><span>REL (Release):</span> {selectedStep.audio_plocks?.amp?.rel}</div>}
-                                                                      {selectedStep.audio_plocks?.amp?.bal != null && <div className="param-item"><span>BAL (Balance):</span> {selectedStep.audio_plocks?.amp?.bal}</div>}
-                              {selectedStep.audio_plocks?.amp?.xvol != null && <div className="param-item"><span>XVOL (Crossfader volume):</span> {selectedStep.audio_plocks?.amp?.xvol}</div>}
-
-
-                              {/* MIDI track parameters */}
-                              {trackData.track_type === "MIDI" && (() => {
-                                const allNotes = getStepNotes(selectedStep, trackData);
-                                return (
-                                  <>
-                                    {allNotes.map((note, idx) => {
-                                      const isDefaultNote = trackData.default_note === note &&
-                                                            selectedStep.midi_plocks?.midi?.note !== note &&
-                                                            selectedStep.midi_plocks?.midi?.not2 !== note &&
-                                                            selectedStep.midi_plocks?.midi?.not3 !== note &&
-                                                            selectedStep.midi_plocks?.midi?.not4 !== note;
-                                      return (
-                                        <div key={idx} className="param-item">
-                                          <span>NOTE {idx + 1}:</span> {noteName(note)}{isDefaultNote ? ' (default)' : ''}
-                                        </div>
-                                      );
-                                    })}
-                                  </>
-                                );
-                              })()}
-                                                                      {selectedStep.midi_plocks?.midi?.len != null && <div className="param-item"><span>LEN (Length):</span> {selectedStep.midi_plocks?.midi?.len}</div>}
-
-                              {/* MIDI P-Locks: LFO Parameters */}
-                              {selectedStep.midi_plocks?.lfo?.spd1 != null && <div className="param-item"><span>LFO1 Speed:</span> {selectedStep.midi_plocks?.lfo?.spd1}</div>}
-                              {selectedStep.midi_plocks?.lfo?.spd2 != null && <div className="param-item"><span>LFO2 Speed:</span> {selectedStep.midi_plocks?.lfo?.spd2}</div>}
-                              {selectedStep.midi_plocks?.lfo?.spd3 != null && <div className="param-item"><span>LFO3 Speed:</span> {selectedStep.midi_plocks?.lfo?.spd3}</div>}
-                              {selectedStep.midi_plocks?.lfo?.dep1 != null && <div className="param-item"><span>LFO1 Depth:</span> {selectedStep.midi_plocks?.lfo?.dep1}</div>}
-                              {selectedStep.midi_plocks?.lfo?.dep2 != null && <div className="param-item"><span>LFO2 Depth:</span> {selectedStep.midi_plocks?.lfo?.dep2}</div>}
-                              {selectedStep.midi_plocks?.lfo?.dep3 != null && <div className="param-item"><span>LFO3 Depth:</span> {selectedStep.midi_plocks?.lfo?.dep3}</div>}
+                              {groups.map((group) => (
+                                <div className="param-group" key={group.page}>
+                                  <span className="param-group-heading">{group.page}</span>
+                                  <div className="param-grid">
+                                    {group.items.map((item, i) => (
+                                      <div className="param-item" key={i}><span>{item.label}:</span> {item.text}</div>
+                                    ))}
+                                  </div>
+                                </div>
+                              ))}
                             </div>
                           </div>
                         </div>
@@ -1042,23 +942,21 @@ export function PatternsPanel({
                           )}
 
                           {/* Recorder step details */}
-                          {selectedStepNumber !== null && (() => {
-                            const selectedStep = trackData.steps.find(s => s.step === selectedStepNumber);
-                            if (!selectedStep) return null;
+                          {selectedSteps.length > 0 && (() => {
+                            const chosen = selectedSteps.map((n) => trackData.steps[n]).filter(Boolean);
+                            const items = recDetailItems(chosen, pattern.length);
+                            if (!items.length) return null;
                             return (
                               <div className="parameter-details-panel rec-details">
                                 <div className="parameter-panel-header">
-                                  <h4>Step {selectedStep.step + 1} recorder details</h4>
-                                  <button onClick={() => setSelectedStepNumber(null)} className="close-button">×</button>
+                                  <h4>{detailsHeader(chosen, pattern.length, true)}</h4>
+                                  <button onClick={clearSelection} className="close-button">×</button>
                                 </div>
                                 <div className="parameter-panel-content">
                                   <div className="param-grid">
-                                    <div className="param-item">
-                                      <span>Recorder Trig:</span> {selectedStep.recorder ? (selectedStep.recorder_oneshot ? 'Yes (One-Shot)' : 'Yes') : 'No'}
-                                    </div>
-                                    {selectedStep.recorder_sources?.length ? (
-                                      <div className="param-item"><span>Rec Sources:</span> {selectedStep.recorder_sources.join(', ')}</div>
-                                    ) : null}
+                                    {items.map((item, i) => (
+                                      <div className="param-item" key={i}><span>{item.label}:</span> {item.text}</div>
+                                    ))}
                                   </div>
                                 </div>
                               </div>

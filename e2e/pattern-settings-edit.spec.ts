@@ -463,6 +463,33 @@ test.describe('Patterns tab - trig brushes', () => {
     await paint(page, recCell(page, 4), trigEdit({ brush: 'rec_oneshot', steps: [4], sources: [false, true, true] }))
   })
 
+  test('the Select brush drags a selection', async ({ page }) => {
+    await openPatterns(page)
+    await enterEditMode(page)
+    await clearInvokes(page)
+    await stepCell(page, 0).hover()
+    await page.mouse.down()
+    for (const s of [1, 2, 3]) await stepCell(page, s).hover()
+    await page.mouse.up()
+    await expect(card(page).locator('.parameter-details-panel:not(.rec-details) h4')).toHaveText(/^Steps 1-4 \(\d with a trig\)$/)
+    await expect(card(page).locator('.pattern-step:not(.rec-step).selected')).toHaveCount(4)
+    expect(await edits(page)).toEqual([])
+    expect(await page.evaluate(() => window.getSelection()?.toString() ?? '')).toBe('')
+  })
+
+  test('a Select drag right after a Shift-click still selects', async ({ page }) => {
+    await openPatterns(page)
+    await enterEditMode(page)
+    await stepCell(page, 0).click()
+    await stepCell(page, 2).click({ modifiers: ['Shift'] })
+    // Starts on a step the Shift-click selected
+    await stepCell(page, 1).hover()
+    await page.mouse.down()
+    for (const s of [2, 3, 4]) await stepCell(page, s).hover()
+    await page.mouse.up()
+    await expect(card(page).locator('.parameter-details-panel:not(.rec-details) h4')).toHaveText(/^Steps 2-5 /)
+  })
+
   test('a drag sends one edit', async ({ page }) => {
     await openPatterns(page)
     await enterEditMode(page)

@@ -45,6 +45,41 @@ function mount(props: { 'data-grid'?: string; 'data-step'?: number }) {
   return el
 }
 
+describe('useTrigBrush: Select drags a selection', () => {
+  const OTHER: BrushGrid = { ...A, track: 3 }
+  const withSelect = (isEditMode = true) => {
+    const onSelectRange = vi.fn()
+    const hook = renderHook((props: { isEditMode: boolean }) =>
+      useTrigBrush({ isEditMode: props.isEditMode, onEdit: vi.fn(), onSelectRange, pinned: ALL }), { initialProps: { isEditMode } })
+    return { hook, onSelectRange }
+  }
+
+  it('in Edit mode, inside its grid', () => {
+    const { hook, onSelectRange } = withSelect()
+    act(() => hook.result.current.cellProps(A, step(1)).onPointerDown!(down()))
+    act(() => hook.result.current.cellProps(A, step(4)).onPointerEnter!())
+    expect(onSelectRange).toHaveBeenCalledWith(A, 1, 4)
+    act(() => hook.result.current.cellProps(OTHER, step(5)).onPointerEnter!())
+    expect(onSelectRange).toHaveBeenCalledTimes(1)
+    release()
+    act(() => hook.result.current.cellProps(A, step(6)).onPointerEnter!())
+    expect(onSelectRange).toHaveBeenCalledTimes(1)
+  })
+
+  it('not in View mode', () => {
+    const { hook } = withSelect(false)
+    expect(hook.result.current.cellProps(A, step(1))).toEqual({})
+  })
+
+  it('not from a press with a modifier key', () => {
+    const { hook, onSelectRange } = withSelect()
+    const ctrlDown = { button: 0, ctrlKey: true, preventDefault() {} } as unknown as React.PointerEvent
+    act(() => hook.result.current.cellProps(A, step(1)).onPointerDown!(ctrlDown))
+    act(() => hook.result.current.cellProps(A, step(4)).onPointerEnter!())
+    expect(onSelectRange).not.toHaveBeenCalled()
+  })
+})
+
 describe('useTrigBrush', () => {
   it('Select gives cells nothing', () => {
     const { hook } = setup()

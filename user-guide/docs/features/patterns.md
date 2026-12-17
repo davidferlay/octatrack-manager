@@ -66,10 +66,12 @@ With every trig type, lock and modifier displayed at once, busy patterns can get
 
 Click on any step in the grid to open the **Parameter Details Panel**. This panel shows you every single piece of data associated with that specific trigger.
 
-In **All**, the panel also lists the step's recorder trig, if it has one. In **Rec**, the recorder grid has its own panel, which reports the recorder trig state of the selected step. The selected step is highlighted in orange on the track trigs and in red on the recorder trigs.
+In **All**, the panel also lists the step's recorder trig, if it has one. In **Rec**, the recorder grid has its own panel, which reports the recorder trig state of the selected step. The selected steps are highlighted in orange on the track trigs and in red on the recorder trigs.
+
+The panel groups the step's data by page, as the device does: TRIG first (trig type, condition, repeats, micro-timing, sample slot), then the parameter pages - SRC, AMP, LFO, FX1 and FX2 on an audio track, NOTE, ARP, LFO, CTRL1 and CTRL2 on a MIDI track.
 
 - **Notes & Chords:** For MIDI tracks, it shows the exact notes and even detects common chord types.
-- **P-Lock Values:** Lists every parameter lock and its exact value.
+- **P-Lock Values:** Lists every parameter lock and its exact value, effect, arpeggiator and MIDI CC locks included. Locks are named after the machine and the effects of the Part the pattern is linked to, which may not be the Part shown in the Parts tab.
 - **Slices:** When the track's machine has **SLIC** enabled and its sample is sliced, a **STRT** lock selects a slice - the panel shows the slice number (**STRT (Slice)**) instead of the raw start value.
 - **Micro-timing:** Shows the precise offset (+1/32 for instance).
 
@@ -87,6 +89,16 @@ When viewing all patterns at once, each track's triggers are displayed across mu
 **Hide Empty:** Toggle the **Hide empty** switch in the header to focus only on patterns that contain triggers.
 :::
 
+### Selecting several steps
+
+To look at several steps of a track at once:
+
+- <kbd>Ctrl</kbd> + click (<kbd>Cmd</kbd> + click on macOS) adds a step to the selection, or takes it out
+- <kbd>Shift</kbd> + click selects every step from the last step clicked without <kbd>Shift</kbd> to this one
+- In Edit mode, with the Select brush, drag across the steps
+
+The panel then sums the selected steps up item by item. A value all the steps share reads as is; values that differ read as "mixed", with the range ("mixed -4 to 36") or the list ("mixed: Fill, 1:2"); a value only some steps hold says how many ("36 (3 of 4)"). Only steps holding a trig are summed up, and the header says how many of the selected steps do.
+
 ### Keyboard Navigation
 
 Once a step is selected, you can move through the pattern from the keyboard:
@@ -94,6 +106,8 @@ Once a step is selected, you can move through the pattern from the keyboard:
 - <kbd>←</kbd> / <kbd>→</kbd> or <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd>: previous / next step.
 - <kbd>↑</kbd> / <kbd>↓</kbd>: jump a full page row (16 steps) up or down.
 - <kbd>Esc</kbd>: close the details panel.
+
+From several selected steps, an arrow selects the single step next to the last one clicked, and <kbd>Esc</kbd> deselects them all.
 
 When viewing a single pattern, moving past its last step continues into the next pattern (and moving before step 1 goes back to the previous one), so you can walk through a whole bank without touching the mouse.
 

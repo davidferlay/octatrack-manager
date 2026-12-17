@@ -4866,6 +4866,25 @@ th.col-usage .header-content .sort-indicator {
   gap: 0.75rem;
 }
 
+/* One device page of a step's data: its name, then its items, which wrap beside it */
+.param-group {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 4rem 1fr;
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.param-group-heading {
+  padding-top: 0.6rem;
+}
+
+.param-group-heading {
+  color: var(--elektron-text-secondary);
+  font-size: 0.9rem;
+  letter-spacing: 0.05em;
+}
+
 .parameter-panel-content .param-item {
   display: flex;
   justify-content: space-between;
@@ -7844,8 +7863,10 @@ th.col-drag-over {
   padding-bottom: 6rem;
 }
 
-.banks-tab.painting .pattern-grid {
+/* Clicks, Shift-clicks and drags select steps, never the text of the grid */
+.pattern-grid {
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .pattern-step[data-brush="none"] {
