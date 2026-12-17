@@ -65,6 +65,7 @@ async function setupTauriMocks(page: Page) {
       default_note: null,
       assigned_sample_slot: k === 0 ? 1 : null,
       slice_count: k === 0 ? 64 : null,
+      part_values: Array.from({ length: 30 }, (_, i) => 40 + i),
       // The linked part's machine and effects: Flex on FILTER (FX1) and DELAY (FX2)
       machine_type: k < 8 ? 'Flex' : null,
       fx1_type: k < 8 ? 4 : null,

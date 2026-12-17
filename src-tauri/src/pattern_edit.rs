@@ -77,6 +77,38 @@ pub enum PatternEdit {
         place: bool,
         sources: [bool; 3],
     },
+    /// One lock of the track's own record (audio or MIDI, positions 0-29) on every
+    /// step: a value 0-127, or `None` to remove it (255)
+    Lock {
+        track: u8,
+        steps: Vec<u8>,
+        position: u8,
+        value: Option<u8>,
+    },
+    /// The sample lock, slot 1-128 or `None` (TRK DEFAULT), on Static and Flex tracks
+    SampleLock {
+        track: u8,
+        steps: Vec<u8>,
+        slot: Option<u8>,
+    },
+    /// The trig condition, 0 (none) to 64, in the device's order
+    Condition {
+        track: u8,
+        steps: Vec<u8>,
+        condition: u8,
+    },
+    /// The trig count, 1-8
+    TrigCount {
+        track: u8,
+        steps: Vec<u8>,
+        count: u8,
+    },
+    /// The micro-timing offset, -23 to +23 in 1/384 of a step
+    MicroTiming {
+        track: u8,
+        steps: Vec<u8>,
+        offset: i8,
+    },
 }
 
 /// A brush of the Patterns tab palette. Select never reaches the backend.
@@ -117,6 +149,20 @@ fn check_track(track: u8) -> Result<(), String> {
     check(track < 16, "track")
 }
 
+/// A step list of one track: steps 0-63, none twice, at least one
+fn check_steps(track: u8, steps: &[u8]) -> Result<(), String> {
+    check_track(track)?;
+    let mut seen = [false; 64];
+    for &step in steps {
+        check(step < 64, "step")?;
+        if seen[step as usize] {
+            return Err("duplicate step".into());
+        }
+        seen[step as usize] = true;
+    }
+    check(!steps.is_empty(), "steps")
+}
+
 fn settings(pattern: &mut Pattern, track: u8) -> &mut TrackPatternSettings {
     if track < 8 {
         &mut pattern.audio_track_trigs.0[track as usize].pattern_settings
@@ -146,16 +192,7 @@ fn validate(edit: &PatternEdit) -> Result<(), String> {
             sources,
         } => {
             use TrigBrush::*;
-            check_track(track)?;
-            let mut seen = [false; 64];
-            for &step in steps {
-                check(step < 64, "step")?;
-                if seen[step as usize] {
-                    return Err("duplicate step".into());
-                }
-                seen[step as usize] = true;
-            }
-            check(!steps.is_empty(), "steps")?;
+            check_steps(track, steps)?;
             // MIDI tracks have no one-shot, slide or recorder trigs (manual 12.4.5, 12.10)
             check(
                 track < 8 || !matches!(brush, Oneshot | Slide | Rec | RecOneshot),
@@ -168,6 +205,48 @@ fn validate(edit: &PatternEdit) -> Result<(), String> {
                 return Err("at least one recording source".into());
             }
             Ok(())
+        }
+        Lock {
+            track,
+            ref steps,
+            position,
+            value,
+        } => {
+            check_steps(track, steps)?;
+            check(position < 30, "lock position")?;
+            check(value.is_none_or(|v| v <= 127), "lock value")
+        }
+        SampleLock {
+            track,
+            ref steps,
+            slot,
+        } => {
+            check_steps(track, steps)?;
+            check(slot.is_none_or(|s| (1..=128).contains(&s)), "sample slot")
+        }
+        Condition {
+            track,
+            ref steps,
+            condition,
+        } => {
+            check_steps(track, steps)?;
+            check(condition <= 64, "trig condition")
+        }
+        TrigCount {
+            track,
+            ref steps,
+            count,
+        } => {
+            check_steps(track, steps)?;
+            check((1..=8).contains(&count), "trig count")
+        }
+        MicroTiming {
+            track,
+            ref steps,
+            offset,
+        } => {
+            check_steps(track, steps)?;
+            check((-23..=23).contains(&offset), "micro-timing")
         }
         Part { part } => check(part <= 3, "part"),
         ScaleMode { .. } => Ok(()),
@@ -216,9 +295,113 @@ pub fn apply_pattern_edit(
 ) -> Result<String, String> {
     check(pattern < 16, "pattern")?;
     validate(edit)?;
+    // The machine a track runs in the part the pattern plays; None on MIDI tracks
+    let linked = |track: u8| {
+        let part = (bank.patterns.0[pattern as usize].part_assignment as usize).min(3);
+        (track < 8).then(|| bank.parts.unsaved.0[part].audio_track_machine_types[track as usize])
+    };
+    if let PatternEdit::Lock {
+        track, position, ..
+    } = *edit
+    {
+        // Manual A.5: Pickup machine parameters can not be locked
+        if position < 6 && linked(track) == Some(4) {
+            return Err(format!(
+                "{} runs a Pickup machine, whose parameters cannot be locked",
+                track_name(track)
+            ));
+        }
+    }
+    if let PatternEdit::SampleLock { track, .. } = *edit {
+        // The pool is the machine's in the part the pattern plays (round 4: Flex and
+        // Static alike in byte 31); Thru, Neighbor and Pickup play no sample
+        if !matches!(linked(track), Some(0 | 1)) {
+            return Err(format!("{} plays no sample", track_name(track)));
+        }
+    }
     let p = &mut bank.patterns.0[pattern as usize];
     let n = pattern + 1;
+    if let Some((track, steps)) = step_edit(edit) {
+        // As on the device, a step takes these only once it holds a trig
+        if let Some(st) = steps
+            .iter()
+            .find(|&&st| main_kind(p, track, st as usize) == "none")
+        {
+            return Err(format!("Step {} has no trig", st + 1));
+        }
+    }
     let label = match *edit {
+        PatternEdit::Lock {
+            track,
+            ref steps,
+            position,
+            value,
+        } => {
+            for &st in steps {
+                *lock_byte(p, track, st as usize, position) = value.unwrap_or(255);
+            }
+            let pages = if track < 8 {
+                ["SRC", "LFO", "AMP", "FX1", "FX2"]
+            } else {
+                ["NOTE", "LFO", "ARP", "CTRL1", "CTRL2"]
+            };
+            let param = format!("{} {}", pages[position as usize / 6], position % 6 + 1);
+            let on = steps_of(n, track, steps);
+            match value {
+                Some(_) => format!("Lock {param} on {on}"),
+                None => format!("Remove {param} lock on {on}"),
+            }
+        }
+        PatternEdit::SampleLock {
+            track,
+            ref steps,
+            slot,
+        } => {
+            let t = &mut p.audio_track_trigs.0[track as usize];
+            for &st in steps {
+                t.plocks.0[st as usize].flex_slot_id = slot.map_or(255, |s| s - 1);
+            }
+            let on = steps_of(n, track, steps);
+            match slot {
+                Some(s) => format!("Lock sample slot {s} on {on}"),
+                None => format!("Remove sample lock on {on}"),
+            }
+        }
+        PatternEdit::Condition {
+            track,
+            ref steps,
+            condition,
+        } => {
+            for &st in steps {
+                let b = step_bytes(p, track, st as usize);
+                b[1] = (b[1] & 0x80) | condition;
+            }
+            format!("Set trig condition on {}", steps_of(n, track, steps))
+        }
+        PatternEdit::TrigCount {
+            track,
+            ref steps,
+            count,
+        } => {
+            for &st in steps {
+                let b = step_bytes(p, track, st as usize);
+                b[0] = (b[0] & 0x1F) | ((count - 1) << 5);
+            }
+            format!("Set trig count {count} on {}", steps_of(n, track, steps))
+        }
+        PatternEdit::MicroTiming {
+            track,
+            ref steps,
+            offset,
+        } => {
+            // Round 4: the 1/192 part signed in byte 0's low 5 bits, the 1/384 in byte 1's bit 7
+            for &st in steps {
+                let b = step_bytes(p, track, st as usize);
+                b[0] = (b[0] & 0xE0) | (offset.div_euclid(2) as u8 & 0x1F);
+                b[1] = (b[1] & 0x7F) | ((offset.rem_euclid(2) as u8) << 7);
+            }
+            format!("Set micro-timing on {}", steps_of(n, track, steps))
+        }
         PatternEdit::Trigs {
             track,
             ref steps,
@@ -544,8 +727,109 @@ fn apply_trig(
 }
 
 /// "Place lock trigs on T2 steps 1-4 of pattern 3"
-fn trigs_label(n: u8, track: u8, steps: &[u8], brush: TrigBrush, place: bool) -> String {
-    use TrigBrush::*;
+/// The track and steps of a per-step edit (piece (c))
+fn step_edit(edit: &PatternEdit) -> Option<(u8, &[u8])> {
+    use PatternEdit::*;
+    match edit {
+        Lock { track, steps, .. }
+        | SampleLock { track, steps, .. }
+        | Condition { track, steps, .. }
+        | TrigCount { track, steps, .. }
+        | MicroTiming { track, steps, .. } => Some((*track, steps)),
+        _ => None,
+    }
+}
+
+/// The step's two bytes: count and micro-timing, condition and the 1/384 flag
+fn step_bytes(p: &mut Pattern, track: u8, step: usize) -> &mut [u8; 2] {
+    if track < 8 {
+        &mut p.audio_track_trigs.0[track as usize].trig_offsets_repeats_conditions[step]
+    } else {
+        &mut p.midi_track_trigs.0[track as usize - 8].trig_offsets_repeats_conditions[step]
+    }
+}
+
+/// One byte of the step's lock record, at `position` (0-29) of the track's own layout
+fn lock_byte(p: &mut Pattern, track: u8, step: usize, position: u8) -> &mut u8 {
+    if track < 8 {
+        let r = &mut p.audio_track_trigs.0[track as usize].plocks.0[step];
+        let (m, l, a) = (&mut r.machine, &mut r.lfo, &mut r.amp);
+        let (f1, f2) = (&mut r.fx1, &mut r.fx2);
+        match position {
+            0 => &mut m.param1,
+            1 => &mut m.param2,
+            2 => &mut m.param3,
+            3 => &mut m.param4,
+            4 => &mut m.param5,
+            5 => &mut m.param6,
+            6 => &mut l.spd1,
+            7 => &mut l.spd2,
+            8 => &mut l.spd3,
+            9 => &mut l.dep1,
+            10 => &mut l.dep2,
+            11 => &mut l.dep3,
+            12 => &mut a.atk,
+            13 => &mut a.hold,
+            14 => &mut a.rel,
+            15 => &mut a.vol,
+            16 => &mut a.bal,
+            17 => &mut a.f,
+            18 => &mut f1.param_1,
+            19 => &mut f1.param_2,
+            20 => &mut f1.param_3,
+            21 => &mut f1.param_4,
+            22 => &mut f1.param_5,
+            23 => &mut f1.param_6,
+            24 => &mut f2.param_1,
+            25 => &mut f2.param_2,
+            26 => &mut f2.param_3,
+            27 => &mut f2.param_4,
+            28 => &mut f2.param_5,
+            29 => &mut f2.param_6,
+            _ => unreachable!("validated: positions 0-29"),
+        }
+    } else {
+        let r = &mut p.midi_track_trigs.0[track as usize - 8].plocks[step];
+        let (m, l, a) = (&mut r.midi, &mut r.lfo, &mut r.arp);
+        let (c1, c2) = (&mut r.ctrl1, &mut r.ctrl2);
+        match position {
+            0 => &mut m.note,
+            1 => &mut m.vel,
+            2 => &mut m.len,
+            3 => &mut m.not2,
+            4 => &mut m.not3,
+            5 => &mut m.not4,
+            6 => &mut l.spd1,
+            7 => &mut l.spd2,
+            8 => &mut l.spd3,
+            9 => &mut l.dep1,
+            10 => &mut l.dep2,
+            11 => &mut l.dep3,
+            12 => &mut a.tran,
+            13 => &mut a.leg,
+            14 => &mut a.mode,
+            15 => &mut a.spd,
+            16 => &mut a.rnge,
+            17 => &mut a.nlen,
+            18 => &mut c1.pb,
+            19 => &mut c1.at,
+            20 => &mut c1.cc1,
+            21 => &mut c1.cc2,
+            22 => &mut c1.cc3,
+            23 => &mut c1.cc4,
+            24 => &mut c2.cc5,
+            25 => &mut c2.cc6,
+            26 => &mut c2.cc7,
+            27 => &mut c2.cc8,
+            28 => &mut c2.cc9,
+            29 => &mut c2.cc10,
+            _ => unreachable!("validated: positions 0-29"),
+        }
+    }
+}
+
+/// "T2 steps 1-4, 9 of pattern 3": the steps as the Undo labels name them
+fn steps_of(n: u8, track: u8, steps: &[u8]) -> String {
     let mut s = steps.to_vec();
     s.sort_unstable();
     let mut runs = Vec::new();
@@ -562,13 +846,18 @@ fn trigs_label(n: u8, track: u8, steps: &[u8], brush: TrigBrush, place: bool) ->
         });
         i += 1;
     }
-    let several = s.len() > 1;
-    let place_name = format!(
+    format!(
         "{} {} {} of pattern {n}",
         track_name(track),
-        if several { "steps" } else { "step" },
+        if s.len() > 1 { "steps" } else { "step" },
         runs.join(", ")
-    );
+    )
+}
+
+fn trigs_label(n: u8, track: u8, steps: &[u8], brush: TrigBrush, place: bool) -> String {
+    use TrigBrush::*;
+    let several = steps.len() > 1;
+    let place_name = steps_of(n, track, steps);
     let trig = match brush {
         Trig if track < 8 => "sample trig",
         Trig => "note trig",
@@ -1336,5 +1625,452 @@ mod tests {
             }
         }
         assert_eq!(pinned().len(), 52);
+    }
+
+    // Piece (c) phase 2: step edits (device round 4, Testing/trig-editing-test)
+
+    /// A sample (audio) or note (MIDI) trig on each step of pattern 0
+    fn trig_on(bank: &mut BankFile, track: u8, steps: &[usize]) {
+        let p = &mut bank.patterns.0[0];
+        for &s in steps {
+            mask_set(mask_of(p, track, Mask::Trigger), s, true);
+        }
+    }
+
+    fn lk(track: u8, steps: &[u8], position: u8, value: Option<u8>) -> PatternEdit {
+        PatternEdit::Lock {
+            track,
+            steps: steps.to_vec(),
+            position,
+            value,
+        }
+    }
+
+    fn record(raw: &[u8], track: u8, step: usize) -> usize {
+        let base = if track < 8 { PLOCKS } else { MIDI_PLOCKS };
+        track_block(raw, 0, track) + base + 32 * step
+    }
+
+    fn step_bytes_at(raw: &[u8], track: u8, step: usize) -> usize {
+        let base = if track < 8 {
+            STEP_BYTES
+        } else {
+            MIDI_STEP_BYTES
+        };
+        track_block(raw, 0, track) + base + 2 * step
+    }
+
+    #[test]
+    fn lock_bytes_follow_round_4() {
+        // E01 T1 s1: PTCH -12, LFO DEP1, AMP VOL, FX1 param 1, FX2 param 1
+        for (pos, v) in [(0u8, 4u8), (9, 127), (15, 0), (18, 127), (24, 127)] {
+            let (_, after, diff) =
+                edited_with(|b| trig_on(b, 0, &[0]), 0, lk(0, &[0], pos, Some(v)));
+            let at = record(&after, 0, 0) + pos as usize;
+            assert_eq!(after[at], v, "position {pos}");
+            assert_eq!(diff, vec![at], "position {pos}");
+        }
+    }
+
+    #[test]
+    fn midi_lock_bytes_follow_round_4() {
+        // E01 M1 s1: NOTE C5, VEL 90, LEN 9, NOT2 +7, NOT3 -12, NOT4 +24; s2: CTRL2 CC5 = 1
+        for (pos, v) in [
+            (0u8, 72u8),
+            (1, 90),
+            (2, 9),
+            (3, 71),
+            (4, 52),
+            (5, 88),
+            (24, 1),
+        ] {
+            let (_, after, diff) =
+                edited_with(|b| trig_on(b, 8, &[0]), 0, lk(8, &[0], pos, Some(v)));
+            let at = record(&after, 8, 0) + pos as usize;
+            assert_eq!(after[at], v, "position {pos}");
+            assert_eq!(diff, vec![at], "position {pos}");
+        }
+    }
+
+    #[test]
+    fn every_record_position_is_its_own_byte() {
+        for track in [3u8, 12] {
+            for pos in 0..30u8 {
+                let (_, after, diff) = edited_with(
+                    |b| trig_on(b, track, &[7]),
+                    0,
+                    lk(track, &[7], pos, Some(100)),
+                );
+                let at = record(&after, track, 7) + pos as usize;
+                assert_eq!(diff, vec![at], "track {track} position {pos}");
+                assert_eq!(after[at], 100);
+            }
+        }
+    }
+
+    #[test]
+    fn removing_a_lock_keeps_the_others() {
+        // E01 T1 s2: PTCH 124 and STRT locked, STRT removed
+        let (before, after, diff) = edited_with(
+            |b| {
+                trig_on(b, 0, &[0]);
+                let m = &mut audio(b, 0).plocks.0[0].machine;
+                m.param1 = 124;
+                m.param2 = 10;
+            },
+            0,
+            lk(0, &[0], 1, None),
+        );
+        let r = record(&after, 0, 0);
+        assert_eq!(before[r + 1], 10);
+        assert_eq!(after[r], 124);
+        assert_eq!(after[r + 1], 255);
+        assert_eq!(diff, vec![r + 1]);
+    }
+
+    #[test]
+    fn several_steps_are_one_edit() {
+        let (_, after, diff) = edited_with(
+            |b| trig_on(b, 0, &[0, 5, 63]),
+            0,
+            lk(0, &[0, 5, 63], 15, Some(100)),
+        );
+        let want: Vec<usize> = [0, 5, 63]
+            .iter()
+            .map(|&s| record(&after, 0, s) + 15)
+            .collect();
+        assert_eq!(diff, want);
+        assert!(want.iter().all(|&i| after[i] == 100));
+    }
+
+    fn machine(bank: &mut BankFile, part: usize, track: usize, kind: u8) {
+        bank.parts.unsaved.0[part].audio_track_machine_types[track] = kind;
+    }
+
+    fn sl(track: u8, steps: &[u8], slot: Option<u8>) -> PatternEdit {
+        PatternEdit::SampleLock {
+            track,
+            steps: steps.to_vec(),
+            slot,
+        }
+    }
+
+    #[test]
+    fn sample_lock_follows_round_4() {
+        // E01 T1 s5: Flex slot 3 -> byte 31 = 2, byte 30 left alone
+        let (before, after, diff) = edited_with(
+            |b| {
+                trig_on(b, 0, &[4]);
+                machine(b, 0, 0, 1);
+            },
+            0,
+            sl(0, &[4], Some(3)),
+        );
+        let r = record(&after, 0, 4);
+        assert_eq!(after[r + 31], 2);
+        assert_eq!(after[r + 30], before[r + 30]);
+        assert_eq!(diff, vec![r + 31]);
+        // E01 T2 s5: Static slot 4 -> byte 31 = 3
+        let (_, after, _) = edited_with(
+            |b| {
+                trig_on(b, 1, &[4]);
+                machine(b, 0, 1, 0);
+            },
+            0,
+            sl(1, &[4], Some(4)),
+        );
+        assert_eq!(after[record(&after, 1, 4) + 31], 3);
+        // TRK DEFAULT
+        let (_, after, _) = edited_with(
+            |b| {
+                trig_on(b, 0, &[4]);
+                machine(b, 0, 0, 1);
+                audio(b, 0).plocks.0[4].flex_slot_id = 5;
+            },
+            0,
+            sl(0, &[4], None),
+        );
+        assert_eq!(after[record(&after, 0, 4) + 31], 255);
+    }
+
+    #[test]
+    fn sample_lock_reads_the_linked_part() {
+        let seed = |b: &mut BankFile, linked: u8| {
+            trig_on(b, 0, &[0]);
+            trig_on(b, 8, &[0]);
+            b.patterns.0[0].part_assignment = linked;
+            machine(b, 0, 0, 2); // Part 1 T1 Thru
+            machine(b, 1, 0, 1); // Part 2 T1 Flex
+        };
+        let (_, after, _) = edited_with(|b| seed(b, 1), 0, sl(0, &[0], Some(1)));
+        assert_eq!(after[record(&after, 0, 0) + 31], 0);
+        for (linked, edit, want) in [
+            (0, sl(0, &[0], Some(1)), "T1 plays no sample"),
+            (1, sl(8, &[0], Some(1)), "M1 plays no sample"),
+        ] {
+            let mut bank =
+                BankFile::from_bytes(crate::test_fixtures::default_bank_bytes()).unwrap();
+            seed(&mut bank, linked);
+            let before = bank.to_bytes().unwrap();
+            assert_eq!(apply_pattern_edit(&mut bank, 0, &edit).unwrap_err(), want);
+            assert_eq!(bank.to_bytes().unwrap(), before);
+        }
+    }
+
+    #[test]
+    fn pickup_parameters_refuse_a_lock() {
+        // Manual A.5: Pickup machine parameters can not be locked
+        let mut bank = BankFile::from_bytes(crate::test_fixtures::default_bank_bytes()).unwrap();
+        trig_on(&mut bank, 0, &[0]);
+        machine(&mut bank, 0, 0, 4);
+        let before = bank.to_bytes().unwrap();
+        for position in 0..6 {
+            assert_eq!(
+                apply_pattern_edit(&mut bank, 0, &lk(0, &[0], position, Some(64))).unwrap_err(),
+                "T1 runs a Pickup machine, whose parameters cannot be locked"
+            );
+        }
+        assert_eq!(bank.to_bytes().unwrap(), before);
+        // Its other pages lock as on any machine
+        apply_pattern_edit(&mut bank, 0, &lk(0, &[0], 15, Some(64))).unwrap();
+    }
+
+    fn mt(track: u8, steps: &[u8], offset: i8) -> PatternEdit {
+        PatternEdit::MicroTiming {
+            track,
+            steps: steps.to_vec(),
+            offset,
+        }
+    }
+
+    fn cond(track: u8, steps: &[u8], condition: u8) -> PatternEdit {
+        PatternEdit::Condition {
+            track,
+            steps: steps.to_vec(),
+            condition,
+        }
+    }
+
+    fn count(track: u8, steps: &[u8], count: u8) -> PatternEdit {
+        PatternEdit::TrigCount {
+            track,
+            steps: steps.to_vec(),
+            count,
+        }
+    }
+
+    fn step_bytes_after(seed: [u8; 2], track: u8, edit: PatternEdit) -> [u8; 2] {
+        let (_, after, diff) = edited_with(
+            |b| {
+                trig_on(b, track, &[0]);
+                let p = &mut b.patterns.0[0];
+                if track < 8 {
+                    p.audio_track_trigs.0[track as usize].trig_offsets_repeats_conditions[0] = seed;
+                } else {
+                    p.midi_track_trigs.0[track as usize - 8].trig_offsets_repeats_conditions[0] =
+                        seed;
+                }
+            },
+            0,
+            edit,
+        );
+        let at = step_bytes_at(&after, track, 0);
+        assert!(diff.iter().all(|&i| i == at || i == at + 1), "{diff:?}");
+        [after[at], after[at + 1]]
+    }
+
+    #[test]
+    fn micro_timing_bytes_follow_round_4() {
+        // E02 T1 s1-6: +1/192, +11/192, +23/384, -1/384, -23/384, -11/192
+        for (m, want) in [
+            (2i8, [1u8, 0u8]),
+            (22, [11, 0]),
+            (23, [11, 128]),
+            (-1, [31, 128]),
+            (-23, [20, 128]),
+            (-22, [21, 0]),
+        ] {
+            assert_eq!(step_bytes_after([0, 0], 0, mt(0, &[0], m)), want, "{m}");
+        }
+        // E01 M1 s3: FILL, +1/192
+        assert_eq!(step_bytes_after([0, 1], 8, mt(8, &[0], 2)), [1, 1]);
+    }
+
+    #[test]
+    fn condition_and_count_bytes_follow_round_4() {
+        // E02 T2 s1-8: NOT FILL, PRE, NOT NEI, 1ST, 1%, 99%, 1:2, 8:8
+        for c in [2u8, 3, 6, 7, 9, 29, 30, 64] {
+            assert_eq!(step_bytes_after([0, 0], 1, cond(1, &[0], c)), [0, c]);
+        }
+        // E03 T2 s1: count 3; the ends of the range
+        assert_eq!(step_bytes_after([0, 0], 1, count(1, &[0], 3)), [64, 0]);
+        assert_eq!(step_bytes_after([96, 0], 1, count(1, &[0], 1)), [0, 0]);
+        assert_eq!(step_bytes_after([0, 0], 1, count(1, &[0], 8)), [224, 0]);
+    }
+
+    #[test]
+    fn step_byte_edits_keep_the_other_bits() {
+        // The D02 base: count 4, FILL, +1/384
+        let base = [96, 129];
+        assert_eq!(step_bytes_after(base, 0, mt(0, &[0], -1)), [127, 129]);
+        assert_eq!(step_bytes_after(base, 0, cond(0, &[0], 64)), [96, 192]);
+        assert_eq!(step_bytes_after(base, 0, count(0, &[0], 3)), [64, 129]);
+        assert_eq!(step_bytes_after(base, 8, cond(8, &[0], 0)), [96, 128]);
+    }
+
+    #[test]
+    fn micro_timing_round_trips_through_the_reader() {
+        fn gcd(a: i32, b: i32) -> i32 {
+            if b == 0 {
+                a
+            } else {
+                gcd(b, a % b)
+            }
+        }
+        for m in -23i8..=23 {
+            let bytes = step_bytes_after([0, 0], 0, mt(0, &[0], m));
+            let want = (m != 0).then(|| {
+                let n = (m as i32).abs();
+                let g = gcd(n, 384);
+                format!("{}{}/{}", if m > 0 { '+' } else { '-' }, n / g, 384 / g)
+            });
+            assert_eq!(
+                crate::project_reader::parse_micro_timing(bytes),
+                want,
+                "{m}"
+            );
+        }
+    }
+
+    #[test]
+    fn step_edits_refuse_a_step_with_no_trig() {
+        for edit in [
+            lk(0, &[0, 1], 0, Some(4)),
+            sl(0, &[0, 1], Some(1)),
+            cond(0, &[0, 1], 1),
+            count(0, &[0, 1], 2),
+            mt(0, &[0, 1], 1),
+        ] {
+            let mut bank =
+                BankFile::from_bytes(crate::test_fixtures::default_bank_bytes()).unwrap();
+            trig_on(&mut bank, 0, &[0]);
+            machine(&mut bank, 0, 0, 1);
+            let before = bank.to_bytes().unwrap();
+            assert_eq!(
+                apply_pattern_edit(&mut bank, 0, &edit).unwrap_err(),
+                "Step 2 has no trig",
+                "{edit:?}"
+            );
+            assert_eq!(bank.to_bytes().unwrap(), before, "{edit:?}");
+        }
+    }
+
+    #[test]
+    fn step_edits_refuse_out_of_range() {
+        let bad = [
+            lk(16, &[0], 0, Some(0)),
+            lk(0, &[], 0, Some(0)),
+            lk(0, &[64], 0, Some(0)),
+            lk(0, &[3, 3], 0, Some(0)),
+            lk(0, &[0], 30, Some(0)),
+            lk(0, &[0], 0, Some(128)),
+            sl(0, &[0], Some(0)),
+            sl(0, &[0], Some(129)),
+            cond(0, &[0], 65),
+            count(0, &[0], 0),
+            count(0, &[0], 9),
+            mt(0, &[0], 24),
+            mt(0, &[0], -24),
+        ];
+        for edit in bad {
+            let mut bank =
+                BankFile::from_bytes(crate::test_fixtures::default_bank_bytes()).unwrap();
+            trig_on(&mut bank, 0, &[0, 3]);
+            machine(&mut bank, 0, 0, 1);
+            let before = bank.to_bytes().unwrap();
+            assert!(apply_pattern_edit(&mut bank, 0, &edit).is_err(), "{edit:?}");
+            assert_eq!(bank.to_bytes().unwrap(), before, "{edit:?}");
+        }
+    }
+
+    #[test]
+    fn step_edits_arrive_as_tagged_json() {
+        let parse = |s: &str| serde_json::from_str::<PatternEdit>(s).unwrap();
+        assert_eq!(
+            parse(r#"{"kind":"lock","track":0,"steps":[0],"position":15,"value":null}"#),
+            lk(0, &[0], 15, None)
+        );
+        assert_eq!(
+            parse(r#"{"kind":"lock","track":8,"steps":[1,2],"position":0,"value":72}"#),
+            lk(8, &[1, 2], 0, Some(72))
+        );
+        assert_eq!(
+            parse(r#"{"kind":"sample_lock","track":1,"steps":[4],"slot":3}"#),
+            sl(1, &[4], Some(3))
+        );
+        assert_eq!(
+            parse(r#"{"kind":"sample_lock","track":1,"steps":[4],"slot":null}"#),
+            sl(1, &[4], None)
+        );
+        assert_eq!(
+            parse(r#"{"kind":"condition","track":0,"steps":[0],"condition":2}"#),
+            cond(0, &[0], 2)
+        );
+        assert_eq!(
+            parse(r#"{"kind":"trig_count","track":0,"steps":[0],"count":3}"#),
+            count(0, &[0], 3)
+        );
+        assert_eq!(
+            parse(r#"{"kind":"micro_timing","track":0,"steps":[0],"offset":-23}"#),
+            mt(0, &[0], -23)
+        );
+    }
+
+    #[test]
+    fn step_edit_labels_name_the_page() {
+        let label = |pattern: u8, edit: PatternEdit| {
+            let mut bank =
+                BankFile::from_bytes(crate::test_fixtures::default_bank_bytes()).unwrap();
+            for t in [0u8, 8] {
+                let p = &mut bank.patterns.0[pattern as usize];
+                for s in 0..8 {
+                    mask_set(mask_of(p, t, Mask::Trigger), s, true);
+                }
+            }
+            machine(&mut bank, 0, 0, 1);
+            apply_pattern_edit(&mut bank, pattern, &edit).unwrap()
+        };
+        assert_eq!(
+            label(2, lk(0, &[0, 1, 2, 3], 15, Some(100))),
+            "Lock AMP 4 on T1 steps 1-4 of pattern 3"
+        );
+        assert_eq!(
+            label(0, lk(8, &[1], 0, None)),
+            "Remove NOTE 1 lock on M1 step 2 of pattern 1"
+        );
+        assert_eq!(
+            label(0, lk(0, &[0], 24, Some(1))),
+            "Lock FX2 1 on T1 step 1 of pattern 1"
+        );
+        assert_eq!(
+            label(0, sl(0, &[4], Some(3))),
+            "Lock sample slot 3 on T1 step 5 of pattern 1"
+        );
+        assert_eq!(
+            label(0, sl(0, &[4], None)),
+            "Remove sample lock on T1 step 5 of pattern 1"
+        );
+        assert_eq!(
+            label(0, cond(0, &[4], 1)),
+            "Set trig condition on T1 step 5 of pattern 1"
+        );
+        assert_eq!(
+            label(0, count(0, &[4], 3)),
+            "Set trig count 3 on T1 step 5 of pattern 1"
+        );
+        assert_eq!(
+            label(0, mt(0, &[4], 1)),
+            "Set micro-timing on T1 step 5 of pattern 1"
+        );
     }
 }

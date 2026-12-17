@@ -4908,6 +4908,55 @@ th.col-usage .header-content .sort-indicator {
   font-style: italic;
 }
 
+/* Edit mode: a step's values as lists (piece (c) phase 2) */
+.parameter-panel-content .step-edit-choice select {
+  font: inherit;
+  font-size: 1rem;
+  max-width: 11rem;
+}
+
+.parameter-panel-content .step-edit-hint {
+  grid-column: 1 / -1;
+}
+
+.parameter-panel-content .step-edit-lock {
+  gap: 0.5rem;
+}
+
+.parameter-panel-content .step-edit-value {
+  min-width: 3.5rem;
+  text-align: right;
+  font-weight: 400;
+}
+
+.parameter-panel-content .step-edit-remove {
+  background: none;
+  border: none;
+  color: var(--elektron-text-secondary);
+  cursor: pointer;
+  font-size: 1.1rem;
+  padding: 0 0.25rem;
+}
+
+.parameter-panel-content .step-edit-remove:hover:not(:disabled) {
+  color: #ffffff;
+}
+
+.parameter-panel-content .step-edit-add {
+  display: block;
+  margin-top: 0.4rem;
+  max-width: 4rem;
+  font-size: 0.8rem;
+}
+
+.parameter-panel-content .step-edit-add-row {
+  grid-column: 1 / -1;
+}
+
+.parameter-panel-content .step-edit-add-row .step-edit-add {
+  max-width: 12rem;
+}
+
 /* Loading Section */
 .loading-section {
   display: flex;

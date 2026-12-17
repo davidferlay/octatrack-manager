@@ -20,6 +20,13 @@ interface MockOptions {
   perTrackFree?: boolean
   /** Odd steps hold a stored swing trig, silent: swing amount 0 */
   swingTrigs?: boolean
+  /**
+   * Trigs carrying locks, on Flex tracks (FX1 FILTER, FX2 DELAY) with flex slots 1 kick.wav,
+   * 2 snare.wav, 3 empty. T1: step 1 sample trig with PTCH 4, VOL 100 and FILL; step 2 sample
+   * trig with VOL 50 and sample lock 1; step 3 empty; step 4 lock trig. M1: step 1 note trig
+   * with NOTE 72; step 2 note trig with LEN 9 and CTRL1 PB 63
+   */
+  lockedSteps?: boolean
 }
 
 async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
@@ -40,12 +47,39 @@ async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
       audio_plocks: null, midi_plocks: null, ...(o.swingTrigs && { swing_trig: n % 2 === 1 }),
     })
     const emptyCounts = { trigger: 0, trigless: 0, plock: 0, oneshot: 0, swing: 0, slide: 0, total: 0 }
+    const named = (keys: string[], v: Record<string, number> = {}) => Object.fromEntries(keys.map((k) => [k, v[k] ?? null]))
+    const six = (v: Record<number, number> = {}) => [0, 1, 2, 3, 4, 5].map((i) => v[i] ?? null)
+    const LFO = ['spd1', 'spd2', 'spd3', 'dep1', 'dep2', 'dep3']
+    const audioLocks = (machine: Record<string, number>, amp: Record<string, number>) => ({
+      machine: named(['param1', 'param2', 'param3', 'param4', 'param5', 'param6'], machine), lfo: named(LFO),
+      amp: named(['atk', 'hold', 'rel', 'vol', 'bal', 'xvol'], amp), fx1: six(), fx2: six(),
+      static_slot_id: null, flex_slot_id: null,
+    })
+    const midiLocks = (midi: Record<string, number>, ctrl1: Record<number, number> = {}) => ({
+      midi: named(['note', 'vel', 'len', 'not2', 'not3', 'not4'], midi), lfo: named(LFO),
+      arp: six(), ctrl1: six(ctrl1), ctrl2: six(),
+    })
+    const seeded = (k: number, steps: any[]) => {
+      if (!o.lockedSteps) return steps
+      if (k === 0) {
+        steps[0] = { ...steps[0], trigger: true, trig_condition: 'Fill', audio_plocks: audioLocks({ param1: 4 }, { vol: 100 }) }
+        steps[1] = { ...steps[1], trigger: true, sample_slot: 1, audio_plocks: audioLocks({}, { vol: 50 }) }
+        steps[3] = { ...steps[3], plock: true, sample_slot: 130 }
+      }
+      if (k === 8) {
+        steps[0] = { ...steps[0], trigger: true, midi_plocks: midiLocks({ note: 72 }) }
+        steps[1] = { ...steps[1], trigger: true, midi_plocks: midiLocks({ len: 9 }, { 0: 63 }) }
+      }
+      return steps
+    }
     const makeTrack = (k: number) => ({
       track_id: k,
       track_type: k < 8 ? 'Audio' : 'MIDI',
-      steps: Array(64).fill(null).map((_, i) => emptyStep(i)),
+      steps: seeded(k, Array(64).fill(null).map((_, i) => emptyStep(i))),
       swing_amount: 0, per_track_len: null, per_track_scale: null, default_note: null,
+      ...(o.lockedSteps && { machine_type: k < 8 ? 'Flex' : null, fx1_type: k < 8 ? 4 : null, fx2_type: k < 8 ? 8 : null }),
       assigned_sample_slot: null, slice_count: null,
+      part_values: Array.from({ length: 30 }, (_, i) => 40 + i),
       pattern_settings: { trig_mode: 'ONE', trig_quant: 'DIRECT', start_silent: 'AUTO', plays_free: false, oneshot_trk: false },
       raw_settings: {
         start_silent: 255, plays_free: !!o.perTrackFree, trig_mode: 0, trig_quant: 255, oneshot_trk: false,
@@ -91,7 +125,9 @@ async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
       midi_settings: { trig_channels: [1, 2, 3, 4, 5, 6, 7, 8], auto_channel: 10, clock_send: true, clock_receive: true, transport_send: true, transport_receive: true, prog_change_send: false, prog_change_send_channel: 1, prog_change_receive: false, prog_change_receive_channel: 1 },
       metronome_settings: { enabled: false, main_volume: 64, cue_volume: 64, pitch: 64, tonal: false, preroll: 0, time_signature_numerator: 4, time_signature_denominator: 4 },
       sample_slots: {
-        flex_slots: Array(128).fill(null).map((_, i) => ({ slot_id: i, slot_type: 'Flex', path: null, gain: null, loop_mode: null, timestretch_mode: null, source_location: null, file_exists: false, compatibility: null, file_format: null, bit_depth: null, sample_rate: null })),
+        flex_slots: o.lockedSteps
+          ? [[1, '../AUDIO/kick.wav'], [2, '../AUDIO/snare.wav'], [3, null]].map(([slot_id, path]) => ({ slot_id, slot_type: 'Flex', path, gain: null, loop_mode: null, timestretch_mode: null, source_location: null, file_exists: !!path, compatibility: null, file_format: null, bit_depth: null, sample_rate: null }))
+          : Array(128).fill(null).map((_, i) => ({ slot_id: i, slot_type: 'Flex', path: null, gain: null, loop_mode: null, timestretch_mode: null, source_location: null, file_exists: false, compatibility: null, file_format: null, bit_depth: null, sample_rate: null })),
         static_slots: Array(128).fill(null).map((_, i) => ({ slot_id: i, slot_type: 'Static', path: null, gain: null, loop_mode: null, timestretch_mode: null, source_location: null, file_exists: false, compatibility: null, file_format: null, bit_depth: null, sample_rate: null })),
       },
     })
@@ -622,5 +658,163 @@ test.describe('Patterns tab - trig brushes', () => {
     await page.keyboard.press('Escape')
     await expect(details).toHaveCount(0)
     await expect(page.locator('.track-grid').first()).toBeVisible()
+  })
+})
+
+test.describe('Patterns tab - step editing', () => {
+  const card = (page: Page) => page.locator('.pattern-card').first()
+  const stepCell = (page: Page, step: number) => card(page).locator('.pattern-step:not(.rec-step)').nth(step)
+  const panel = (page: Page) => card(page).locator('.parameter-details-panel:not(.rec-details)')
+  const edits = async (page: Page) => (await invokes(page)).filter((c) => c.cmd === 'edit_pattern').map((c) => c.args.edit)
+
+  async function openEditor(page: Page, opts: MockOptions = {}) {
+    await openPatterns(page, { lockedSteps: true, ...opts })
+    await enterEditMode(page)
+    await clearInvokes(page)
+  }
+
+  test('a step with no trig shows the place-a-trig line and no control', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 2).click()
+    await expect(panel(page).locator('.step-edit-hint')).toHaveText('Place a trig with a trig brush to edit this step')
+    await expect(panel(page).locator('select, input, svg')).toHaveCount(0)
+  })
+
+  test('the condition list writes one edit with every selected trig step', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 0).click()
+    await stepCell(page, 3).click({ modifiers: ['Shift'] })
+    await panel(page).getByLabel('Condition', { exact: true }).selectOption({ label: 'NotFill' })
+    await expect.poll(() => edits(page)).toEqual([{ kind: 'condition', track: 0, steps: [0, 1, 3], condition: 2 }])
+  })
+
+  test('count and micro-timing lists write their edits', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 1).click()
+    await panel(page).getByLabel('Trig count', { exact: true }).selectOption({ label: '3x' })
+    await expect.poll(() => edits(page)).toEqual([{ kind: 'trig_count', track: 0, steps: [1], count: 3 }])
+    await expect(panel(page).getByLabel('Micro-timing', { exact: true })).toBeEnabled()
+    await panel(page).getByLabel('Micro-timing', { exact: true }).selectOption({ label: '+1/32' })
+    await expect.poll(async () => (await edits(page))[1]).toEqual({ kind: 'micro_timing', track: 0, steps: [1], offset: 12 })
+  })
+
+  test('the sample lock lists the pool of the track machine', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 1).click()
+    const lock = panel(page).getByLabel('Sample lock', { exact: true })
+    await expect(lock.locator('option')).toHaveText(['TRK DEFAULT', '1 kick.wav', '2 snare.wav', '3'])
+    await expect(lock).toHaveValue('1')
+    await lock.selectOption({ label: '2 snare.wav' })
+    await expect.poll(() => edits(page)).toEqual([{ kind: 'sample_lock', track: 0, steps: [1], slot: 2 }])
+    await expect(lock).toBeEnabled()
+    await lock.selectOption({ label: 'TRK DEFAULT' })
+    await expect.poll(async () => (await edits(page))[1]).toEqual({ kind: 'sample_lock', track: 0, steps: [1], slot: null })
+    // A MIDI track plays no sample
+    await page.locator('#patterns-track-select').selectOption('8')
+    await stepCell(page, 0).click()
+    await expect(panel(page).getByLabel('Condition', { exact: true })).toBeVisible()
+    await expect(panel(page).getByLabel('Sample lock', { exact: true })).toHaveCount(0)
+  })
+
+  test('a stored value the list has no option for shows as itself', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 3).click()
+    const lock = panel(page).getByLabel('Sample lock', { exact: true })
+    await expect(lock.locator('option:checked')).toHaveText('130')
+    await lock.selectOption({ label: 'TRK DEFAULT' })
+    await expect.poll(() => edits(page)).toEqual([{ kind: 'sample_lock', track: 0, steps: [3], slot: null }])
+  })
+
+  test('steps that differ show mixed', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 0).click()
+    await stepCell(page, 1).click({ modifiers: ['Shift'] })
+    await expect(panel(page).getByLabel('Condition', { exact: true }).locator('option:checked')).toHaveText('mixed')
+    await expect(panel(page).getByLabel('Trig count', { exact: true }).locator('option:checked')).toHaveText('1x')
+  })
+
+  test('controls wait while the step is written', async ({ page }) => {
+    await openEditor(page, { firstEditDelayMs: 1500 })
+    await stepCell(page, 1).click()
+    const condition = panel(page).getByLabel('Condition', { exact: true })
+    await condition.selectOption({ label: 'Fill' })
+    await expect(condition).toBeDisabled()
+    await expect(condition).toBeEnabled({ timeout: 5000 })
+    expect(await edits(page)).toHaveLength(1)
+  })
+
+  const lock = (page: Page, label: string) => panel(page).getByRole('group', { name: label, exact: true })
+
+  async function dragUp(page: Page, label: string) {
+    const knob = lock(page, label).getByRole('slider')
+    await knob.scrollIntoViewIfNeeded()
+    const box = (await knob.boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 20, { steps: 5 })
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 40, { steps: 5 })
+    await page.mouse.up()
+  }
+
+  test('a knob drag writes one lock edit on release', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 0).click()
+    await dragUp(page, 'PTCH (Pitch)')
+    await expect.poll(async () => (await edits(page)).length).toBe(1)
+    const [edit] = await edits(page)
+    expect(edit).toMatchObject({ kind: 'lock', track: 0, steps: [0], position: 0 })
+    expect(edit.value).toBeGreaterThan(4)
+  })
+
+  test('removing a lock clears it on every selected trig step', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 0).click()
+    await stepCell(page, 3).click({ modifiers: ['Shift'] })
+    await panel(page).getByRole('button', { name: 'Remove VOL (Volume) lock' }).click()
+    await expect.poll(() => edits(page)).toEqual([{ kind: 'lock', track: 0, steps: [0, 1, 3], position: 15, value: null }])
+  })
+
+  test('+ lock on a page adds the parameter at the part value', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 0).click()
+    await panel(page).getByLabel('Add AMP lock', { exact: true }).selectOption({ label: 'ATK (Attack)' })
+    await expect.poll(() => edits(page)).toEqual([{ kind: 'lock', track: 0, steps: [0], position: 12, value: 52 }])
+  })
+
+  test('the bottom + lock adds the first lock of a page', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 1).click()
+    await expect(panel(page).getByLabel('Add LFO lock', { exact: true })).toHaveCount(0)
+    await panel(page).getByLabel('Add a lock', { exact: true }).selectOption({ label: 'LFO1 Depth' })
+    await expect.poll(() => edits(page)).toEqual([{ kind: 'lock', track: 0, steps: [1], position: 9, value: 49 }])
+  })
+
+  test('CTRL and LEN locks read as text', async ({ page }) => {
+    await openEditor(page)
+    await page.locator('#patterns-track-select').selectOption('8')
+    await stepCell(page, 1).click()
+    await expect(panel(page).locator('[title="Not editable yet: waits on a device check"]')).toHaveText([/^LEN \(Length\):/, /^PB:/])
+    await expect(panel(page).getByRole('slider')).toHaveCount(0)
+    await expect(panel(page).getByRole('button', { name: /^Remove (PB|LEN \(Length\)) lock$/ })).toHaveCount(0)
+  })
+
+  test('arrow keys on a focused knob leave the selection alone', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 0).click()
+    await lock(page, 'PTCH (Pitch)').getByRole('slider').focus()
+    await page.keyboard.press('ArrowUp')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Tab')
+    await expect(panel(page).locator('h4')).toHaveText('Step 1 details')
+  })
+
+  test('a failed write puts the knob back', async ({ page }) => {
+    await openEditor(page, { editFails: true })
+    await stepCell(page, 0).click()
+    const value = lock(page, 'PTCH (Pitch)').locator('.step-edit-value')
+    await expect(value).toHaveText('-12.0')
+    await dragUp(page, 'PTCH (Pitch)')
+    await expect.poll(async () => (await edits(page)).length).toBe(1)
+    await expect(value).toHaveText('-12.0')
   })
 })

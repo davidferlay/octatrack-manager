@@ -10,12 +10,16 @@ import { mainKind } from './trigBrushes'
 // data grouped under the device's page names, several steps summed up item by item.
 
 export type DetailPage = 'TRIG' | 'SRC' | 'AMP' | 'LFO' | 'FX1' | 'FX2' | 'NOTE' | 'ARP' | 'CTRL1' | 'CTRL2'
-export interface DetailItem { label: string; text: string }
+/** One line of the panel; a lock carries its record position and spec in Edit mode */
+export interface DetailItem { label: string; text: string; position?: number; spec?: FieldSpec | null }
 export interface DetailGroup { page: DetailPage; items: DetailItem[] }
 
 /** One step's value for an item: absent, or its text (and its byte, where values have an order) */
 type Value = { raw?: number; text: string } | null
-interface Field { page: DetailPage; label: string; read: (step: TrigStep) => Value }
+interface Field { page: DetailPage; label: string; read: (step: TrigStep) => Value; position?: number; spec?: FieldSpec | null }
+
+/** A lockable parameter: its page, name, position in the track's lock record (0-29) and spec */
+export interface LockSlot { page: DetailPage; label: string; position: number; spec: FieldSpec | null }
 
 /**
  * All notes for a step, the MIDI default note included when it applies. `step.notes`
@@ -50,15 +54,9 @@ function locked(raw: number | null | undefined, spec: FieldSpec | null): Value {
   return { raw, text: spec ? formatSpecValue(raw, spec) : String(raw) }
 }
 
-/** Six positions of one page, a position with no label left out */
-function pageFields(
-  page: DetailPage,
-  labels: readonly (string | null)[],
-  specs: readonly (FieldSpec | null)[],
-  read: (step: TrigStep) => readonly (number | null | undefined)[] | undefined,
-): Field[] {
-  return labels.flatMap((label, i) =>
-    label ? [{ page, label, read: (s: TrigStep) => locked(read(s)?.[i], specs[i]) }] : [])
+/** Six positions of one page from `base`, a position with no label left out */
+function six(page: DetailPage, base: number, labels: readonly (string | null)[], specs: readonly (FieldSpec | null)[]): LockSlot[] {
+  return labels.flatMap((label, i) => (label ? [{ page, label, position: base + i, spec: specs[i] }] : []))
 }
 
 function trigFields(track: TrackInfo, showRec: boolean): Field[] {
@@ -97,57 +95,101 @@ function recorderValue(s: TrigStep): Value {
 }
 
 const AMP_LABELS = ['ATK (Attack)', 'HOLD (Hold)', 'REL (Release)', 'VOL (Volume)', 'BAL (Balance)', 'XVOL (Crossfader volume)']
+const AMP_SPECS = AMP_PARAM_FIELDS.map((f) => (f === 'xvol' ? SCENE_XVOL_SPEC : fieldSpec(f)))
 const LFO_LABELS = ['LFO1 Speed', 'LFO2 Speed', 'LFO3 Speed', 'LFO1 Depth', 'LFO2 Depth', 'LFO3 Depth']
+const NOTE_LABELS = ['NOTE', 'VEL (Velocity)', 'LEN (Length)', 'NOT2', 'NOT3', 'NOT4']
 const ARP_NAMES = ['tran', 'leg', 'mode', 'spd', 'rnge', 'nlen']
 const CTRL1_NAMES = ['pb', 'at', 'cc1', 'cc2', 'cc3', 'cc4']
 const CTRL2_NAMES = ['cc5', 'cc6', 'cc7', 'cc8', 'cc9', 'cc10']
 const LFO_SPECS = LFO_PARAM_FIELDS.map((f) => fieldSpec(f))
 // The Parts editor reads MIDI LFOs under their own keys
 const MIDI_LFO_SPECS = LFO_PARAM_FIELDS.map((f) => fieldSpec(`midi_lfos.${f}`))
+const upper = (names: readonly string[]) => names.map((n) => n.toUpperCase())
+const specs = (prefix: string, names: readonly string[]) => names.map((n) => fieldSpec(`${prefix}.${n}`))
 
-function audioFields(track: TrackInfo, held: TrigStep[]): Field[] {
+/** STRT selects a slice when the machine slices its sample and no step locks another sample */
+const SLICE = 'STRT (Slice)'
+
+/**
+ * Every labeled lock position of the track's pages, in the panel's page order: audio SRC
+ * (from the linked part's machine), AMP, LFO, FX1, FX2 (from its effects); MIDI NOTE, ARP,
+ * LFO, CTRL1, CTRL2. Positions follow the lock record (0-5 SRC/NOTE, 6-11 LFO, 12-17
+ * AMP/ARP, 18-23 FX1/CTRL1, 24-29 FX2/CTRL2).
+ */
+export function lockSlots(track: TrackInfo, held: TrigStep[]): LockSlot[] {
+  if (track.track_type === 'MIDI') {
+    return [
+      ...six('NOTE', 0, NOTE_LABELS, specs('midi_notes', NOTE_KEYS)),
+      ...six('ARP', 12, upper(ARP_NAMES), specs('midi_arps', ARP_NAMES)),
+      ...six('LFO', 6, LFO_LABELS, MIDI_LFO_SPECS),
+      ...six('CTRL1', 18, upper(CTRL1_NAMES), specs('midi_ctrl1s', CTRL1_NAMES)),
+      ...six('CTRL2', 24, upper(CTRL2_NAMES), specs('midi_ctrl2s', CTRL2_NAMES)),
+    ]
+  }
   const machine = track.machine_type ?? undefined
-  const labels = machineParamLabels(machine)
   const fields = machineParamFields(machine)
-  // STRT selects a slice when the machine slices its sample and no step locks another
-  // sample, whose slices are not known here: slice = value / 2 + 1
+  // A slice's samples are only known for the part's own sample: slice = value / 2 + 1
   const sliced = track.slice_count != null && held.every((s) => s.sample_slot === null)
-  const src: Field[] = labels.flatMap((label, i) => {
-    if (!label) return []
-    const spec = fields[i] ? fieldSpec(fields[i]!, machine) : null
-    const slice = sliced && label.startsWith('STRT')
-    return [{
-      page: 'SRC' as const,
-      label: slice ? 'STRT (Slice)' : label,
-      read: (s: TrigStep) => {
-        const m = s.audio_plocks?.machine
-        const raw = m ? [m.param1, m.param2, m.param3, m.param4, m.param5, m.param6][i] : null
-        if (raw == null) return null
-        return slice ? { raw, text: String(Math.floor(raw / 2) + 1) } : locked(raw, spec)
-      },
-    }]
-  })
+  const src = machineParamLabels(machine).map((l) => (sliced && l?.startsWith('STRT') ? SLICE : l))
   const fxTypes = { fx1Type: track.fx1_type ?? undefined, fx2Type: track.fx2_type ?? undefined }
-  const fx = (slot: 'fx1' | 'fx2', type: number | null | undefined): Field[] =>
-    pageFields(slot === 'fx1' ? 'FX1' : 'FX2', getFxMainLabels(type ?? -1).map((l) => l || null),
-      [1, 2, 3, 4, 5, 6].map((n) => fieldSpec(`${slot}_param${n}`, undefined, fxTypes)), (s) => s.audio_plocks?.[slot])
+  const fx = (slot: 'fx1' | 'fx2', type: number | null | undefined, base: number) =>
+    six(slot === 'fx1' ? 'FX1' : 'FX2', base, getFxMainLabels(type ?? -1).map((l) => l || null),
+      [1, 2, 3, 4, 5, 6].map((n) => fieldSpec(`${slot}_param${n}`, undefined, fxTypes)))
   return [
-    ...src,
-    ...pageFields('AMP', AMP_LABELS, AMP_PARAM_FIELDS.map((f) => (f === 'xvol' ? SCENE_XVOL_SPEC : fieldSpec(f))), (s) => {
-      const a = s.audio_plocks?.amp
-      return a ? [a.atk, a.hold, a.rel, a.vol, a.bal, a.xvol] : undefined
-    }),
-    ...pageFields('LFO', LFO_LABELS, LFO_SPECS, (s) => lfoBytes(s.audio_plocks?.lfo)),
-    ...fx('fx1', track.fx1_type),
-    ...fx('fx2', track.fx2_type),
+    ...six('SRC', 0, src, fields.map((f) => (f ? fieldSpec(f, machine) : null))),
+    ...six('AMP', 12, AMP_LABELS, AMP_SPECS),
+    ...six('LFO', 6, LFO_LABELS, LFO_SPECS),
+    ...fx('fx1', track.fx1_type, 18),
+    ...fx('fx2', track.fx2_type, 24),
   ]
 }
 
-function lfoBytes(l: { spd1: number | null; spd2: number | null; spd3: number | null; dep1: number | null; dep2: number | null; dep3: number | null } | undefined) {
-  return l ? [l.spd1, l.spd2, l.spd3, l.dep1, l.dep2, l.dep3] : undefined
+const MACHINE_KEYS = ['param1', 'param2', 'param3', 'param4', 'param5', 'param6'] as const
+const LFO_KEYS = ['spd1', 'spd2', 'spd3', 'dep1', 'dep2', 'dep3'] as const
+const AMP_KEYS = ['atk', 'hold', 'rel', 'vol', 'bal', 'xvol'] as const
+const NOTE_KEYS = ['note', 'vel', 'len', 'not2', 'not3', 'not4'] as const
+type Bytes = readonly (number | null | undefined)[] | undefined
+
+/** The step's lock byte at a record position (0-29), null when that parameter is not locked */
+export function lockByte(step: TrigStep, position: number, midi: boolean): number | null {
+  let pages: Bytes[]
+  if (midi) {
+    const m = step.midi_plocks
+    pages = m ? [m.midi && NOTE_KEYS.map((k) => m.midi[k]), m.lfo && LFO_KEYS.map((k) => m.lfo[k]), m.arp, m.ctrl1, m.ctrl2] : []
+  } else {
+    const a = step.audio_plocks
+    pages = a ? [a.machine && MACHINE_KEYS.map((k) => a.machine[k]), a.lfo && LFO_KEYS.map((k) => a.lfo[k]),
+      a.amp && AMP_KEYS.map((k) => a.amp[k]), a.fx1, a.fx2] : []
+  }
+  return pages[Math.floor(position / 6)]?.[position % 6] ?? null
 }
 
-function midiFields(track: TrackInfo, held: TrigStep[]): Field[] {
+/** A lock's item: its byte through its spec, STRT as a slice in slice mode */
+function lockField(slot: LockSlot, midi: boolean): Field {
+  const read = slot.label === SLICE
+    ? (s: TrigStep): Value => {
+      const raw = lockByte(s, slot.position, midi)
+      return raw == null ? null : { raw, text: String(Math.floor(raw / 2) + 1) }
+    }
+    : (s: TrigStep) => locked(lockByte(s, slot.position, midi), slot.spec)
+  return { page: slot.page, label: slot.label, read, position: slot.position, spec: slot.spec }
+}
+
+function audioFields(track: TrackInfo, held: TrigStep[]): Field[] {
+  return lockSlots(track, held).map((slot) => lockField(slot, false))
+}
+
+function midiFields(track: TrackInfo, held: TrigStep[], edit: boolean): Field[] {
+  const slots = lockSlots(track, held).map((slot) => lockField(slot, true))
+  if (edit) {
+    // Edit mode lists the NOTE page by lock; an unlocked NOTE still says what plays
+    const d = track.default_note
+    const fallback: Field[] = d === null ? [] : [{
+      page: 'NOTE', label: 'NOTE',
+      read: (s) => (s.trigger && lockByte(s, 0, true) === null ? { text: `${noteName(d)} (default)` } : null),
+    }]
+    return [...fallback, ...slots]
+  }
   const noteCount = Math.max(0, ...held.map((s) => getStepNotes(s, track).length))
   const notes: Field[] = Array.from({ length: noteCount }, (_, i) => ({
     page: 'NOTE' as const,
@@ -162,10 +204,7 @@ function midiFields(track: TrackInfo, held: TrigStep[]): Field[] {
     ...notes,
     { page: 'NOTE', label: 'VEL (Velocity)', read: (s) => locked(s.velocity, fieldSpec('midi_notes.vel')) },
     { page: 'NOTE', label: 'LEN (Length)', read: (s) => locked(s.midi_plocks?.midi?.len, fieldSpec('midi_notes.len')) },
-    ...pageFields('ARP', ARP_NAMES.map((n) => n.toUpperCase()), ARP_NAMES.map((n) => fieldSpec(`midi_arps.${n}`)), (s) => s.midi_plocks?.arp),
-    ...pageFields('LFO', LFO_LABELS, MIDI_LFO_SPECS, (s) => lfoBytes(s.midi_plocks?.lfo)),
-    ...pageFields('CTRL1', CTRL1_NAMES.map((n) => n.toUpperCase()), CTRL1_NAMES.map((n) => fieldSpec(`midi_ctrl1s.${n}`)), (s) => s.midi_plocks?.ctrl1),
-    ...pageFields('CTRL2', CTRL2_NAMES.map((n) => n.toUpperCase()), CTRL2_NAMES.map((n) => fieldSpec(`midi_ctrl2s.${n}`)), (s) => s.midi_plocks?.ctrl2),
+    ...slots.filter((f) => f.page !== 'NOTE'),
   ]
 }
 
@@ -199,17 +238,20 @@ function summedSteps(steps: TrigStep[], length: number): TrigStep[] {
   return shown.length === 1 ? shown : shown.filter(holdsTrig)
 }
 
-export function stepDetailGroups(steps: TrigStep[], track: TrackInfo, opts: { showRec: boolean; length: number }): DetailGroup[] {
+export function stepDetailGroups(
+  steps: TrigStep[], track: TrackInfo, opts: { showRec: boolean; length: number; edit?: boolean },
+): DetailGroup[] {
   const held = summedSteps(steps, opts.length)
   if (!held.length) return []
   const fields = [
     ...trigFields(track, opts.showRec),
-    ...(track.track_type === 'MIDI' ? midiFields(track, held) : audioFields(track, held)),
+    ...(track.track_type === 'MIDI' ? midiFields(track, held, !!opts.edit) : audioFields(track, held)),
   ]
   const groups: DetailGroup[] = []
   for (const f of fields) {
     const item = summed(f.label, held.map(f.read))
     if (!item) continue
+    if (opts.edit && f.position !== undefined) Object.assign(item, { position: f.position, spec: f.spec })
     const group = groups.find((g) => g.page === f.page)
     if (group) group.items.push(item)
     else groups.push({ page: f.page, items: [item] })

@@ -4404,6 +4404,170 @@ mod tests {
         println!("TRIGAPPTEST written to {}", dir.display());
     }
 
+    /// Device check of step editing (~/OD/OctatrackManager/Testing/trig-editing-test,
+    /// "App check (LOCKAPPTEST)"): copies the device-made "BLANK copy" project, makes Part 1
+    /// T1 a Flex machine, and writes A01's trigs and every per-trig edit through
+    /// `edit_pattern_impl`, as the app's brushes and step editor do.
+    /// Run: cargo test --lib build_lockapptest -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn build_lockapptest_device_project() {
+        use pattern_edit::{PatternEdit, TrigBrush};
+        let set = std::path::Path::new("/home/dferlay/Downloads/ATOOLSTEST/OKTEST");
+        let base = set.join("BLANK copy");
+        let dir = set.join("LOCKAPPTEST");
+        assert!(base.is_dir(), "{} missing", base.display());
+        assert!(!dir.exists(), "{} exists, remove it first", dir.display());
+        std::fs::create_dir(&dir).unwrap();
+        for entry in std::fs::read_dir(&base).unwrap() {
+            let entry = entry.unwrap();
+            std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+        }
+        let path = dir.to_str().unwrap();
+
+        // Part 1 T1 Flex (saved copy too, so the Part does not open as modified); T2 stays Static
+        let bank_path = project_reader::bank_file_path(path, "A").unwrap();
+        let mut bank = BankFile::from_data_file(&bank_path).unwrap();
+        assert_eq!(bank.patterns.0[0].part_assignment, 0, "A01 plays Part 1");
+        for part in [&mut bank.parts.unsaved.0[0], &mut bank.parts.saved.0[0]] {
+            part.audio_track_machine_types[0] = 1;
+        }
+        let p1 = &bank.parts.unsaved.0[0];
+        assert_eq!(p1.audio_track_machine_types[1], 0, "T2 Static");
+        println!(
+            "Part 1 T1 FX1 type {}, FX2 type {}",
+            p1.audio_track_fx1[0], p1.audio_track_fx2[0]
+        );
+        bank.checksum = bank.calculate_checksum().unwrap();
+        bank.to_data_file(&bank_path).unwrap();
+
+        let place = |track: u8, steps: &[u8], brush| PatternEdit::Trigs {
+            track,
+            steps: steps.to_vec(),
+            brush,
+            place: true,
+            sources: [true; 3],
+        };
+        let lock = |track: u8, steps: &[u8], position: u8, value: Option<u8>| PatternEdit::Lock {
+            track,
+            steps: steps.to_vec(),
+            position,
+            value,
+        };
+        let sample = |track: u8, step: u8, slot: u8| PatternEdit::SampleLock {
+            track,
+            steps: vec![step],
+            slot: Some(slot),
+        };
+        let range = |n: u8| (0..n).collect::<Vec<u8>>();
+        let mut edits = vec![
+            // Trigs: T1 s1, s2, s5 sample, s3, s4 lock, s6 trigless, s7 one-shot
+            place(0, &[0, 1, 4], TrigBrush::Trig),
+            place(0, &[2, 3], TrigBrush::Lock),
+            place(0, &[5], TrigBrush::Trigless),
+            place(0, &[6], TrigBrush::Oneshot),
+            place(1, &[4], TrigBrush::Trig),
+            place(2, &range(21), TrigBrush::Trig),
+            place(3, &range(12), TrigBrush::Trig),
+            place(4, &range(6), TrigBrush::Trig),
+            place(5, &range(8), TrigBrush::Trig),
+            place(6, &range(4), TrigBrush::Trig),
+            place(8, &range(3), TrigBrush::Trig),
+            // T1 s1: PTCH -12, DEP1 127, VOL +63, FX1 param 1 at 0, FX2 param 1 at 127
+            lock(0, &[0], 0, Some(4)),
+            lock(0, &[0], 9, Some(127)),
+            lock(0, &[0], 15, Some(127)),
+            lock(0, &[0], 18, Some(0)),
+            lock(0, &[0], 24, Some(127)),
+            // T1 s2: PTCH +12 and STRT 10, then STRT removed
+            lock(0, &[1], 0, Some(124)),
+            lock(0, &[1], 1, Some(10)),
+            lock(0, &[1], 1, None),
+            // T1 s3: lock trig, VOL -64
+            lock(0, &[2], 15, Some(0)),
+            // Sample locks: T1 s4 lock trig, s5 sample trig, s6 trigless, s7 one-shot; T2 s5 Static
+            sample(0, 3, 2),
+            sample(0, 4, 3),
+            sample(0, 5, 2),
+            sample(0, 6, 2),
+            sample(1, 4, 4),
+            // T7 s1-4: one edit over four steps, VOL +36
+            lock(6, &range(4), 15, Some(100)),
+            // M1 s1: C5 chord (NOTE 72, VEL 90, NOT2 +7, NOT3 -12, NOT4 +24); s2: TRAN -64, SPD1 127
+            lock(8, &[0], 0, Some(72)),
+            lock(8, &[0], 1, Some(90)),
+            lock(8, &[0], 3, Some(71)),
+            lock(8, &[0], 4, Some(52)),
+            lock(8, &[0], 5, Some(88)),
+            lock(8, &[1], 12, Some(0)),
+            lock(8, &[1], 6, Some(127)),
+            // M1 s3: FILL, +1/192
+            PatternEdit::Condition {
+                track: 8,
+                steps: vec![2],
+                condition: 1,
+            },
+            PatternEdit::MicroTiming {
+                track: 8,
+                steps: vec![2],
+                offset: 2,
+            },
+        ];
+        // T3 s1-21: the 21 percentages; T4 s1-8: FILL to NOT 1ST, s9-12: 1:2, 2:2, 7:8, 8:8
+        let conditions = (9..=29u8)
+            .enumerate()
+            .map(|(s, c)| (2u8, s as u8, c))
+            .chain((1..=8u8).map(|c| (3, c - 1, c)))
+            .chain([(3, 8, 30), (3, 9, 31), (3, 10, 63), (3, 11, 64)]);
+        edits.extend(
+            conditions.map(|(track, step, condition)| PatternEdit::Condition {
+                track,
+                steps: vec![step],
+                condition,
+            }),
+        );
+        // T5 s1-6: micro-timing; T6 s1-8: trig counts 1-8
+        edits.extend(
+            [-23i8, -12, -1, 1, 12, 23]
+                .iter()
+                .enumerate()
+                .map(|(s, &offset)| PatternEdit::MicroTiming {
+                    track: 4,
+                    steps: vec![s as u8],
+                    offset,
+                }),
+        );
+        edits.extend((1..=8u8).map(|count| PatternEdit::TrigCount {
+            track: 5,
+            steps: vec![count - 1],
+            count,
+        }));
+        for edit in &edits {
+            edit_pattern_impl(path, "A", 0, edit).unwrap_or_else(|e| panic!("{edit:?}: {e}"));
+        }
+
+        // Read back with the app's reader
+        let a1 = project_reader::read_single_bank(path, 0)
+            .unwrap()
+            .unwrap()
+            .parts[0]
+            .patterns[0]
+            .clone();
+        let st = |t: usize, s: usize| a1.tracks[t].steps[s].clone();
+        assert_eq!(st(0, 4).sample_slot, Some(3));
+        assert_eq!(st(1, 4).sample_slot, Some(4));
+        assert_eq!(st(2, 1).trig_condition.as_deref(), Some("2%"));
+        assert_eq!(st(3, 11).trig_condition.as_deref(), Some("8:8"));
+        assert_eq!(st(4, 0).micro_timing.as_deref(), Some("-23/384"));
+        assert_eq!(st(5, 7).trig_repeats, 7);
+        assert!(st(8, 0).notes.contains(&72) && st(8, 0).notes.contains(&79));
+        assert_eq!(st(8, 2).trig_condition.as_deref(), Some("Fill"));
+        assert_eq!(st(8, 2).micro_timing.as_deref(), Some("+1/192"));
+        let m = st(0, 1).audio_plocks.unwrap().machine;
+        assert_eq!((m.param1, m.param2), (Some(124), None));
+        println!("LOCKAPPTEST written to {}", dir.display());
+    }
+
     /// Device check PT73-PT79 (docs/patterns-test-cases.md): copies the device-made
     /// "BLANK copy" project and writes every value through the functions the app's Edit
     /// mode calls, so the device reads exactly what the app writes.

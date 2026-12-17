@@ -1,50 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import type { TrackInfo, TrigStep } from '../context/ProjectsContext'
+import { audioLocks, midiLocks, midiTrack, step, track } from './stepFixtures'
 import { detailsHeader, recDetailItems, stepDetailGroups, stepList } from './stepDetails'
-
-const step = (n: number, over: Partial<TrigStep> = {}): TrigStep => ({
-  step: n, trigger: false, trigless: false, plock: false, oneshot: false, swing: false, slide: false,
-  recorder: false, recorder_oneshot: false, trig_condition: null, trig_repeats: 0, micro_timing: null,
-  notes: [], velocity: null, plock_count: 0, sample_slot: null, audio_plocks: null, midi_plocks: null,
-  ...over,
-})
-
-const page = <K extends string>(keys: readonly K[], over: Partial<Record<K, number>> = {}) =>
-  Object.fromEntries(keys.map((k) => [k, over[k] ?? null])) as Record<K, number | null>
-
-const MACHINE = ['param1', 'param2', 'param3', 'param4', 'param5', 'param6'] as const
-const LFO = ['spd1', 'spd2', 'spd3', 'dep1', 'dep2', 'dep3'] as const
-const AMP = ['atk', 'hold', 'rel', 'vol', 'bal', 'xvol'] as const
-const NOTE = ['note', 'vel', 'len', 'not2', 'not3', 'not4'] as const
-
-type Six = (number | null)[]
-const audioLocks = (o: {
-  machine?: Partial<Record<typeof MACHINE[number], number>>
-  lfo?: Partial<Record<typeof LFO[number], number>>
-  amp?: Partial<Record<typeof AMP[number], number>>
-  fx1?: Six
-  fx2?: Six
-}): TrigStep['audio_plocks'] => ({
-  machine: page(MACHINE, o.machine), lfo: page(LFO, o.lfo), amp: page(AMP, o.amp),
-  fx1: o.fx1, fx2: o.fx2, static_slot_id: null, flex_slot_id: null,
-})
-const midiLocks = (o: {
-  midi?: Partial<Record<typeof NOTE[number], number>>
-  lfo?: Partial<Record<typeof LFO[number], number>>
-  arp?: Six; ctrl1?: Six; ctrl2?: Six
-}): TrigStep['midi_plocks'] => ({
-  midi: page(NOTE, o.midi), lfo: page(LFO, o.lfo), arp: o.arp, ctrl1: o.ctrl1, ctrl2: o.ctrl2,
-})
-
-// A Flex track on FILTER (FX1) and DELAY (FX2), as the linked part has it
-const track = (over: Partial<TrackInfo> = {}): TrackInfo => ({
-  track_id: 0, track_type: 'Audio', swing_amount: 0, per_track_len: null, per_track_scale: null,
-  pattern_settings: {} as TrackInfo['pattern_settings'], raw_settings: {} as TrackInfo['raw_settings'],
-  trig_counts: {} as TrackInfo['trig_counts'], steps: [], default_note: null, assigned_sample_slot: null,
-  slice_count: null, machine_type: 'Flex', fx1_type: 4, fx2_type: 8, ...over,
-})
-const midiTrack = (over: Partial<TrackInfo> = {}) =>
-  track({ track_id: 8, track_type: 'MIDI', machine_type: null, fx1_type: null, fx2_type: null, ...over })
 
 const opts = { showRec: false, length: 16 }
 const groupOf = (groups: ReturnType<typeof stepDetailGroups>, p: string) => groups.find((g) => g.page === p)?.items
@@ -181,3 +137,27 @@ describe('recDetailItems', () => {
     expect(recDetailItems(steps, 16)).toEqual([{ label: 'Recorder Trig', text: 'mixed: Yes, Yes (One-Shot) (2 of 3)' }])
   })
 })
+
+describe('stepDetailGroups in Edit mode', () => {
+  const edit = { ...opts, edit: true }
+
+  it('lock items carry their record position', () => {
+    const s = step(0, { trigger: true, audio_plocks: audioLocks({ amp: { vol: 100 } }) })
+    const groups = stepDetailGroups([s], track(), edit)
+    const vol = groupOf(groups, 'AMP')?.find((i) => i.label === 'VOL (Volume)')
+    expect(vol?.position).toBe(15)
+    expect(vol?.spec).toBeTruthy()
+    expect(groupOf(groups, 'TRIG')?.find((i) => i.label === 'Trig Type')?.position).toBeUndefined()
+  })
+
+  it('Edit mode lists the MIDI NOTE page by lock', () => {
+    const locked = step(0, { trigger: true, midi_plocks: midiLocks({ midi: { note: 72, not2: 71 } }) })
+    const notes = groupOf(stepDetailGroups([locked], midiTrack({ default_note: 48 }), edit), 'NOTE')
+    expect(notes).toContainEqual(expect.objectContaining({ label: 'NOTE', text: 'C5', position: 0 }))
+    expect(notes).toContainEqual(expect.objectContaining({ label: 'NOT2', text: '7', position: 3 }))
+    const plain = step(0, { trigger: true })
+    const defaults = groupOf(stepDetailGroups([plain], midiTrack({ default_note: 48 }), edit), 'NOTE')
+    expect(defaults).toContainEqual({ label: 'NOTE', text: 'C3 (default)' })
+  })
+})
+

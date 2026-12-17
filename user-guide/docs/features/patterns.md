@@ -201,7 +201,32 @@ A step holding two trig kinds at once is not something the Octatrack writes, tho
 
 Esc puts the brush down, back to Select. With Select and a step selected, Esc deselects it; with neither, Esc goes back to the projects list.
 
-Parameter locks, trig conditions, micro-timing, trig counts and notes are not edited from the bar yet.
+Parameter locks, trig conditions, micro-timing, trig counts and notes are edited in the step details, see below.
+
+### Editing a step
+
+In Edit mode, the details of the selected steps turn into controls wherever a value can be written. Select a step that holds a trig (a sample or note trig, a lock trig, a trigless trig or a one-shot trig): the Octatrack needs a trig on a step before it takes anything else, so a step without one shows "Place a trig with a trig brush to edit this step".
+
+Under TRIG:
+
+- Condition: NONE, then the 64 conditions in the Octatrack's order: Fill, NotFill, Pre, NotPre, Nei, NotNei, 1st, Not1st, the percentages from 1% to 99%, then 1:2 to 8:8
+- Trig count: 1x to 8x
+- Micro-timing: from -23/384 to +23/384 of a step, 0 in the middle
+- Sample lock: TRK DEFAULT, then the slots of the pool the track's machine plays (Flex or Static), numbered and named as in the Samples tab. Thru, Neighbor and Pickup tracks and MIDI tracks have no sample lock
+
+Each parameter lock shows the control the Parts editor uses for it, a knob or a list, named after the machine and effects of the Part the pattern plays, and a remove button. A knob writes when it is released: a whole drag is one write.
+
+To lock another parameter, pick it in the "+ lock" list under a page's name. A page without any lock yet is offered in the "+ lock" list under the pages. A new lock starts from the value the pattern's Part has for that parameter on the track, as on the Octatrack, then its control changes it. On MIDI tracks the NOTE page lists NOTE as a note name and NOT2 to NOT4 as offsets from it; an unlocked NOTE shows the track's default note.
+
+Several steps at once: select them (Ctrl-click, Shift-click or a drag with the Select brush, see "Selecting several steps") and change a value. It is set on every selected step that holds a trig, the same value on all of them; the steps without a trig are left alone. A list whose steps differ shows "mixed" until a value is picked, and a knob starts from the first selected step's value. Removing a lock removes it from all of them, and "+ lock" offers what is not yet locked on all of them.
+
+Every change is one write and one Undo step, for example "Lock AMP 4 on T1 steps 1-4 of pattern 3". While it is written, the controls wait; then they show what the bank holds.
+
+Some locks are shown as text and not edited:
+
+- A Pickup machine's SRC parameters: the Octatrack does not lock them (manual A.5)
+- XVOL on the AMP page: the Octatrack sets it from scenes only (manual 10.3.2)
+- For now, with a tooltip: MIDI LEN, ARP NLEN and the CTRL1 and CTRL2 pages. How the Octatrack stores them is not settled yet: the note-length table is not known, and CTRL values read OFF until they are switched on in the Part, where that switch is kept is not known
 
 ---
 

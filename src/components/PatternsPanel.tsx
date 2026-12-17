@@ -7,6 +7,7 @@ import { TrackBadge } from "./TrackBadge";
 import { PatternSettingsBlock } from "./PatternSettingsBlock";
 import { formatChainAfter } from "../utils/chainAfter";
 import { detailsHeader, getStepNotes, recDetailItems, stepDetailGroups } from "../utils/stepDetails";
+import { StepEditor } from "./StepEditor";
 import { isPatternEmpty, type PatternEdit } from "../utils/patternSettings";
 import { BRUSH_INDICATOR, brushNote, type Brush } from "../utils/trigBrushes";
 import { useTrigBrush, type BrushGrid } from "../hooks/useTrigBrush";
@@ -241,7 +242,7 @@ export function PatternsPanel({
   const [writingSteps, setWritingSteps] = useState<ReadonlySet<string>>(new Set());
   const stepKey = (g: BrushGrid, step: number) => `${g.bank}:${g.pattern}:${g.track}:${step}`;
   const onBrushEdit = useCallback((grid: BrushGrid, edit: PatternEdit) => {
-    const keys = edit.kind === 'trigs' ? edit.steps.map((s) => stepKey(grid, s)) : [];
+    const keys = 'steps' in edit && Array.isArray(edit.steps) ? edit.steps.map((s) => stepKey(grid, s)) : [];
     const mark = (on: boolean) => setWritingSteps((prev) => {
       const next = new Set(prev);
       keys.forEach((k) => (on ? next.add(k) : next.delete(k)));
@@ -309,6 +310,8 @@ export function PatternsPanel({
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      // A panel control (a knob is an SVG) keeps its own keys
+      if ((e.target as Element | null)?.closest?.('.parameter-details-panel')) return;
       let delta: number;
       switch (e.key) {
         case 'ArrowRight': delta = 1; break;
@@ -898,6 +901,17 @@ export function PatternsPanel({
                             <button onClick={clearSelection} className="close-button">×</button>
                           </div>
                           <div className="parameter-panel-content">
+                            {isEditMode ? (
+                              <StepEditor
+                                steps={chosen}
+                                track={trackData}
+                                length={pattern.length}
+                                showRec={showRecGrid}
+                                sampleSlots={metadata.sample_slots}
+                                busy={chosen.some((st) => writingSteps.has(stepKey(brushGrid('track'), st.step)))}
+                                onEdit={(edit) => onBrushEdit(brushGrid('track'), edit)}
+                              />
+                            ) : (
                             <div className="param-grid">
                               {groups.map((group) => (
                                 <div className="param-group" key={group.page}>
@@ -910,6 +924,7 @@ export function PatternsPanel({
                                 </div>
                               ))}
                             </div>
+                            )}
                           </div>
                         </div>
                         );

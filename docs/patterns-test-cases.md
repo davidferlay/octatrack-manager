@@ -92,6 +92,18 @@
 | PT101 | Step selection | Mixed values | Select steps whose VOL locks differ, one step without the lock | VOL reads "mixed lo to hi (n of m)"; a shared condition reads as is |
 | PT102 | Step selection | Arrows and Esc | Click step 2, Shift-click step 5, press Right; then click step 1, Ctrl-click step 3 and step 1 again, press Right; select several again and press Esc | The first Right selects step 6 alone (next to the last step clicked); with step 3 alone left, Right selects step 4; Esc deselects all and stays on the project |
 | PT103 | Step selection | Steps with no trig | Select a range that holds empty steps | Only the steps with a trig are summed up; the header counts them |
+| Step Editing | | | | |
+| PT104 | Step editing | Empty step | In Edit mode, select a step with no trig | The panel shows "Place a trig with a trig brush to edit this step" and no control |
+| PT105 | Step editing | Condition on several steps | In Edit mode, select steps 1-4 where step 3 is empty, pick a condition | One write; steps 1, 2 and 4 take the condition, step 3 stays empty; one Undo step reverts all three; on the device the trigs show that condition |
+| PT106 | Step editing | Count and micro-timing | In Edit mode, on a step with a trig, pick a trig count of 3, then a micro-timing of +1/32 | Each pick is one write and one Undo step; on the device the step plays 3 repeats and shows TRIG OFFSET +1/32 |
+| PT107 | Step editing | Sample lock | In Edit mode, open the Sample lock list on a Flex track, a Static track, a Thru track and a MIDI track | Flex and Static list TRK DEFAULT then their own pool, numbered and named as in the Samples tab; Thru and MIDI show no list; picking a slot shows SAMPLE LOCK with that slot on the device |
+| PT108 | Step editing | Mixed values | Select two trigs with different conditions | The Condition list shows "mixed" until a value is picked; picking sets it on both |
+| PT109 | Step editing | Knob drag | In Edit mode, drag a lock's knob on a step and release | One write and one Undo step for the whole drag; the value shown under the knob is the one written; on the device the step shows that lock value |
+| PT110 | Step editing | Remove a lock | Select three trigs holding the same lock and one without it, click the lock's remove button | One write; the lock is gone from all of them, their other locks stay |
+| PT111 | Step editing | + lock on a page | On a step with an AMP lock, pick ATK in the AMP page's "+ lock" list | ATK is locked at the value the pattern's Part has for ATK on that track, then its knob changes it |
+| PT112 | Step editing | First lock of a page | On a step with no LFO lock, pick an LFO parameter in the "+ lock" list under the pages | An LFO page appears with that lock at the Part's value |
+| PT113 | Step editing | Read-only locks | On a MIDI step holding CTRL1, CTRL2, LEN and ARP NLEN locks; then a trig on a Pickup track | The MIDI locks read as text, with a tooltip saying they wait on a device check; no knob, no remove button, not offered by "+ lock". The Pickup track offers no SRC lock |
+| PT114 | Step editing | Failed write | Make a write fail (remove the card mid-session), drag a knob | The error shows as for any write; the knob goes back to the value the bank holds |
 | **Trig View** | | | | |
 | PT35 | Trig View | Rec rows line up with their steps | Open a pattern whose track has both sample trigs and recorder trigs, Trigs "All", Rec trigs "Rows" | One grid: a thin row above each row of 16 steps holds the recorder trigs, each R directly above its step, closer to its own steps than to the row above; no R inside the steps |
 | PT36 | Trig View | Track view | Set the Trigs control to "Track" | Only the track trigs are displayed, no rec rows and no R anywhere |

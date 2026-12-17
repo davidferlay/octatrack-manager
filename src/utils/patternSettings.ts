@@ -21,6 +21,14 @@ export type PatternEdit =
   | { kind: 'trig_quant'; track: number; quant: number }
   /** One trig brush action on one track's steps (0-63); `sources` INAB, INCD, SRC3 */
   | { kind: 'trigs'; track: number; steps: number[]; brush: Exclude<Brush, 'select'>; place: boolean; sources: Sources }
+  /** Per-trig edits (piece (c)) on steps holding a trig: one lock of the track's record (position 0-29, null removes) */
+  | { kind: 'lock'; track: number; steps: number[]; position: number; value: number | null }
+  /** Slot 1-128 of the machine's pool, null for TRK DEFAULT */
+  | { kind: 'sample_lock'; track: number; steps: number[]; slot: number | null }
+  | { kind: 'condition'; track: number; steps: number[]; condition: number }
+  | { kind: 'trig_count'; track: number; steps: number[]; count: number }
+  /** In 1/384 of a step, -23 to +23 */
+  | { kind: 'micro_timing'; track: number; steps: number[]; offset: number }
 
 /** Index = stored code. */
 export const SPEED_LABELS = ['2x', '3/2x', '1x', '3/4x', '1/2x', '1/4x', '1/8x']

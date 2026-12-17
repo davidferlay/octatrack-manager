@@ -79,7 +79,7 @@ interface SampleSlot {
   sample_rate: number | null;
 }
 
-interface SampleSlots {
+export interface SampleSlots {
   static_slots: SampleSlot[];
   flex_slots: SampleSlot[];
 }
@@ -266,6 +266,8 @@ export interface TrackInfo {
   /** FX1 and FX2 types of the part the pattern plays; null on MIDI tracks */
   fx1_type?: number | null;
   fx2_type?: number | null;
+  /** The linked part's value under each of the 30 lock positions, in lock-record order */
+  part_values: number[];
 }
 
 export interface Pattern {

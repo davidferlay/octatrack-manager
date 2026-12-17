@@ -338,6 +338,9 @@ pub struct TrackInfo {
     /// The FX1 and FX2 types of the part the pattern plays; None on MIDI tracks
     pub fx1_type: Option<u8>,
     pub fx2_type: Option<u8>,
+    /// The linked part's value under each of the 30 lock positions, in lock-record
+    /// order: where a new lock and a knob start from
+    pub part_values: Vec<u8>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1504,7 +1507,65 @@ pub fn read_single_bank(project_path: &str, bank_index: u8) -> Result<Option<Ban
 /// byte is the trig repeat - plus a half-step carried in the top
 /// bit of the second. That gives 47 settings, a twelfth of a step
 /// either way in 384ths, and the device names each one.
-fn parse_micro_timing(bytes: [u8; 2]) -> Option<String> {
+/// An audio track's part values in lock-record order: SRC of the track's machine, LFO,
+/// AMP, FX1, FX2
+fn audio_part_values(part: &ot_tools_io::parts::Part, track: usize) -> Vec<u8> {
+    let m = &part.audio_track_machine_params[track];
+    let src = match part.audio_track_machine_types[track] {
+        0 | 1 => {
+            let s = if part.audio_track_machine_types[track] == 0 {
+                &m.static_machine
+            } else {
+                &m.flex_machine
+            };
+            [s.ptch, s.strt, s.len, s.rate, s.rtrg, s.rtim]
+        }
+        2 => {
+            let s = &m.thru_machine;
+            [s.in_ab, s.vol_ab, s.unused_1, s.in_cd, s.vol_cd, s.unused_2]
+        }
+        3 => {
+            let s = &m.neighbor_machine;
+            [
+                s.unused_1, s.unused_2, s.unused_3, s.unused_4, s.unused_5, s.unused_6,
+            ]
+        }
+        _ => {
+            let s = &m.pickup_machine;
+            [s.ptch, s.dir, s.len, s.unused_1, s.gain, s.op]
+        }
+    };
+    let v = &part.audio_track_params_values[track];
+    let (l, a, f1, f2) = (&v.lfo, &v.amp, &v.fx1, &v.fx2);
+    [
+        src,
+        [l.spd1, l.spd2, l.spd3, l.dep1, l.dep2, l.dep3],
+        [a.atk, a.hold, a.rel, a.vol, a.bal, a.f],
+        [
+            f1.param_1, f1.param_2, f1.param_3, f1.param_4, f1.param_5, f1.param_6,
+        ],
+        [
+            f2.param_1, f2.param_2, f2.param_3, f2.param_4, f2.param_5, f2.param_6,
+        ],
+    ]
+    .concat()
+}
+
+/// A MIDI track's part values in lock-record order: NOTE, LFO, ARP, CTRL1, CTRL2
+fn midi_part_values(part: &ot_tools_io::parts::Part, track: usize) -> Vec<u8> {
+    let v = &part.midi_track_params_values[track];
+    let (n, l, a, c1, c2) = (&v.midi, &v.lfo, &v.arp, &v.ctrl1, &v.ctrl2);
+    [
+        [n.note, n.vel, n.len, n.not2, n.not3, n.not4],
+        [l.spd1, l.spd2, l.spd3, l.dep1, l.dep2, l.dep3],
+        [a.tran, a.leg, a.mode, a.spd, a.rnge, a.nlen],
+        [c1.pb, c1.at, c1.cc1, c1.cc2, c1.cc3, c1.cc4],
+        [c2.cc5, c2.cc6, c2.cc7, c2.cc8, c2.cc9, c2.cc10],
+    ]
+    .concat()
+}
+
+pub(crate) fn parse_micro_timing(bytes: [u8; 2]) -> Option<String> {
     let raw = (bytes[0] % 32) + if bytes[1] >= 128 { 128 } else { 0 };
     // 0 is on the grid, which is not worth showing
     if raw == 0 {
@@ -2358,6 +2419,7 @@ fn read_project_banks_internal(
                                 ),
                                 fx1_type: Some(linked_part.audio_track_fx1[idx]),
                                 fx2_type: Some(linked_part.audio_track_fx2[idx]),
+                                part_values: audio_part_values(linked_part, idx),
                             });
                         }
 
@@ -2653,6 +2715,10 @@ fn read_project_banks_internal(
                                 machine_type: None,
                                 fx1_type: None,
                                 fx2_type: None,
+                                part_values: midi_part_values(
+                                    &bank_data.parts.unsaved.0[(part_assignment as usize).min(3)],
+                                    idx,
+                                ),
                             });
                         }
 
@@ -10615,6 +10681,49 @@ pub(crate) mod tests {
             let m1 = track_steps(&project, 8);
             assert_eq!(m1.default_note, Some(60));
             assert!(m1.steps[0].notes.contains(&64), "{:?}", m1.steps[0].notes);
+        }
+
+        /// The linked part's value under every lock position, in record order: where a
+        /// new lock and a knob start from (piece (c) phase 2)
+        #[test]
+        fn a_track_carries_the_linked_part_values() {
+            let project = TestProject::with_modified_bank(0, |bank| {
+                bank.patterns.0[0].part_assignment = 1;
+                let part = &mut bank.parts.unsaved.0[1];
+                part.audio_track_machine_types[0] = 1; // T1 Flex
+                part.audio_track_machine_params[0].flex_machine.ptch = 70;
+                part.audio_track_machine_params[0].static_machine.ptch = 10;
+                part.audio_track_params_values[0].lfo.dep1 = 33;
+                part.audio_track_params_values[0].amp.vol = 99;
+                part.audio_track_params_values[0].fx2.param_1 = 44;
+                part.audio_track_machine_types[1] = 2; // T2 Thru
+                part.audio_track_machine_params[1].thru_machine.in_ab = 5;
+                part.midi_track_params_values[0].midi.note = 60;
+                part.midi_track_params_values[0].midi.vel = 90;
+                part.midi_track_params_values[0].ctrl2.cc5 = 7;
+                // Part 1 holds other values
+                let other = &mut bank.parts.unsaved.0[0];
+                other.audio_track_params_values[0].amp.vol = 1;
+                other.midi_track_params_values[0].midi.note = 1;
+            });
+            let t1 = track_steps(&project, 0);
+            assert_eq!(t1.part_values.len(), 30);
+            assert_eq!(
+                [
+                    t1.part_values[0],
+                    t1.part_values[9],
+                    t1.part_values[15],
+                    t1.part_values[24]
+                ],
+                [70, 33, 99, 44]
+            );
+            assert_eq!(track_steps(&project, 1).part_values[0], 5);
+            let m1 = track_steps(&project, 8);
+            assert_eq!(m1.part_values.len(), 30);
+            assert_eq!(
+                [m1.part_values[0], m1.part_values[1], m1.part_values[24]],
+                [60, 90, 7]
+            );
         }
     }
 
