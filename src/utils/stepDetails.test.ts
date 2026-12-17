@@ -136,6 +136,17 @@ describe('stepDetailGroups', () => {
     expect(groupOf(stepDetailGroups([s], midiTrack(), opts), 'LFO')).toEqual([{ label: 'LFO1 Depth', text: '50' }])
   })
 
+  it('LFO depth and DELAY TIME read as the device shows them', () => {
+    const s = step(0, {
+      trigger: true,
+      audio_plocks: audioLocks({ lfo: { dep1: 127 }, fx2: [127, null, null, null, null, null] }),
+    })
+    const groups = stepDetailGroups([s], track(), opts)
+    expect(groupOf(groups, 'LFO')).toEqual([{ label: 'LFO1 Depth', text: '127' }])
+    // FX2 is a DELAY on this track
+    expect(groupOf(groups, 'FX2')).toEqual([{ label: 'TIME', text: '128' }])
+  })
+
   it('STRT reads as a slice in slice mode, as today', () => {
     const s = step(0, { trigger: true, audio_plocks: audioLocks({ machine: { param2: 6 } }) })
     expect(groupOf(stepDetailGroups([s], track({ slice_count: 64 }), opts), 'SRC')).toEqual([{ label: 'STRT (Slice)', text: '4' }])

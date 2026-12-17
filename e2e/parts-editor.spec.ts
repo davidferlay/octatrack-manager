@@ -476,6 +476,19 @@ test.describe('Parts Editor - Layout', () => {
     await expect(pageTabs).toHaveText(['All', 'NOTE', 'ARP', 'LFO', 'CTRL 1', 'CTRL 2'])
   })
 
+  // Device round 4: DELAY TIME shows one more than it stores, LFO DEP shows 0-127
+  test('DELAY TIME and LFO DEP read as the device shows them', async ({ page }) => {
+    await selectTrack(page, '0')
+    await page.locator('.parts-page-tabs .parts-tab', { hasText: 'FX2' }).click()
+    const param = (label: string) => page.locator('.param-item')
+      .filter({ has: page.getByText(label, { exact: true }) }).first().locator('input.param-value')
+    // FX2 is a DELAY whose TIME byte is 0
+    await expect(param('TIME')).toHaveValue('1')
+    await page.locator('.parts-page-tabs .parts-tab', { hasText: 'LFO' }).click()
+    // LFO 1's DEP, stored 0
+    await expect(param('DEP')).toHaveValue('0')
+  })
+
   test('FX1 page shows FILTER labels for fx1_type=4', async ({ page }) => {
     await selectTrack(page, '0')
     await page.locator('.parts-page-tabs .parts-tab', { hasText: 'FX1' }).click()

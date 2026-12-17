@@ -619,10 +619,11 @@ export default function PartsPanel({
     // SETUP LEN is named after the SLIC setting next to it, so that one field needs
     // to see its neighbour's value. Read from state rather than threaded through all
     // the call sites, which only ever pass values from this same part.
-    // SETUP LEN is named after the SLIC setting next to it, and an LFO target is
-    // named after the machine and the effects the track actually runs
+    // SETUP LEN is named after the SLIC setting next to it, an LFO target is named
+    // after the machine and the effects the track actually runs, and DELAY TIME reads
+    // differently from other effects' first parameter
     const part = partsData.find(p => p.part_id === partId);
-    const slicContext = field === 'machine_setup.len' || /^lfo[123]_pmtr$/.test(field)
+    const slicContext = field === 'machine_setup.len' || /^lfo[123]_pmtr$/.test(field) || /^fx[12]_param1$/.test(field)
       ? {
           slic: part?.machines[trackId]?.machine_setup?.slic,
           fx1Type: part?.fxs[trackId]?.fx1_type,

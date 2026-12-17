@@ -368,9 +368,10 @@ const SHARED: Record<string, FieldSpec> = {
   'spd1': U(0, 127, 32),
   'spd2': U(0, 127, 32),
   'spd3': U(0, 127, 32),
-  'dep1': { min: 0, max: 127, default: 0, widget: 'bipolar', center: 64, display: 'offset' },
-  'dep2': { min: 0, max: 127, default: 0, widget: 'bipolar', center: 64, display: 'offset' },
-  'dep3': { min: 0, max: 127, default: 0, widget: 'bipolar', center: 64, display: 'offset' },
+  // 0 to 127, as the device shows a DEP lock of 127 (round 4) and the manual sets it (p. 60)
+  'dep1': U(0, 127, 0),
+  'dep2': U(0, 127, 0),
+  'dep3': U(0, 127, 0),
 
   'lfo1_pmtr': TARGET, 'lfo2_pmtr': TARGET, 'lfo3_pmtr': TARGET,
   'lfo1_wave': SELECT(0, LFO_WAVES), 'lfo2_wave': SELECT(0, LFO_WAVES), 'lfo3_wave': SELECT(0, LFO_WAVES),
@@ -614,11 +615,19 @@ export function fieldSpec(
     }
     return spec;
   }
+  const fx = /^fx([12])_param1$/.exec(field);
+  if (fx && (fx[1] === '1' ? ctx?.fx1Type : ctx?.fx2Type) === DELAY) return DELAY_TIME;
   return SHARED[field] ?? UNMEASURED;
 }
 
 /** What a field falls back to until its real range is measured on the device. */
 const UNMEASURED: FieldSpec = { min: 0, max: 127, default: 0, widget: 'unipolar', maxUnverified: true };
+
+/** The DELAY effect's number, as the part stores it in an effect slot */
+const DELAY = 8;
+// DELAY TIME shows one more than it stores, 1 (1/128) to 128: the device shows 128 for 127
+// (round 4) and the manual's table starts at 1 (appendix B). Its factory value is not measured
+const DELAY_TIME: FieldSpec = { ...UNMEASURED, display: 'plusOne', maxUnverified: undefined };
 
 /** Keeps a value inside what the device accepts. Out-of-range input lands on the edge. */
 /**
@@ -716,6 +725,6 @@ export function parseSpecValue(text: string, spec: FieldSpec): number | null {
   if (spec.display === 'offset' && spec.center !== undefined) {
     return Math.round(spec.center + n);
   }
-  if (spec.display === 'times') return Math.round(n) - 1;
+  if (spec.display === 'times' || spec.display === 'plusOne') return Math.round(n) - 1;
   return Math.round(n);
 }

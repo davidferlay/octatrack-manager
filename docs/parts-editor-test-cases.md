@@ -126,7 +126,7 @@ Up is more, down is less, throughout.
 | PE73 | Value | PTCH stops at an octave up | In Edit mode type 24 into PTCH | It settles at +12.0, which is as far as the device goes |
 | PE74 | Value | PTCH stops at an octave down | Type -24 into PTCH | It settles at -12.0 |
 | PE75 | Value | PTCH stores what the device stores | Set PTCH to a value in the app, save, open the project on the device | The device shows the same semitone value |
-| PE76 | Value | Centred values read as an offset | Look at AMP VOL, AMP BAL or an LFO DEP | They read from -64 to +63, with the device's centre reading 0 |
+| PE76 | Value | Centred values read as an offset | Look at AMP VOL or AMP BAL | They read from -64 to +63, with the device's centre reading 0 |
 | PE77 | Value | A plain parameter clamps | Type a number past the end of any ordinary parameter's range | It settles on the nearest end of the range, never past it |
 | PE78 | Value | Times read as times | Look at AMP HOLD and SRC RTIM | They read as the device reads them - 0.007, 1/128, INF - not as raw bytes |
 | PE79 | Value | MIDI notes read as notes | Open a MIDI track's NOTE page | NOTE reads as a note name, such as C4 |
@@ -214,6 +214,8 @@ Up is more, down is less, throughout.
 | PE360 | LFO design | Reverse keeps a ramp a ramp | Set every step to step, then step 1 to smooth with step 1 at 0 and step 2 at 100 (a slope between them), click Reverse | Step 15 reads 100 and is smooth, step 16 reads 0, every other tag reads step: the drawing still slopes between 100 and 0, now from step 15 to step 16 |
 | PE361 | LFO design | Reverse twice | Click Reverse twice on a shape that mixes smooth and step tags, then press the window's Undo twice | After the second click the values and tags are exactly as they started. Each click is one Undo step |
 | PE362 | LFO design | Invert and Reverse say which way they flip | Hover Invert, then Reverse | Invert reads "Flip upside down, as the Octatrack does"; Reverse reads "Flip back to front: step 16 becomes step 1" |
+| PE363 | Value | LFO DEP reads 0 to 127 | Look at an LFO's DEP at 0 and at its top | 0 and 127, as the device shows them, not -64 and +63 |
+| PE364 | Value | DELAY TIME reads as the device | On a track whose FX1 or FX2 is DELAY, look at TIME at its bottom and top, then type 128 | 1 and 128; typing 128 stores the top (127) |
 | PE313 | LFO design | Random | Click Random twice | Each click gives 16 new values and a mix of smooth and step tags |
 | PE314 | LFO design | Clear | Click Clear on a shape with values and smooth tags | Every value reads 0 and every tag reads step |
 | PE315 | LFO design | Draw past the edge | Press on the drawing, drag below its bottom edge and on along it | The shape keeps following the pointer's steps and sticks to -128 while the pointer is below; drawing does not stop at the edge |

@@ -127,9 +127,10 @@ function audioFields(track: TrackInfo, held: TrigStep[]): Field[] {
       },
     }]
   })
+  const fxTypes = { fx1Type: track.fx1_type ?? undefined, fx2Type: track.fx2_type ?? undefined }
   const fx = (slot: 'fx1' | 'fx2', type: number | null | undefined): Field[] =>
     pageFields(slot === 'fx1' ? 'FX1' : 'FX2', getFxMainLabels(type ?? -1).map((l) => l || null),
-      [1, 2, 3, 4, 5, 6].map((n) => fieldSpec(`${slot}_param${n}`)), (s) => s.audio_plocks?.[slot])
+      [1, 2, 3, 4, 5, 6].map((n) => fieldSpec(`${slot}_param${n}`, undefined, fxTypes)), (s) => s.audio_plocks?.[slot])
   return [
     ...src,
     ...pageFields('AMP', AMP_LABELS, AMP_PARAM_FIELDS.map((f) => (f === 'xvol' ? SCENE_XVOL_SPEC : fieldSpec(f))), (s) => {

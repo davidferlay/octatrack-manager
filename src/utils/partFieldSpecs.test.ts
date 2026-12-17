@@ -327,6 +327,29 @@ describe('what a machine calls its six SRC parameters', () => {
   })
 })
 
+describe('what the device showed in round 4', () => {
+  it('reads LFO DEP 0 to 127, not around a centre', () => {
+    const spec = fieldSpec('dep1')!
+    expect(spec.widget).toBe('unipolar')
+    expect([formatSpecValue(0, spec), formatSpecValue(127, spec)]).toEqual(['0', '127'])
+  })
+
+  it('reads DELAY TIME one more than it stores, in either effect slot', () => {
+    expect(formatSpecValue(127, fieldSpec('fx2_param1', undefined, { fx2Type: 8 })!)).toBe('128')
+    expect(formatSpecValue(0, fieldSpec('fx1_param1', undefined, { fx1Type: 8 })!)).toBe('1')
+  })
+
+  it('takes a typed DELAY TIME back the way it is shown', () => {
+    const spec = fieldSpec('fx2_param1', undefined, { fx2Type: 8 })!
+    expect([parseSpecValue('128', spec), parseSpecValue('1', spec)]).toEqual([127, 0])
+  })
+
+  it('leaves the first parameter of other effects as it was', () => {
+    expect(formatSpecValue(127, fieldSpec('fx1_param1', undefined, { fx1Type: 4 })!)).toBe('127')
+    expect(formatSpecValue(127, fieldSpec('fx1_param1', undefined, { fx2Type: 8 })!)).toBe('127')
+  })
+})
+
 describe('fields nobody has measured yet', () => {
   it('leaves the effect and MIDI fields usable instead of hiding them', () => {
     for (const f of ['fx1_param1', 'fx2_setup3', 'note', 'vel']) {
