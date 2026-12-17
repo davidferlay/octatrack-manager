@@ -18,8 +18,9 @@ interface CellProps {
   onPointerEnter?: () => void
   /** What a click here would do */
   'data-brush'?: BrushAction | 'none'
-  /** Set on the steps the current drag holds */
-  'data-painted'?: BrushAction
+  /** Where the cell is, for the drag to mark it `data-painted` */
+  'data-grid'?: string
+  'data-step'?: number
 }
 
 interface Drag {
@@ -41,6 +42,18 @@ function actsOn(brush: Brush, row: BrushGrid['row']): boolean {
 const sameGrid = (a: BrushGrid, b: BrushGrid) =>
   a.bank === b.bank && a.pattern === b.pattern && a.track === b.track && a.midi === b.midi && a.row === b.row
 
+const gridKey = (g: BrushGrid) => `${g.bank}:${g.pattern}:${g.track}:${g.row}`
+
+// The drag marks its cells in the page itself: as React state, every painted step
+// re-rendered every grid shown (194 ms a step with 128 grids)
+function paint(grid: BrushGrid, steps: number[], action: BrushAction) {
+  for (const n of steps) {
+    document.querySelector(`[data-grid="${gridKey(grid)}"][data-step="${n}"]`)?.setAttribute('data-painted', action)
+  }
+}
+
+const unpaint = () => document.querySelectorAll('[data-painted]').forEach((el) => el.removeAttribute('data-painted'))
+
 /**
  * The palette's brush and sources, and painting with them: a press on a step starts a
  * drag, the steps it crosses join it when the brush would do the same there as on the
@@ -56,12 +69,11 @@ export function useTrigBrush({ isEditMode, onEdit, busy = () => false, pinned = 
   const [brush, setBrushState] = useState<Brush>('select')
   const [sources, setSourcesState] = useState<Sources>([true, true, true])
   // The drag lives in a ref the window listeners read, so a release right after the
-  // last step entered still sees it, and in state for the painted cells
+  // last step entered still sees it; its cells are marked in the page, not rendered
   const dragRef = useRef<Drag | null>(null)
-  const [drag, setDragState] = useState<Drag | null>(null)
   const setDrag = useCallback((d: Drag | null) => {
     dragRef.current = d
-    setDragState(d)
+    if (!d) unpaint()
   }, [])
   const onEditRef = useRef(onEdit)
   onEditRef.current = onEdit
@@ -128,14 +140,15 @@ export function useTrigBrush({ isEditMode, onEdit, busy = () => false, pinned = 
     if (!actsOn(brush, grid.row)) return {}
     const action = busy(grid, step.step) ? null : stepAction(brush, step, grid.midi, pinned)
     if (!action) return { 'data-brush': 'none' }
-    const painted = drag && sameGrid(drag.grid, grid) && drag.steps.includes(step.step) ? drag.action : undefined
     return {
       'data-brush': action,
-      ...(painted && { 'data-painted': painted }),
+      'data-grid': gridKey(grid),
+      'data-step': step.step,
       onPointerDown: (e) => {
         if (e.button !== 0 || brush === 'select') return
         e.preventDefault()
         setDrag({ grid, brush, sources, action, steps: [step.step] })
+        paint(grid, [step.step], action)
       },
       onPointerEnter: () => {
         const d = dragRef.current
@@ -152,7 +165,9 @@ export function useTrigBrush({ isEditMode, onEdit, busy = () => false, pinned = 
           }
         }
         const added = [...between, step.step].filter((n) => !d.steps.includes(n))
-        if (added.length) setDrag({ ...d, steps: [...d.steps, ...added] })
+        if (!added.length) return
+        setDrag({ ...d, steps: [...d.steps, ...added] })
+        paint(grid, added, d.action)
       },
     }
   }

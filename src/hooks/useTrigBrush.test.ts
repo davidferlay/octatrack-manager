@@ -36,6 +36,15 @@ function setup(isEditMode = true, busy: Busy = idle) {
 
 const release = (type = 'pointerup') => act(() => { window.dispatchEvent(new Event(type)) })
 
+/** A cell in the page, as the panel renders it from `cellProps` */
+function mount(props: { 'data-grid'?: string; 'data-step'?: number }) {
+  const el = document.createElement('div')
+  el.setAttribute('data-grid', String(props['data-grid']))
+  el.setAttribute('data-step', String(props['data-step']))
+  document.body.appendChild(el)
+  return el
+}
+
 describe('useTrigBrush', () => {
   it('Select gives cells nothing', () => {
     const { hook } = setup()
@@ -55,15 +64,32 @@ describe('useTrigBrush', () => {
     const { hook, onEdit } = setup()
     const steps = [step(0), step(1), step(2, { plock: true }), step(3, { trigger: true, trigless: true })]
     act(() => hook.result.current.setBrush('lock'))
+    const cells = steps.map((s) => mount(hook.result.current.cellProps(A, s)))
+    const other = mount(hook.result.current.cellProps(B, step(1)))
     act(() => hook.result.current.cellProps(A, steps[0]).onPointerDown!(down()))
     for (const s of steps.slice(1)) act(() => hook.result.current.cellProps(A, s).onPointerEnter?.())
-    act(() => hook.result.current.cellProps(B, step(4)).onPointerEnter?.())
-    expect(hook.result.current.cellProps(A, steps[0])['data-painted']).toBe('place')
-    expect(hook.result.current.cellProps(A, steps[1])['data-painted']).toBe('place')
-    expect(hook.result.current.cellProps(A, steps[2])['data-painted']).toBeUndefined()
+    act(() => hook.result.current.cellProps(B, step(1)).onPointerEnter?.())
+    expect(cells.map((c) => c.getAttribute('data-painted'))).toEqual(['place', 'place', null, null])
+    expect(other.getAttribute('data-painted')).toBeNull()
     release()
+    expect(cells[0].getAttribute('data-painted')).toBeNull()
     expect(onEdit).toHaveBeenCalledTimes(1)
     expect(onEdit.mock.calls[0][1]).toMatchObject({ steps: [0, 1], place: true })
+    for (const c of [...cells, other]) c.remove()
+  })
+
+  it('painting a drag renders nothing', () => {
+    // The panel re-rendered every grid on every painted step: 194 ms a step with 128 grids
+    let renders = 0
+    const onEdit = vi.fn()
+    const hook = renderHook(() => { renders++; return useTrigBrush({ isEditMode: true, onEdit, pinned: ALL }) })
+    act(() => hook.result.current.setBrush('trig'))
+    const before = renders
+    act(() => hook.result.current.cellProps(A, step(0)).onPointerDown!(down()))
+    for (let n = 1; n < 6; n++) act(() => hook.result.current.cellProps(A, step(n)).onPointerEnter!())
+    expect(renders).toBe(before)
+    release()
+    expect(onEdit.mock.calls[0][1]).toMatchObject({ steps: [0, 1, 2, 3, 4, 5] })
   })
 
   it('a drag that starts on a trig removes', () => {
