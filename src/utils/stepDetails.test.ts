@@ -3,7 +3,11 @@ import { audioLocks, midiLocks, midiTrack, step, track } from './stepFixtures'
 import { detailsHeader, recDetailItems, stepDetailGroups, stepList } from './stepDetails'
 
 const opts = { showRec: false, length: 16 }
-const groupOf = (groups: ReturnType<typeof stepDetailGroups>, p: string) => groups.find((g) => g.page === p)?.items
+type Groups = ReturnType<typeof stepDetailGroups>
+/** What the panel reads: label and text, without the lock position and spec */
+const strip = (groups: Groups) => groups.map((g) => ({ page: g.page, items: g.items.map(({ label, text }) => ({ label, text })) }))
+const groupOf = (groups: Groups, p: string) => strip(groups).find((g) => g.page === p)?.items
+const itemsOf = (groups: Groups, p: string) => groups.find((g) => g.page === p)?.items
 
 describe('stepDetailGroups', () => {
   it('one step reads as today, grouped by page', () => {
@@ -11,7 +15,7 @@ describe('stepDetailGroups', () => {
       trigger: true, trig_condition: 'Fill', trig_repeats: 1, micro_timing: '+1/32', velocity: 100,
       audio_plocks: audioLocks({ machine: { param2: 6 }, amp: { vol: 100 }, lfo: { spd1: 40 }, fx1: [90, null, null, null, null, null] }),
     })
-    expect(stepDetailGroups([s], track({ assigned_sample_slot: 3 }), opts)).toEqual([
+    expect(strip(stepDetailGroups([s], track({ assigned_sample_slot: 3 }), opts))).toEqual([
       { page: 'TRIG', items: [
         { label: 'Trig Type', text: 'Trigger' }, { label: 'Condition', text: 'Fill' }, { label: 'Repeats', text: '2x' },
         { label: 'Micro-timing', text: '+1/32' }, { label: 'Sample Slot', text: '3' }] },
@@ -58,13 +62,15 @@ describe('stepDetailGroups', () => {
     expect(trig.filter((i) => i.label === 'Trig Type')).toEqual([{ label: 'Trig Type', text: 'mixed: Trigger, Trigless' }])
   })
 
-  it('a MIDI default note is named as one, apart from locked notes', () => {
+  it('NOTE is one item: the locked note, or the default named as one', () => {
     const m = midiTrack({ default_note: 60 })
     const locked = step(0, { trigger: true, notes: [64], midi_plocks: midiLocks({ midi: { note: 64 } }) })
     const plain = step(1, { trigger: true })
-    expect(groupOf(stepDetailGroups([plain], m, opts), 'NOTE')).toEqual([{ label: 'NOTE 1', text: 'C4 (default)' }])
-    expect(groupOf(stepDetailGroups([locked, plain], m, opts), 'NOTE')).toEqual([{ label: 'NOTE 1', text: 'mixed: E4, C4 (default)' }])
-    expect(groupOf(stepDetailGroups([plain, step(2, { trigger: true })], m, opts), 'NOTE')).toEqual([{ label: 'NOTE 1', text: 'C4 (default)' }])
+    expect(groupOf(stepDetailGroups([plain], m, opts), 'NOTE')).toEqual([{ label: 'NOTE', text: 'C4 (default)' }])
+    expect(groupOf(stepDetailGroups([locked, plain], m, opts), 'NOTE')).toEqual([{ label: 'NOTE', text: 'mixed C4 (default) to E4' }])
+    expect(groupOf(stepDetailGroups([plain, step(2, { trigger: true })], m, opts), 'NOTE')).toEqual([{ label: 'NOTE', text: 'C4 (default)' }])
+    // Editable in place: the default carries the NOTE position too
+    expect(stepDetailGroups([plain], m, opts).find((g) => g.page === 'NOTE')?.items[0].position).toBe(0)
   })
 
   it('an unknown machine still shows its SRC locks', () => {
@@ -138,26 +144,26 @@ describe('recDetailItems', () => {
   })
 })
 
-describe('stepDetailGroups in Edit mode', () => {
-  const edit = { ...opts, edit: true }
+describe('stepDetailGroups: lock positions', () => {
+  const edit = opts
 
   it('lock items carry their record position', () => {
     const s = step(0, { trigger: true, audio_plocks: audioLocks({ amp: { vol: 100 } }) })
     const groups = stepDetailGroups([s], track(), edit)
-    const vol = groupOf(groups, 'AMP')?.find((i) => i.label === 'VOL (Volume)')
+    const vol = itemsOf(groups, 'AMP')?.find((i) => i.label === 'VOL (Volume)')
     expect(vol?.position).toBe(15)
     expect(vol?.spec).toBeTruthy()
-    expect(groupOf(groups, 'TRIG')?.find((i) => i.label === 'Trig Type')?.position).toBeUndefined()
+    expect(itemsOf(groups, 'TRIG')?.find((i) => i.label === 'Trig Type')?.position).toBeUndefined()
   })
 
-  it('Edit mode lists the MIDI NOTE page by lock', () => {
+  it('the MIDI NOTE page is listed by lock', () => {
     const locked = step(0, { trigger: true, midi_plocks: midiLocks({ midi: { note: 72, not2: 71 } }) })
-    const notes = groupOf(stepDetailGroups([locked], midiTrack({ default_note: 48 }), edit), 'NOTE')
+    const notes = itemsOf(stepDetailGroups([locked], midiTrack({ default_note: 48 }), edit), 'NOTE')
     expect(notes).toContainEqual(expect.objectContaining({ label: 'NOTE', text: 'C5', position: 0 }))
     expect(notes).toContainEqual(expect.objectContaining({ label: 'NOT2', text: '7', position: 3 }))
     const plain = step(0, { trigger: true })
-    const defaults = groupOf(stepDetailGroups([plain], midiTrack({ default_note: 48 }), edit), 'NOTE')
-    expect(defaults).toContainEqual({ label: 'NOTE', text: 'C3 (default)' })
+    const defaults = itemsOf(stepDetailGroups([plain], midiTrack({ default_note: 48 }), edit), 'NOTE')
+    expect(defaults).toContainEqual(expect.objectContaining({ label: 'NOTE', text: 'C3 (default)', position: 0 }))
   })
 })
 

@@ -10,7 +10,7 @@ import { mainKind } from './trigBrushes'
 // data grouped under the device's page names, several steps summed up item by item.
 
 export type DetailPage = 'TRIG' | 'SRC' | 'AMP' | 'LFO' | 'FX1' | 'FX2' | 'NOTE' | 'ARP' | 'CTRL1' | 'CTRL2'
-/** One line of the panel; a lock carries its record position and spec in Edit mode */
+/** One line of the panel; a lock carries its record position and spec */
 export interface DetailItem { label: string; text: string; position?: number; spec?: FieldSpec | null }
 export interface DetailGroup { page: DetailPage; items: DetailItem[] }
 
@@ -38,12 +38,6 @@ export function getStepNotes(step: TrigStep, track: TrackInfo): number[] {
     }
   }
   return allNotes
-}
-
-/** Whether a note of the step is the track's default rather than a lock */
-function isDefaultNote(step: TrigStep, track: TrackInfo, note: number): boolean {
-  const m = step.midi_plocks?.midi
-  return track.default_note === note && m?.note !== note && m?.not2 !== note && m?.not3 !== note && m?.not4 !== note
 }
 
 const yes = (on: boolean): Value => (on ? { text: 'Yes' } : null)
@@ -108,7 +102,7 @@ const upper = (names: readonly string[]) => names.map((n) => n.toUpperCase())
 const specs = (prefix: string, names: readonly string[]) => names.map((n) => fieldSpec(`${prefix}.${n}`))
 
 /** STRT selects a slice when the machine slices its sample and no step locks another sample */
-const SLICE = 'STRT (Slice)'
+export const SLICE = 'STRT (Slice)'
 
 /**
  * Every labeled lock position of the track's pages, in the panel's page order: audio SRC
@@ -179,33 +173,17 @@ function audioFields(track: TrackInfo, held: TrigStep[]): Field[] {
   return lockSlots(track, held).map((slot) => lockField(slot, false))
 }
 
-function midiFields(track: TrackInfo, held: TrigStep[], edit: boolean): Field[] {
-  const slots = lockSlots(track, held).map((slot) => lockField(slot, true))
-  if (edit) {
-    // Edit mode lists the NOTE page by lock; an unlocked NOTE still says what plays
-    const d = track.default_note
-    const fallback: Field[] = d === null ? [] : [{
-      page: 'NOTE', label: 'NOTE',
-      read: (s) => (s.trigger && lockByte(s, 0, true) === null ? { text: `${noteName(d)} (default)` } : null),
-    }]
-    return [...fallback, ...slots]
-  }
-  const noteCount = Math.max(0, ...held.map((s) => getStepNotes(s, track).length))
-  const notes: Field[] = Array.from({ length: noteCount }, (_, i) => ({
-    page: 'NOTE' as const,
-    label: `NOTE ${i + 1}`,
-    read: (s: TrigStep) => {
-      const note = getStepNotes(s, track)[i]
-      if (note === undefined) return null
-      return { text: `${noteName(note)}${isDefaultNote(s, track, note) ? ' (default)' : ''}` }
-    },
-  }))
-  return [
-    ...notes,
-    { page: 'NOTE', label: 'VEL (Velocity)', read: (s) => locked(s.velocity, fieldSpec('midi_notes.vel')) },
-    { page: 'NOTE', label: 'LEN (Length)', read: (s) => locked(s.midi_plocks?.midi?.len, fieldSpec('midi_notes.len')) },
-    ...slots.filter((f) => f.page !== 'NOTE'),
-  ]
+/** The NOTE page by lock; NOTE itself is one item, the default named as one where unlocked */
+function midiFields(track: TrackInfo, held: TrigStep[]): Field[] {
+  const d = track.default_note
+  return lockSlots(track, held).map((slot) => {
+    const field = lockField(slot, true)
+    if (slot.position !== 0 || d === null) return field
+    return {
+      ...field,
+      read: (s: TrigStep) => field.read(s) ?? (s.trigger ? { raw: d, text: `${noteName(d)} (default)` } : null),
+    }
+  })
 }
 
 /**
@@ -239,19 +217,19 @@ function summedSteps(steps: TrigStep[], length: number): TrigStep[] {
 }
 
 export function stepDetailGroups(
-  steps: TrigStep[], track: TrackInfo, opts: { showRec: boolean; length: number; edit?: boolean },
+  steps: TrigStep[], track: TrackInfo, opts: { showRec: boolean; length: number },
 ): DetailGroup[] {
   const held = summedSteps(steps, opts.length)
   if (!held.length) return []
   const fields = [
     ...trigFields(track, opts.showRec),
-    ...(track.track_type === 'MIDI' ? midiFields(track, held, !!opts.edit) : audioFields(track, held)),
+    ...(track.track_type === 'MIDI' ? midiFields(track, held) : audioFields(track, held)),
   ]
   const groups: DetailGroup[] = []
   for (const f of fields) {
     const item = summed(f.label, held.map(f.read))
     if (!item) continue
-    if (opts.edit && f.position !== undefined) Object.assign(item, { position: f.position, spec: f.spec })
+    if (f.position !== undefined) Object.assign(item, { position: f.position, spec: f.spec })
     const group = groups.find((g) => g.page === f.page)
     if (group) group.items.push(item)
     else groups.push({ page: f.page, items: [item] })

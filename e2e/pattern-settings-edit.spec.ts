@@ -62,7 +62,7 @@ async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
     const seeded = (k: number, steps: any[]) => {
       if (!o.lockedSteps) return steps
       if (k === 0) {
-        steps[0] = { ...steps[0], trigger: true, trig_condition: 'Fill', audio_plocks: audioLocks({ param1: 4 }, { vol: 100 }) }
+        steps[0] = { ...steps[0], trigger: true, trig_condition: 'Fill', audio_plocks: audioLocks({ param1: 4, param2: 16 }, { vol: 100 }) }
         steps[1] = { ...steps[1], trigger: true, sample_slot: 1, audio_plocks: audioLocks({}, { vol: 50 }) }
         steps[3] = { ...steps[3], plock: true, sample_slot: 130 }
       }
@@ -78,7 +78,7 @@ async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
       steps: seeded(k, Array(64).fill(null).map((_, i) => emptyStep(i))),
       swing_amount: 0, per_track_len: null, per_track_scale: null, default_note: null,
       ...(o.lockedSteps && { machine_type: k < 8 ? 'Flex' : null, fx1_type: k < 8 ? 4 : null, fx2_type: k < 8 ? 8 : null }),
-      assigned_sample_slot: null, slice_count: null,
+      assigned_sample_slot: null, slice_count: o.lockedSteps && k === 0 ? 64 : null,
       part_values: Array.from({ length: 30 }, (_, i) => 40 + i),
       pattern_settings: { trig_mode: 'ONE', trig_quant: 'DIRECT', start_silent: 'AUTO', plays_free: false, oneshot_trk: false },
       raw_settings: {
@@ -571,6 +571,38 @@ test.describe('Patterns tab - trig brushes', () => {
     await expect(page.locator('.track-grid').first()).toBeVisible()
   })
 
+  test("either cell of a step takes the press; the brush's own cell shows it", async ({ page }) => {
+    await openPatterns(page)
+    await enterEditMode(page)
+    await brushButton(page, 'Rec').click()
+    await stepCell(page, 2).hover()
+    await expect(stepCell(page, 2)).not.toHaveAttribute('data-brush', /./)
+    await expect(recCell(page, 2)).toHaveAttribute('data-hover', '')
+    await paint(page, stepCell(page, 2), trigEdit({ brush: 'rec', steps: [2] }))
+    await page.mouse.move(0, 0)
+    await expect(recCell(page, 2)).not.toHaveAttribute('data-hover', /.*/)
+    await brushButton(page, 'Trig').click()
+    await recCell(page, 3).hover()
+    await expect(stepCell(page, 3).locator('.brush-preview')).toBeVisible()
+    await paint(page, recCell(page, 3), trigEdit({ brush: 'trig', steps: [3] }))
+  })
+
+  test('a preview takes the place of the trig it replaces, beside a trig it joins', async ({ page }) => {
+    await openPatterns(page)
+    await enterEditMode(page)
+    await brushButton(page, 'Lock').click()
+    await stepCell(page, 0).hover()
+    await expect(stepCell(page, 0)).toHaveAttribute('data-brush', 'place')
+    await expect(stepCell(page, 0).locator('.brush-preview')).toBeVisible()
+    await expect(stepCell(page, 0).locator('.indicator-trigger')).toBeHidden()
+    await brushButton(page, 'Slide').click()
+    await stepCell(page, 0).hover()
+    await expect(stepCell(page, 0)).toHaveAttribute('data-brush', 'place')
+    const preview = (await stepCell(page, 0).locator('.brush-preview').boundingBox())!
+    const trig = (await stepCell(page, 0).locator('.indicator-trigger').boundingBox())!
+    expect(preview.x >= trig.x + trig.width || trig.x >= preview.x + preview.width).toBe(true)
+  })
+
   test('the step under the pointer previews what the brush does', async ({ page }) => {
     await openPatterns(page)
     await enterEditMode(page)
@@ -586,12 +618,12 @@ test.describe('Patterns tab - trig brushes', () => {
   test('with the Swing brush, silent swing trigs show dimmed and the Swing chip reaches them', async ({ page }) => {
     await openPatterns(page, { swingTrigs: true })
     // The cells' own glyphs; a place cell also holds the brush's glyph as its hover preview
-    const swings = page.locator('.track-grid .step-indicators .indicator-swing')
+    const swings = page.locator('.track-grid .step-indicators > .indicator-swing')
     await expect(stepCell(page, 1)).toBeVisible()
     await expect(swings).toHaveCount(0)
     await enterEditMode(page)
     await brushButton(page, 'Swing').click()
-    await expect(page.locator('.track-grid .step-indicators .indicator-swing.dim').first()).toBeVisible()
+    await expect(page.locator('.track-grid .step-indicators > .indicator-swing.dim').first()).toBeVisible()
     const chip = page.locator('.indicator-filter-chip', { hasText: 'Swing' })
     await expect(chip).toBeEnabled()
     await chip.click()
@@ -729,7 +761,7 @@ test.describe('Patterns tab - step editing', () => {
     await openEditor(page)
     await stepCell(page, 0).click()
     await stepCell(page, 1).click({ modifiers: ['Shift'] })
-    await expect(panel(page).getByLabel('Condition', { exact: true }).locator('option:checked')).toHaveText('mixed')
+    await expect(panel(page).getByLabel('Condition', { exact: true }).locator('option:checked')).toHaveText('mixed: Fill, NONE')
     await expect(panel(page).getByLabel('Trig count', { exact: true }).locator('option:checked')).toHaveText('1x')
   })
 
@@ -808,10 +840,61 @@ test.describe('Patterns tab - step editing', () => {
     await expect(panel(page).locator('h4')).toHaveText('Step 1 details')
   })
 
+  test('View and Edit mode show the same fields at the same size', async ({ page }) => {
+    await openPatterns(page, { lockedSteps: true })
+    await stepCell(page, 0).click()
+    const look = async () => ({
+      labels: await panel(page).locator('.param-item > span:first-child').allTextContents(),
+      // A value's text, whatever lies over it in Edit mode
+      values: await panel(page).locator('.param-item').evaluateAll((els) => els.map((el) => {
+        const v = el.querySelector('.step-edit-text')!
+        return [...v.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join('')
+      })),
+      height: Math.round((await panel(page).boundingBox())!.height),
+    })
+    const view = await look()
+    expect(view.labels).toEqual(expect.arrayContaining(['Condition:', 'Trig count:', 'Micro-timing:', 'Sample lock:', 'STRT (Slice):']))
+    expect(view.values).toEqual(expect.arrayContaining(['Fill', '1x', '0', 'TRK DEFAULT', '9']))
+    await enterEditMode(page)
+    await expect(panel(page).getByLabel('Condition', { exact: true })).toBeVisible()
+    expect(await look()).toEqual(view)
+  })
+
+  test('a sliced STRT lock moves a slice at a time', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 0).click()
+    const strt = lock(page, 'STRT (Slice)').getByRole('slider')
+    await expect(strt).toHaveText('9')
+    await strt.focus()
+    await page.keyboard.press('ArrowUp')
+    await expect(strt).toHaveText('10')
+    // Slice n is stored as (n - 1) * 2, whatever the slice count
+    await expect.poll(() => edits(page)).toEqual([{ kind: 'lock', track: 0, steps: [0], position: 1, value: 18 }])
+  })
+
+  test('a lock over steps that differ reads as mixed', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 0).click()
+    await stepCell(page, 1).click({ modifiers: ['Shift'] })
+    await expect(lock(page, 'VOL (Volume)').getByRole('slider')).toHaveText('mixed -14 to 36')
+  })
+
+  test('a placed trig stays drawn until its write lands', async ({ page }) => {
+    await openPatterns(page, { lockedSteps: true, firstEditDelayMs: 1500 })
+    await enterEditMode(page)
+    await page.getByRole('toolbar', { name: 'Trig brushes' }).getByRole('button', { name: 'Trig', exact: true }).click()
+    await stepCell(page, 2).click()
+    await expect(stepCell(page, 2)).toHaveAttribute('data-pending', 'place')
+    await expect(stepCell(page, 2).locator('.brush-preview')).toBeVisible()
+    await page.mouse.move(0, 0)
+    await expect(stepCell(page, 2).locator('.brush-preview')).toBeVisible()
+    await expect(stepCell(page, 2)).not.toHaveAttribute('data-pending', /./, { timeout: 5000 })
+  })
+
   test('a failed write puts the knob back', async ({ page }) => {
     await openEditor(page, { editFails: true })
     await stepCell(page, 0).click()
-    const value = lock(page, 'PTCH (Pitch)').locator('.step-edit-value')
+    const value = lock(page, 'PTCH (Pitch)').getByRole('slider')
     await expect(value).toHaveText('-12.0')
     await dragUp(page, 'PTCH (Pitch)')
     await expect.poll(async () => (await edits(page)).length).toBe(1)

@@ -51,6 +51,11 @@ export function isReadOnly(track: TrackInfo, position: number, spec: FieldSpec |
   return position === 17 || (track.machine_type === 'Pickup' && position < 6)
 }
 
+/** A read-only lock that waits on a device check (round 4b), as opposed to one the device never sets */
+export function waitsOnDevice(track: TrackInfo, position: number): boolean {
+  return track.track_type === 'MIDI' && (position === 2 || position >= 17)
+}
+
 export interface AddableLock { page: DetailPage; label: string; position: number; value: number }
 
 /** What "+ lock" offers: parameters not locked on every target, each at the linked part's value */

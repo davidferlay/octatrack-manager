@@ -23,7 +23,7 @@ export const BRUSH_INDICATOR: Partial<Record<Brush, string>> = {
   swing: 'swing', slide: 'slide', rec: 'recorder', rec_oneshot: 'recorder-oneshot',
 }
 
-const MAIN_BRUSHES: Brush[] = ['trig', 'lock', 'trigless', 'oneshot']
+export const MAIN_BRUSHES: Brush[] = ['trig', 'lock', 'trigless', 'oneshot']
 const AUDIO_ONLY: Brush[] = ['oneshot', 'slide', 'rec', 'rec_oneshot']
 
 /** A step's main trig: one of the four kinds, none, or a mix the device does not write */

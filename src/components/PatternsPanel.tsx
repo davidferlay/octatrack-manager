@@ -6,10 +6,10 @@ import { PatternSelector, ALL_PATTERNS } from "./PatternSelector";
 import { TrackBadge } from "./TrackBadge";
 import { PatternSettingsBlock } from "./PatternSettingsBlock";
 import { formatChainAfter } from "../utils/chainAfter";
-import { detailsHeader, getStepNotes, recDetailItems, stepDetailGroups } from "../utils/stepDetails";
-import { StepEditor } from "./StepEditor";
+import { detailsHeader, getStepNotes, recDetailItems } from "../utils/stepDetails";
+import { StepAddLock, StepEditor } from "./StepEditor";
 import { isPatternEmpty, type PatternEdit } from "../utils/patternSettings";
-import { BRUSH_INDICATOR, brushNote, type Brush } from "../utils/trigBrushes";
+import { BRUSH_INDICATOR, MAIN_BRUSHES, brushNote, type Brush } from "../utils/trigBrushes";
 import { useTrigBrush, type BrushGrid } from "../hooks/useTrigBrush";
 import { TrigBrushPalette } from "./TrigBrushPalette";
 import { isModalOpen } from "../hooks/useEscapeClose";
@@ -249,7 +249,7 @@ export function PatternsPanel({
       return next;
     });
     mark(true);
-    void editPattern(grid.bank, grid.pattern, edit).finally(() => mark(false));
+    return editPattern(grid.bank, grid.pattern, edit).finally(() => mark(false));
   }, [editPattern]);
   const trigBrush = useTrigBrush({
     isEditMode,
@@ -811,6 +811,11 @@ export function PatternsPanel({
                                           swingShown || step.slide || step.oneshot || mergedRec;
 
                           const brushProps = trigBrush.cellProps(brushGrid(recMerged ? 'merged' : 'track'), step, steps);
+                          // What a click places, among the step's indicators: a main trig in the place of
+                          // the one it replaces (hidden meanwhile), a swing or slide trig beside the trig
+                          const replaces = MAIN_BRUSHES.includes(trigBrush.brush);
+                          const preview = (brushProps['data-brush'] === 'place' || brushProps['data-pending'] === 'place') &&
+                            <span className={`brush-preview${replaces ? ' replaces' : ''}`}>{brushGlyph}</span>;
                           const cell = (
                             <div
                               key={step.step}
@@ -822,8 +827,9 @@ export function PatternsPanel({
                               style={{ cursor: 'pointer', gridColumnStart: i % 16 === 0 ? 1 : undefined }}
                             >
                               <div className="step-number">{step.step + 1}</div>
-                              {hasData && (
+                              {(hasData || preview) && (
                                 <div className="step-indicators">
+                                  {replaces && preview}
                                   {/* 0. Merged recorder trig, above the track trig as it records first */}
                                   {mergedRec && recMark(step)}
 
@@ -858,10 +864,9 @@ export function PatternsPanel({
 
                                   {/* 5. Swing last */}
                                   {show('swing') && swingShown && <span className={`indicator-swing${step.swing ? '' : ' dim'}`}><svg viewBox="0 0 20 14" width="13" height="11"><path d="M1 7 C4 1 7 1 10 7 C13 13 16 13 19 7" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round"/></svg></span>}
+                                  {!replaces && preview}
                                 </div>
                               )}
-                              {/* What a click places, shown faintly on hover */}
-                              {brushProps['data-brush'] === 'place' && <span className="brush-preview">{brushGlyph}</span>}
                             </div>
                           );
                           // Rows: each row of 16 steps gets its recorder trigs on a thin row above it
@@ -892,39 +897,24 @@ export function PatternsPanel({
                       {/* Parameter Details Panel (track trigs): the selected steps, by page */}
                       {selectedSteps.length > 0 && (() => {
                         const chosen = selectedSteps.map((n) => trackData.steps[n]).filter(Boolean);
-                        const groups = stepDetailGroups(chosen, trackData, { showRec: showRecGrid, length: pattern.length });
                         if (!chosen.some((st) => st.step < pattern.length)) return null;
+                        const stepProps = {
+                          steps: chosen,
+                          track: trackData,
+                          length: pattern.length,
+                          showRec: showRecGrid,
+                          busy: chosen.some((st) => writingSteps.has(stepKey(brushGrid('track'), st.step))),
+                          onEdit: (edit: PatternEdit) => { void onBrushEdit(brushGrid('track'), edit); },
+                        };
                         return (
                         <div className="parameter-details-panel">
                           <div className="parameter-panel-header">
                             <h4>{detailsHeader(chosen, pattern.length, false)}</h4>
+                            {isEditMode && <StepAddLock {...stepProps} />}
                             <button onClick={clearSelection} className="close-button">×</button>
                           </div>
                           <div className="parameter-panel-content">
-                            {isEditMode ? (
-                              <StepEditor
-                                steps={chosen}
-                                track={trackData}
-                                length={pattern.length}
-                                showRec={showRecGrid}
-                                sampleSlots={metadata.sample_slots}
-                                busy={chosen.some((st) => writingSteps.has(stepKey(brushGrid('track'), st.step)))}
-                                onEdit={(edit) => onBrushEdit(brushGrid('track'), edit)}
-                              />
-                            ) : (
-                            <div className="param-grid">
-                              {groups.map((group) => (
-                                <div className="param-group" key={group.page}>
-                                  <span className="param-group-heading">{group.page}</span>
-                                  <div className="param-grid">
-                                    {group.items.map((item, i) => (
-                                      <div className="param-item" key={i}><span>{item.label}:</span> {item.text}</div>
-                                    ))}
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                            )}
+                            <StepEditor {...stepProps} sampleSlots={metadata.sample_slots} editable={isEditMode} />
                           </div>
                         </div>
                         );

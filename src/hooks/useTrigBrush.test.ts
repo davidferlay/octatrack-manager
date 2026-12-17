@@ -113,6 +113,22 @@ describe('useTrigBrush', () => {
     for (const c of [...cells, other]) c.remove()
   })
 
+  it('a released drag stays marked as written until its write lands', async () => {
+    let land!: () => void
+    const onEdit = vi.fn(() => new Promise<void>((r) => { land = r }))
+    const hook = renderHook(() => useTrigBrush({ isEditMode: true, onEdit, pinned: ALL }))
+    act(() => hook.result.current.setBrush('trig'))
+    act(() => hook.result.current.cellProps(A, step(0)).onPointerDown!(down()))
+    release()
+    expect(hook.result.current.cellProps(A, step(0))['data-pending']).toBe('place')
+    expect(hook.result.current.cellProps(B, step(0))['data-pending']).toBeUndefined()
+    // Under the Select brush too: the mark is the write's, not the brush's
+    act(() => hook.result.current.setBrush('select'))
+    expect(hook.result.current.cellProps(A, step(0))['data-pending']).toBe('place')
+    await act(async () => { land() })
+    expect(hook.result.current.cellProps(A, step(0))['data-pending']).toBeUndefined()
+  })
+
   it('painting a drag renders nothing', () => {
     // The panel re-rendered every grid on every painted step: 194 ms a step with 128 grids
     let renders = 0
@@ -147,13 +163,30 @@ describe('useTrigBrush', () => {
     expect(onEdit).not.toHaveBeenCalled()
   })
 
-  it('rec brushes act on rec rows, track brushes on track rows', () => {
-    const { hook } = setup()
+  it("the other cell of a step acts on the brush's own cell, which alone shows it", () => {
+    const { hook, onEdit } = setup()
+    const REC: BrushGrid = { ...A, row: 'rec' }
+    const target = mount({ 'data-grid': '0:0:2:rec', 'data-step': 0 })
     act(() => hook.result.current.setBrush('rec'))
-    expect(hook.result.current.cellProps(A, step(0))).toEqual({})
-    expect(hook.result.current.cellProps({ ...A, row: 'merged' }, step(0)).onPointerDown).toBeDefined()
+    // The track cell takes the press but shows nothing; the rec cell lights up and shows the trig
+    const other = hook.result.current.cellProps(A, step(0))
+    expect(other['data-brush']).toBeUndefined()
+    expect(hook.result.current.cellProps(REC, step(0))['data-brush']).toBe('place')
+    act(() => other.onPointerEnter!())
+    expect(target.hasAttribute('data-hover')).toBe(true)
+    act(() => other.onPointerLeave!())
+    expect(target.hasAttribute('data-hover')).toBe(false)
+    act(() => hook.result.current.cellProps(A, step(0)).onPointerDown!(down()))
+    expect(target.getAttribute('data-painted')).toBe('place')
+    release()
+    expect(onEdit).toHaveBeenLastCalledWith(REC, expect.objectContaining({ brush: 'rec', steps: [0], place: true }))
+    // And the other way round
     act(() => hook.result.current.setBrush('trig'))
-    expect(hook.result.current.cellProps({ ...A, row: 'rec' }, step(0))).toEqual({})
+    expect(hook.result.current.cellProps(REC, step(1))['data-brush']).toBeUndefined()
+    act(() => hook.result.current.cellProps(REC, step(1)).onPointerDown!(down()))
+    release()
+    expect(onEdit).toHaveBeenLastCalledWith(A, expect.objectContaining({ brush: 'trig', steps: [1], place: true }))
+    target.remove()
     act(() => hook.result.current.setBrush('erase'))
     for (const row of ['track', 'rec', 'merged'] as const) {
       expect(hook.result.current.cellProps({ ...A, row }, step(0, { trigger: true })).onPointerDown, row).toBeDefined()

@@ -18,6 +18,9 @@ interface CellProps {
   onPointerEnter?: () => void
   /** What a click here would do */
   'data-brush'?: BrushAction | 'none'
+  onPointerLeave?: () => void
+  /** A released drag's write still landing here: the cell draws what it will hold */
+  'data-pending'?: BrushAction
   /** Where the cell is, for the drag to mark it `data-painted` */
   'data-grid'?: string
   'data-step'?: number
@@ -31,12 +34,16 @@ interface Drag {
   steps: number[]
 }
 
+
 const REC_BRUSHES: Brush[] = ['rec', 'rec_oneshot']
 
-function actsOn(brush: Brush, row: BrushGrid['row']): boolean {
-  if (brush === 'select') return false
-  if (brush === 'erase' || row === 'merged') return true
-  return REC_BRUSHES.includes(brush) === (row === 'rec')
+/**
+ * The row whose cells show a brush's trigs: rec cells for the Rec brushes, track cells for
+ * the others. Erase acts on both, and a Merged cell holds both.
+ */
+function ownRow(brush: Brush, row: BrushGrid['row']): BrushGrid['row'] {
+  if (brush === 'erase' || row === 'merged') return row
+  return REC_BRUSHES.includes(brush) ? 'rec' : 'track'
 }
 
 const sameGrid = (a: BrushGrid, b: BrushGrid) =>
@@ -54,6 +61,11 @@ function paint(grid: BrushGrid, steps: number[], action: BrushAction) {
 
 const unpaint = () => document.querySelectorAll('[data-painted]').forEach((el) => el.removeAttribute('data-painted'))
 
+// The other cell of a step under the pointer lights up the brush's own cell, as its hover would
+const hover = (grid: BrushGrid, n: number, on: boolean) =>
+  document.querySelector(`[data-grid="${gridKey(grid)}"][data-step="${n}"]`)?.toggleAttribute('data-hover', on)
+const unhover = () => document.querySelectorAll('[data-hover]').forEach((el) => el.removeAttribute('data-hover'))
+
 /**
  * The palette's brush and sources, and painting with them: a press on a step starts a
  * drag, the steps it crosses join it when the brush would do the same there as on the
@@ -61,7 +73,8 @@ const unpaint = () => document.querySelectorAll('[data-painted]').forEach((el) =
  */
 export function useTrigBrush({ isEditMode, onEdit, onSelectRange, busy = () => false, pinned = PINNED }: {
   isEditMode: boolean
-  onEdit: (grid: BrushGrid, edit: PatternEdit) => void
+  /** Settles once the write has landed (bank reloaded), for the cells to stop drawing it */
+  onEdit: (grid: BrushGrid, edit: PatternEdit) => void | Promise<unknown>
   /** Select in Edit mode: a drag selects the run of steps from where it started to where it is */
   onSelectRange?: (grid: BrushGrid, from: number, to: number) => void
   /** The step's write is still landing: its cell shows the old trigs, so a press would decide from them */
@@ -79,12 +92,16 @@ export function useTrigBrush({ isEditMode, onEdit, onSelectRange, busy = () => f
   }, [])
   const onEditRef = useRef(onEdit)
   onEditRef.current = onEdit
+  // Released drags whose write is landing, by cell: the painted mark stays on them, as
+  // React state now, so it goes in the same render that shows the reloaded trigs
+  const [pending, setPending] = useState<ReadonlyMap<string, BrushAction>>(new Map())
   // A Select drag: where it started
   const selectRef = useRef<{ grid: BrushGrid; from: number } | null>(null)
 
   // Another brush, or none, ends the drag unwritten
   const setBrush = useCallback((b: Brush) => {
     setDrag(null)
+    unhover()
     setBrushState(b)
   }, [setDrag])
 
@@ -114,7 +131,15 @@ export function useTrigBrush({ isEditMode, onEdit, onSelectRange, busy = () => f
       const d = dragRef.current
       if (!d) return
       setDrag(null)
-      onEditRef.current(d.grid, trigsEdit(d.grid.track, d.steps, d.brush, d.action, d.sources))
+      const keys = d.steps.map((n) => `${gridKey(d.grid)}:${n}`)
+      const mark = (on: boolean) => setPending((prev) => {
+        const next = new Map(prev)
+        keys.forEach((k) => (on ? next.set(k, d.action) : next.delete(k)))
+        return next
+      })
+      mark(true)
+      void Promise.resolve(onEditRef.current(d.grid, trigsEdit(d.grid.track, d.steps, d.brush, d.action, d.sources)))
+        .finally(() => mark(false))
     }
     // A release that never arrives (outside the window, under a context menu): drop
     // the drag rather than write it on some later release
@@ -145,6 +170,12 @@ export function useTrigBrush({ isEditMode, onEdit, onSelectRange, busy = () => f
 
   /** `all`: the grid's steps, by step number, to fill the steps a fast drag jumps over */
   const cellProps = (grid: BrushGrid, step: TrigStep, all?: readonly TrigStep[]): CellProps => {
+    const props = brushProps(grid, step, all)
+    const landing = pending.get(`${gridKey(grid)}:${step.step}`)
+    return landing ? { ...props, 'data-pending': landing } : props
+  }
+
+  const brushProps = (grid: BrushGrid, step: TrigStep, all?: readonly TrigStep[]): CellProps => {
     if (brush === 'select') {
       if (!isEditMode || !onSelectRange) return {}
       return {
@@ -159,38 +190,50 @@ export function useTrigBrush({ isEditMode, onEdit, onSelectRange, busy = () => f
         },
       }
     }
-    if (!actsOn(brush, grid.row)) return {}
-    const action = busy(grid, step.step) ? null : stepAction(brush, step, grid.midi, pinned)
+    // Either cell of a step takes the press; the brush's own cell shows what it does
+    const row = ownRow(brush, grid.row)
+    const own = row === grid.row ? grid : { ...grid, row }
+    const action = busy(own, step.step) ? null : stepAction(brush, step, own.midi, pinned)
+    const press = (e: React.PointerEvent) => {
+      if (e.button !== 0 || !action) return
+      e.preventDefault()
+      setDrag({ grid: own, brush, sources, action, steps: [step.step] })
+      paint(own, [step.step], action)
+    }
+    const enter = () => {
+      const d = dragRef.current
+      if (!d || !sameGrid(d.grid, own) || d.action !== action) return
+      // A fast pointer skips cells: the ones between in the same row of 16 join too,
+      // when the brush would do the same there
+      const last = d.steps[d.steps.length - 1]
+      const between: number[] = []
+      if (all && Math.floor(last / 16) === Math.floor(step.step / 16)) {
+        const dir = Math.sign(step.step - last)
+        for (let n = last + dir; n !== step.step; n += dir) {
+          const s = all[n]
+          if (s && !busy(own, n) && stepAction(d.brush, s, own.midi, pinned) === d.action) between.push(n)
+        }
+      }
+      const added = [...between, step.step].filter((n) => !d.steps.includes(n))
+      if (!added.length) return
+      setDrag({ ...d, steps: [...d.steps, ...added] })
+      paint(own, added, d.action)
+    }
+    if (own !== grid) {
+      if (!action) return {}
+      return {
+        onPointerDown: press,
+        onPointerEnter: () => { hover(own, step.step, true); enter() },
+        onPointerLeave: () => hover(own, step.step, false),
+      }
+    }
     if (!action) return { 'data-brush': 'none' }
     return {
       'data-brush': action,
-      'data-grid': gridKey(grid),
+      'data-grid': gridKey(own),
       'data-step': step.step,
-      onPointerDown: (e) => {
-        if (e.button !== 0) return
-        e.preventDefault()
-        setDrag({ grid, brush, sources, action, steps: [step.step] })
-        paint(grid, [step.step], action)
-      },
-      onPointerEnter: () => {
-        const d = dragRef.current
-        if (!d || !sameGrid(d.grid, grid) || d.action !== action) return
-        // A fast pointer skips cells: the ones between in the same row of 16 join too,
-        // when the brush would do the same there
-        const last = d.steps[d.steps.length - 1]
-        const between: number[] = []
-        if (all && Math.floor(last / 16) === Math.floor(step.step / 16)) {
-          const dir = Math.sign(step.step - last)
-          for (let n = last + dir; n !== step.step; n += dir) {
-            const s = all[n]
-            if (s && !busy(grid, n) && stepAction(d.brush, s, grid.midi, pinned) === d.action) between.push(n)
-          }
-        }
-        const added = [...between, step.step].filter((n) => !d.steps.includes(n))
-        if (!added.length) return
-        setDrag({ ...d, steps: [...d.steps, ...added] })
-        paint(grid, added, d.action)
-      },
+      onPointerDown: press,
+      onPointerEnter: enter,
     }
   }
 

@@ -68,9 +68,9 @@ Click on any step in the grid to open the **Parameter Details Panel**. This pane
 
 In **All**, the panel also lists the step's recorder trig, if it has one. In **Rec**, the recorder grid has its own panel, which reports the recorder trig state of the selected step. The selected steps are highlighted in orange on the track trigs and in red on the recorder trigs.
 
-The panel groups the step's data by page, as the device does: TRIG first (trig type, condition, repeats, micro-timing, sample slot), then the parameter pages - SRC, AMP, LFO, FX1 and FX2 on an audio track, NOTE, ARP, LFO, CTRL1 and CTRL2 on a MIDI track.
+The panel groups the step's data by page, as the device does: TRIG first (trig type, then condition, trig count, micro-timing and sample lock on every step that holds a trig, NONE, 1x, 0 and TRK DEFAULT included), then the parameter pages - SRC, AMP, LFO, FX1 and FX2 on an audio track, NOTE, ARP, LFO, CTRL1 and CTRL2 on a MIDI track. The panel is the same in View and Edit mode; in Edit mode its values can be changed where they stand (see "Editing a step").
 
-- **Notes & Chords:** For MIDI tracks, it shows the exact notes and even detects common chord types.
+- **Notes & Chords:** For MIDI tracks, the panel shows NOTE as a note name (the track's default note, marked as such, when NOTE is not locked) and NOT2 to NOT4 as offsets from it, as the device does. The grid shows the notes the step plays and names common chords.
 - **P-Lock Values:** Lists every parameter lock and its exact value, effect, arpeggiator and MIDI CC locks included. Locks are named after the machine and the effects of the Part the pattern is linked to, which may not be the Part shown in the Parts tab.
 - **Slices:** When the track's machine has **SLIC** enabled and its sample is sliced, a **STRT** lock selects a slice - the panel shows the slice number (**STRT (Slice)**) instead of the raw start value.
 - **Micro-timing:** Shows the precise offset (+1/32 for instance).
@@ -180,12 +180,12 @@ What a click does with each brush:
 
 - Trig, Lock, Trigless, One-shot: on a step without a trig, places one of that kind (a sample trig, or a note trig on a MIDI track). On a step holding the same kind, removes it. On a step holding another kind, turns it into the brush's kind, keeping its parameter locks, trig condition, micro-timing and trig count, as the Octatrack does
 - Swing, Slide: switches the step's swing trig or slide trig on or off, leaving its trig alone. A slide trig can sit on a step without a trig
-- Rec, Rec 1-shot: on a recorder trig cell without a recorder trig, places one recording from the lit sources, one-shot with Rec 1-shot. On a recorder trig, removes it
+- Rec, Rec 1-shot: on a step without a recorder trig, places one recording from the lit sources, one-shot with Rec 1-shot. On a recorder trig, removes it
 - Erase: clears the step's trig, slide trig and recorder trig. The swing trig stays, as it is a timing setting the Octatrack turns on by default on every even step
 
 A new trig starts fresh, with no parameter lock, no condition, no micro-timing and a trig count of 1. Removing a trig clears its parameter locks, sample lock included, and its condition; its trig count and micro-timing stay stored, as on the Octatrack, but a trig placed there later starts fresh.
 
-Under the pointer, a step shows faintly what a click would place, or a strike when the click would remove. A click with a brush also selects the step, so its details show the result.
+Under the pointer, a step shows faintly what a click would place, or fades when the click would remove. Once clicked or painted, the step shows the trig in full until its write has landed, then the trig itself. A click with a brush also selects the step, so its details show the result.
 
 Press on a step and drag across others to paint them all: the first step decides whether the drag places or removes, and the steps that are already right, or that the brush cannot act on, are skipped. A drag stays in the grid it started in: one pattern, one track, one kind of cell. On release, the whole drag is one write and one Undo step, named after what it did, for example "Place lock trigs on T2 steps 1-4 of pattern 3". So is a single click. A step being written takes no click until its write has landed, a moment later; the other steps can be clicked meanwhile. A quick drag still paints the steps the pointer jumps over within a row.
 
@@ -193,7 +193,7 @@ The recording sources: Rec and Rec 1-shot record from the sources lit in the bar
 
 MIDI tracks have no one-shot, slide or recorder trigs: those brushes do nothing there and the pointer shows it. Trig, Lock, Trigless, Swing and Erase work on MIDI tracks as on audio tracks.
 
-The Rec brushes act on recorder trig cells, the others on the steps. Choosing a Rec brush while Trigs is on Track, or another brush while it is on Rec, switches it to All so the brush acts on trigs you can see; so does Erase, which acts on both. With Hide empty on, a track's recorder trig row shows again while a Rec brush is chosen, so the first recorder trig can be placed.
+The Rec brushes act on recorder trigs, the others on the step's trigs. A step's recorder trig cell and track trig cell both take the click: with a Rec brush the pointer on the track trig cell lights up the recorder trig cell above it, and the other way round. Choosing a Rec brush while Trigs is on Track, or another brush while it is on Rec, switches it to All so the brush acts on trigs you can see; so does Erase, which acts on both. With Hide empty on, a track's recorder trig row shows again while a Rec brush is chosen, so the first recorder trig can be placed.
 
 Swing trigs do nothing while the track's swing is 50, so the grid hides them. While the Swing brush is chosen they show, dimmed at swing 50, and the Swing chip of the Show filter can hide them again. A brush whose trigs the Show filter hides is struck through in the bar: what it writes would not show.
 
@@ -205,22 +205,22 @@ Parameter locks, trig conditions, micro-timing, trig counts and notes are edited
 
 ### Editing a step
 
-In Edit mode, the details of the selected steps turn into controls wherever a value can be written. Select a step that holds a trig (a sample or note trig, a lock trig, a trigless trig or a one-shot trig): the Octatrack needs a trig on a step before it takes anything else, so a step without one shows "Place a trig with a trig brush to edit this step".
+In Edit mode, the values of the step details panel can be changed where they stand: the panel looks as in View mode, and a value that can be written gets the amber border every edit field has. Select a step that holds a trig (a sample or note trig, a lock trig, a trigless trig or a one-shot trig): the Octatrack needs a trig on a step before it takes anything else, so a step without one shows "Place a trig with a trig brush to edit this step".
 
-Under TRIG:
+Under TRIG, a click on a value opens its list:
 
 - Condition: NONE, then the 64 conditions in the Octatrack's order: Fill, NotFill, Pre, NotPre, Nei, NotNei, 1st, Not1st, the percentages from 1% to 99%, then 1:2 to 8:8
 - Trig count: 1x to 8x
 - Micro-timing: from -23/384 to +23/384 of a step, 0 in the middle
 - Sample lock: TRK DEFAULT, then the slots of the pool the track's machine plays (Flex or Static), numbered and named as in the Samples tab. Thru, Neighbor and Pickup tracks and MIDI tracks have no sample lock
 
-Each parameter lock shows the control the Parts editor uses for it, a knob or a list, named after the machine and effects of the Part the pattern plays, and a remove button. A knob writes when it is released: a whole drag is one write.
+A parameter lock is named after the machine and effects of the Part the pattern plays. Drag its value up or down, or focus it (Tab) and use the arrow keys, Shift for steps of 10: the value writes when the drag is released, or a moment after the last key, so a whole drag is one write. A parameter the Parts editor shows as a list (an effect's type of filter, say) opens a list instead. With slices on, STRT moves a slice at a time. A lock is removed with the × in its corner, shown under the pointer.
 
-To lock another parameter, pick it in the "+ lock" list under a page's name. A page without any lock yet is offered in the "+ lock" list under the pages. A new lock starts from the value the pattern's Part has for that parameter on the track, as on the Octatrack, then its control changes it. On MIDI tracks the NOTE page lists NOTE as a note name and NOT2 to NOT4 as offsets from it; an unlocked NOTE shows the track's default note.
+To lock another parameter, pick it in the "+" list beside a page's name. A page without any lock yet is offered in the "+ lock" list in the panel's header. A new lock starts from the value the pattern's Part has for that parameter on the track, as on the Octatrack. On a MIDI track NOTE is edited the same way, locked or not: dragging the default note locks NOTE.
 
-Several steps at once: select them (Ctrl-click, Shift-click or a drag with the Select brush, see "Selecting several steps") and change a value. It is set on every selected step that holds a trig, the same value on all of them; the steps without a trig are left alone. A list whose steps differ shows "mixed" until a value is picked, and a knob starts from the first selected step's value. Removing a lock removes it from all of them, and "+ lock" offers what is not yet locked on all of them.
+Several steps at once: select them (Ctrl-click, Shift-click or a drag with the Select brush, see "Selecting several steps") and change a value. It is set on every selected step that holds a trig, the same value on all of them; the steps without a trig are left alone. A value the steps do not share reads "mixed" with what they hold; a drag starts from the first selected step's value. Removing a lock removes it from all of them, and "+ lock" offers what is not yet locked on all of them.
 
-Every change is one write and one Undo step, for example "Lock AMP 4 on T1 steps 1-4 of pattern 3". While it is written, the controls wait; then they show what the bank holds.
+Every change is one write and one Undo step, for example "Lock AMP 4 on T1 steps 1-4 of pattern 3". While it is written, the values wait; then they show what the bank holds.
 
 Some locks are shown as text and not edited:
 
