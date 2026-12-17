@@ -8431,6 +8431,10 @@ pub fn copy_bank(
                     flex_pairs.push((src_slot, dest_slot));
                 }
             }
+            // In slot order, not the remap's hash order: when two samples share a file name,
+            // the lower slot keeps the plain name and the other gets `-2`, the same on every run
+            static_pairs.sort_unstable();
+            flex_pairs.sort_unstable();
 
             result.slots_copied_static = static_pairs.len() as u32
                 + static_remap
