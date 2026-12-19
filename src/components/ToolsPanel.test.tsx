@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { ToolsPanel } from './ToolsPanel'
@@ -416,3 +416,37 @@ describe('ToolsPanel - Copy Banks source None / All', () => {
   })
 })
 
+
+describe('ToolsPanel - Export / Import', () => {
+  const banks = Array.from({ length: 16 }, (_, i) => ({
+    name: `Bank ${String.fromCharCode(65 + i)}`,
+  })) as unknown as React.ComponentProps<typeof ToolsPanel>['banks']
+
+  async function renderExportImport() {
+    sessionStorage.clear()
+    invokeMock.mockResolvedValue(null)
+    renderPanel({ banks, loadedBankIndices: new Set([0, 1, 2, 3]) })
+    await userEvent.setup().selectOptions(await screen.findByLabelText('Operation'), 'export_import')
+  }
+
+  it('shows its own panel with a single Execute button', async () => {
+    await renderExportImport()
+    expect(screen.getByRole('button', { name: 'Export' })).toHaveClass('selected')
+    expect(screen.getByRole('button', { name: 'Import' })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /Execute/ })).toHaveLength(1)
+    expect(document.querySelector('.tools-dest-panel')).toBeNull()
+  })
+
+  it('right-click on the destination folder opens the shared path menu', async () => {
+    localStorage.setItem('otm-export-dir', '/backups')
+    try {
+      await renderExportImport()
+      fireEvent.contextMenu(screen.getByRole('button', { name: 'Destination folder' }))
+      const menu = document.querySelector('.context-menu')
+      expect(menu).toHaveTextContent('Open in file explorer')
+      expect(menu).toHaveTextContent('Copy path to clipboard')
+    } finally {
+      localStorage.removeItem('otm-export-dir')
+    }
+  })
+})

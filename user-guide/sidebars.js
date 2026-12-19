@@ -36,6 +36,7 @@ const sidebars = {
         'features/fix-incompatible-samples',
         'features/purge-unused-samples',
         'features/clear-project',
+        'features/export-import',
       ],
     },
     {

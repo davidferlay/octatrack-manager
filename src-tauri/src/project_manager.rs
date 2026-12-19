@@ -33,7 +33,7 @@ pub const OT_CHARSET: &str = concat!(
 /// Subset of `OT_CHARSET` that the host filesystem cannot accept in a folder name.
 /// These chars get a more specific error so the user understands why an
 /// otherwise-legal Octatrack character is rejected at the desktop layer.
-const FS_FORBIDDEN: &[char] = &['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
+pub(crate) const FS_FORBIDDEN: &[char] = &['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
 
 /// Hardware-imposed maximum length of an Octatrack project folder name.
 pub(crate) const MAX_NAME_LEN: usize = 32;

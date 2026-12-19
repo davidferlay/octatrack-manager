@@ -7362,7 +7362,8 @@ type SlotRemapResult = (
     u32,
 );
 
-/// Collect all sample slot IDs actively referenced by a bank's Parts and Patterns.
+/// Collect all sample slot IDs actively referenced by a bank's Parts (unsaved and
+/// saved) and Patterns.
 ///
 /// Returns (static_slot_ids, flex_slot_ids) as 0-based HashSets.
 /// Only considers tracks with Static (type 0) or Flex (type 1) machines.
@@ -7381,8 +7382,9 @@ fn collect_referenced_slots(
     let mut static_slots = std::collections::HashSet::new();
     let mut flex_slots = std::collections::HashSet::new();
 
-    // Scan Parts (unsaved state — the active state)
-    for part in bank.parts.unsaved.0.iter() {
+    // Scan Parts: unsaved (the active state) and saved (what Reload Part restores).
+    // Pattern p-lock routing below keeps using the unsaved machine types.
+    for part in bank.parts.unsaved.0.iter().chain(bank.parts.saved.0.iter()) {
         for track_idx in 0..8 {
             let machine_type = part.audio_track_machine_types[track_idx];
             let slot = &part.audio_track_machine_slots[track_idx];
@@ -7554,10 +7556,173 @@ fn get_source_slot_filenames(
     Ok((static_filenames, flex_filenames))
 }
 
+/// A slot as reuse sees it: the audio file it plays and the settings it plays it with.
+#[derive(Debug, Clone)]
+struct SlotProfile {
+    /// The project directory joined with the slot's PATH (which may be `../AUDIO/...`).
+    file: PathBuf,
+    attrs: ResolvedAttributes,
+    /// The slot's raw `TRIM_BARSx100`, `None` when its `[SAMPLE]` block has no such line.
+    /// ot-tools-io does not model it, so `attrs` cannot carry it, yet it changes how the
+    /// device plays the slot and Copy attributes copies it.
+    trim_bars: Option<String>,
+}
+
+/// (static, flex) slot profiles keyed by 0-based slot id.
+type SlotProfilePair = (
+    std::collections::HashMap<u8, SlotProfile>,
+    std::collections::HashMap<u8, SlotProfile>,
+);
+
+/// True if both paths are the same file, or two files of the same size and bytes.
+/// Streams both files in chunks, so a large sample is never read into memory whole.
+/// When either is missing (or cannot be resolved), true only if both spell the same path
+/// once `.` and `..` are resolved: a slot playing a missing file is still the same slot.
+/// False otherwise, and if either is unreadable.
+fn files_identical(a: &Path, b: &Path) -> bool {
+    use std::io::Read;
+
+    let (Ok(a), Ok(b)) = (a.canonicalize(), b.canonicalize()) else {
+        let lexical = |p: &Path| {
+            normalize_path_lexically(&std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf()))
+        };
+        return lexical(a) == lexical(b);
+    };
+    if a == b {
+        return true;
+    }
+    let (Ok(meta_a), Ok(meta_b)) = (a.metadata(), b.metadata()) else {
+        return false;
+    };
+    if !meta_a.is_file() || !meta_b.is_file() || meta_a.len() != meta_b.len() {
+        return false;
+    }
+    let (Ok(mut file_a), Ok(mut file_b)) = (std::fs::File::open(&a), std::fs::File::open(&b))
+    else {
+        return false;
+    };
+
+    let mut buf_a = vec![0u8; 64 * 1024];
+    let mut buf_b = vec![0u8; 64 * 1024];
+    loop {
+        let n = match file_a.read(&mut buf_a) {
+            Ok(0) => return true,
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return false,
+        };
+        // Same size, so `b` has at least as many bytes left as `a` just gave.
+        if file_b.read_exact(&mut buf_b[..n]).is_err() || buf_a[..n] != buf_b[..n] {
+            return false;
+        }
+    }
+}
+
+/// Every slot of a project that has a sample, with what `same_sample` compares: its file,
+/// its project.work fields and its markers.work entry (the default one when the project
+/// has no markers file).
+fn load_slot_profiles(project_path: &Path) -> Result<SlotProfilePair, String> {
+    let project_file_path = if project_path.join("project.work").exists() {
+        project_path.join("project.work")
+    } else if project_path.join("project.strd").exists() {
+        project_path.join("project.strd")
+    } else {
+        return Err(format!(
+            "Project file not found in {}",
+            project_path.display()
+        ));
+    };
+    let project = ProjectFile::from_data_file(&project_file_path)
+        .map_err(|e| format!("Failed to read project: {:?}", e))?;
+    let raw_fields = read_raw_sample_fields(&project_file_path)?;
+
+    let markers_path = if project_path.join("markers.work").exists() {
+        Some(project_path.join("markers.work"))
+    } else if project_path.join("markers.strd").exists() {
+        Some(project_path.join("markers.strd"))
+    } else {
+        None
+    };
+    let markers = markers_path
+        .map(|p| MarkersFile::from_data_file(&p))
+        .transpose()
+        .map_err(|e| format!("Failed to read markers file: {:?}", e))?;
+
+    let default_markers = SlotMarkers::default();
+    let profiles = |slots: &[Option<SlotAttributes>],
+                    slot_markers: Option<&[SlotMarkers]>,
+                    type_name: &str| {
+        let mut out = std::collections::HashMap::new();
+        // The array index is the 0-based slot id; only the 128 sample slots, not the
+        // flex recorder buffers past them.
+        for (idx, slot) in slots.iter().enumerate().take(128) {
+            let Some(slot) = slot else { continue };
+            let Some(path) = slot.path.as_ref().filter(|p| !p.as_os_str().is_empty()) else {
+                continue;
+            };
+            let markers = slot_markers
+                .and_then(|m| m.get(idx))
+                .unwrap_or(&default_markers);
+            let trim_bars = raw_fields
+                .get(&(type_name.to_string(), idx as u16 + 1))
+                .and_then(|f| f.get("TRIM_BARSX100"))
+                .cloned();
+            out.insert(
+                idx as u8,
+                SlotProfile {
+                    file: project_path.join(path),
+                    attrs: read_slot_attributes(slot, markers),
+                    trim_bars,
+                },
+            );
+        }
+        out
+    };
+
+    Ok((
+        profiles(
+            &project.slots.static_slots[..],
+            markers.as_ref().map(|m| &m.static_slots[..]),
+            "STATIC",
+        ),
+        profiles(
+            &project.slots.flex_slots[..],
+            markers.as_ref().map(|m| &m.flex_slots[..]),
+            "FLEX",
+        ),
+    ))
+}
+
+/// Two slots hold the same sample: the same settings and the same audio.
+fn same_sample(a: &SlotProfile, b: &SlotProfile) -> bool {
+    a.attrs == b.attrs && a.trim_bars == b.trim_bars && files_identical(&a.file, &b.file)
+}
+
+/// The reuse test `build_remap_table` takes, over the source's and destination's profiles.
+fn slots_hold_same_sample(
+    source: &SlotProfilePair,
+    dest: &SlotProfilePair,
+    is_static: bool,
+    src_slot: u8,
+    dest_slot: u8,
+) -> bool {
+    let (source, dest) = if is_static {
+        (&source.0, &dest.0)
+    } else {
+        (&source.1, &dest.1)
+    };
+    matches!(
+        (source.get(&src_slot), dest.get(&dest_slot)),
+        (Some(a), Some(b)) if same_sample(a, b)
+    )
+}
+
 /// Build a remap table mapping source slot IDs to destination slot IDs.
 ///
 /// Strategy per slot:
-/// 1. Dedup: if dest already has a slot with the same filename, reuse it
+/// 1. Reuse: the first destination slot (ascending) with the same file name for which
+///    `same(is_static, src_slot, dest_slot)` holds. A file name alone is not enough: the
+///    destination's file may be other audio, or the slot may play it with other settings
 /// 2. Same position: if dest slot at the same ID is free, use it
 /// 3. First available: scan 0..127 for first free slot
 ///
@@ -7570,6 +7735,7 @@ fn build_remap_table(
     dest_state_static: &std::collections::HashMap<u8, String>,
     dest_state_flex: &std::collections::HashMap<u8, String>,
     slot_placement: &str,
+    same: &dyn Fn(bool, u8, u8) -> bool,
 ) -> Result<SlotRemapResult, String> {
     let mut dedup_count: u32 = 0;
     let keep_position = slot_placement != "stack_from_first";
@@ -7581,28 +7747,44 @@ fn build_remap_table(
         dedup_count: &mut u32,
         type_name: &str,
         keep_position: bool,
+        is_static: bool,
+        same: &dyn Fn(bool, u8, u8) -> bool,
     ) -> Result<std::collections::HashMap<u8, u8>, String> {
         let mut remap = std::collections::HashMap::new();
         let mut dest_occupied: std::collections::HashSet<u8> = dest_state.keys().copied().collect();
 
-        // Build a reverse index of dest: filename → slot_id for dedup lookup
-        let dest_by_filename: std::collections::HashMap<&str, u8> = dest_state
-            .iter()
-            .map(|(&slot_id, fname)| (fname.as_str(), slot_id))
-            .collect();
+        // Reverse index of dest: filename → its slot ids, ascending, as reuse candidates
+        let mut dest_by_filename: std::collections::HashMap<&str, Vec<u8>> =
+            std::collections::HashMap::new();
+        for (&slot_id, fname) in dest_state {
+            dest_by_filename
+                .entry(fname.as_str())
+                .or_default()
+                .push(slot_id);
+        }
+        for candidates in dest_by_filename.values_mut() {
+            candidates.sort_unstable();
+        }
 
         // Process source slots in sorted order for determinism
         let mut sorted_slots: Vec<u8> = source_slots.iter().copied().collect();
         sorted_slots.sort();
 
         for src_slot in sorted_slots {
-            // 1. Dedup: check if dest already has a slot with the same filename
-            if let Some(src_filename) = source_filenames.get(&src_slot) {
-                if let Some(&existing_dest_slot) = dest_by_filename.get(src_filename.as_str()) {
-                    remap.insert(src_slot, existing_dest_slot);
-                    *dedup_count += 1;
-                    continue;
-                }
+            // 1. Reuse: a dest slot with the same filename that holds the same sample
+            let reused = source_filenames
+                .get(&src_slot)
+                .and_then(|name| dest_by_filename.get(name.as_str()))
+                .and_then(|candidates| {
+                    candidates
+                        .iter()
+                        .copied()
+                        .find(|&dest_slot| same(is_static, src_slot, dest_slot))
+                });
+            if let Some(existing_dest_slot) = reused {
+                remap.insert(src_slot, existing_dest_slot);
+                *dedup_count += 1;
+                continue;
             }
 
             // 2. Same position: if dest slot at same ID is free, use it (only in keep_position mode)
@@ -7644,6 +7826,8 @@ fn build_remap_table(
         &mut dedup_count,
         "Static",
         keep_position,
+        true,
+        same,
     );
 
     let flex_result = build_remap_for_type(
@@ -7653,6 +7837,8 @@ fn build_remap_table(
         &mut dedup_count,
         "Flex",
         keep_position,
+        false,
+        same,
     );
 
     match (static_result, flex_result) {
@@ -8241,7 +8427,16 @@ pub fn validate_bank_sample_slots(
 
     let flex_ram_free_mb = truncate_bytes_to_mib(flex_ram_free);
 
-    // Try building remap table to check feasibility
+    // Try building remap table to check feasibility, with the reuse test copy_bank uses.
+    // Like copy_bank, read the slot profiles only when the bank uses a sample.
+    let profiles = if !source_static.is_empty() || !source_flex.is_empty() {
+        Some((
+            load_slot_profiles(source_path)?,
+            load_slot_profiles(dest_path)?,
+        ))
+    } else {
+        None
+    };
     match build_remap_table(
         &source_static,
         &source_flex,
@@ -8250,16 +8445,22 @@ pub fn validate_bank_sample_slots(
         &dest_state_static,
         &dest_state_flex,
         slot_placement,
+        &|is_static, src, dest| {
+            profiles.as_ref().is_some_and(|(source, dest_profiles)| {
+                slots_hold_same_sample(source, dest_profiles, is_static, src, dest)
+            })
+        },
     ) {
         Ok((static_remap, flex_remap, _dedup_count)) => {
-            // Count actual new slots needed (excluding deduped)
-            let static_new = static_remap
-                .iter()
-                .filter(|(src, dest)| src != dest || !dest_state_static.contains_key(dest))
+            // Reused slots: those mapped onto an occupied destination slot, as in
+            // copy_bank. A new slot only ever lands on a free one.
+            let static_dedup = static_remap
+                .values()
+                .filter(|dest| dest_state_static.contains_key(dest))
                 .count() as u32;
-            let flex_new = flex_remap
-                .iter()
-                .filter(|(src, dest)| src != dest || !dest_state_flex.contains_key(dest))
+            let flex_dedup = flex_remap
+                .values()
+                .filter(|dest| dest_state_flex.contains_key(dest))
                 .count() as u32;
 
             // Calculate flex RAM after copy
@@ -8288,8 +8489,8 @@ pub fn validate_bank_sample_slots(
                 flex_needed: source_flex.len() as u32,
                 static_available: (128 - dest_state_static.len()) as u32,
                 flex_available: (128 - dest_state_flex.len()) as u32,
-                static_dedup: static_remap.len() as u32 - static_new,
-                flex_dedup: flex_remap.len() as u32 - flex_new,
+                static_dedup,
+                flex_dedup,
                 missing_files,
                 flex_ram_free_mb,
                 flex_ram_new_mb,
@@ -8419,7 +8620,10 @@ pub fn copy_bank(
                 get_source_slot_filenames(source_path, &source_static, &source_flex)?;
             let (dest_state_static, dest_state_flex) = get_dest_slot_state(dest_path)?;
 
-            // 3. Build remap table (validates slot availability)
+            // 3. Build remap table (validates slot availability). A destination slot is
+            // reused only for the same sample, the test validate_bank_sample_slots uses
+            let source_profiles = load_slot_profiles(source_path)?;
+            let dest_profiles = load_slot_profiles(dest_path)?;
             let (static_remap, flex_remap, dedup_count) = build_remap_table(
                 &source_static,
                 &source_flex,
@@ -8428,6 +8632,9 @@ pub fn copy_bank(
                 &dest_state_static,
                 &dest_state_flex,
                 slot_placement,
+                &|is_static, src, dest| {
+                    slots_hold_same_sample(&source_profiles, &dest_profiles, is_static, src, dest)
+                },
             )?;
 
             result.slots_deduplicated = dedup_count;
@@ -8449,6 +8656,10 @@ pub fn copy_bank(
                     flex_pairs.push((src_slot, dest_slot));
                 }
             }
+            // In slot order, not the remap's hash order: when two samples share a file name,
+            // the lower slot keeps the plain name and the other gets `-2`, the same on every run
+            static_pairs.sort_unstable();
+            flex_pairs.sort_unstable();
 
             result.slots_copied_static = static_pairs.len() as u32
                 + static_remap
@@ -9575,7 +9786,7 @@ pub fn clear_tracks(
 /// Result of a copy_sample_slots operation
 /// Resolved Audio Editor attributes for a sample slot, read from .ot file (priority) or
 /// project.work + markers.work.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct ResolvedAttributes {
     gain: u8,
     bpm: u16,
@@ -9845,7 +10056,7 @@ pub fn copy_sample_slots(
                                 &other_type_paths,
                                 &mut shared_files_kept,
                                 &mut new_slot,
-                            );
+                            )?;
                         }
                     }
 
@@ -9926,7 +10137,7 @@ pub fn copy_sample_slots(
                                 &other_type_paths,
                                 &mut shared_files_kept,
                                 &mut new_slot,
-                            );
+                            )?;
                         }
                     }
 
@@ -10172,6 +10383,47 @@ pub fn copy_sample_slots(
     Ok(CopySlotsResult { shared_files_kept })
 }
 
+/// Name to give `src` inside `dest_dir`, and whether it has to be copied there. A free name is
+/// used as is; a file already there with the same bytes is reused (no copy); a different file is
+/// never overwritten: the first free or identical `<stem>-2.<ext>`, `<stem>-3.<ext>`... is used.
+fn place_in_dir(src: &Path, dest_dir: &Path) -> (String, bool) {
+    let name = src
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let stem = src
+        .file_stem()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let ext = src
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+
+    let mut candidate = name;
+    let mut n = 2u32;
+    loop {
+        let path = dest_dir.join(&candidate);
+        // symlink_metadata: a dangling symlink still occupies the name
+        if path.symlink_metadata().is_err() {
+            return (candidate, true);
+        }
+        if files_identical(src, &path) {
+            return (candidate, false);
+        }
+        candidate = format!("{stem}-{n}{ext}");
+        n += 1;
+    }
+}
+
+/// Copy one audio file; a failed copy leaves no partial file behind.
+fn copy_audio_file(src: &Path, dest: &Path) -> Result<(), String> {
+    std::fs::copy(src, dest).map(|_| ()).map_err(|e| {
+        let _ = std::fs::remove_file(dest);
+        format!("Copying {} to {}: {}", src.display(), dest.display(), e)
+    })
+}
+
 /// Handle audio file operations (mirror/copy/move_to_pool) for a single slot.
 #[allow(clippy::too_many_arguments)]
 fn handle_audio_file(
@@ -10183,7 +10435,7 @@ fn handle_audio_file(
     other_type_paths: &std::collections::HashSet<String>,
     shared_files_kept: &mut u32,
     new_slot: &mut SlotAttributes,
-) {
+) -> Result<(), String> {
     // The .ot goes with its audio wherever the audio goes, unchanged: the device reads it on
     // the next assign, in a project or the Audio Pool alike
     let follow = |from: &Path, to: &Path, moved: bool| {
@@ -10200,15 +10452,10 @@ fn handle_audio_file(
             if !sample_path_str.starts_with("../") {
                 let src_full_path = source_path.join(sample_path_str);
                 if src_full_path.exists() {
-                    let file_name = src_full_path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_default();
+                    let (file_name, copy_it) = place_in_dir(&src_full_path, dest_path);
                     let dest_full_path = dest_path.join(&file_name);
-                    if std::fs::canonicalize(&src_full_path).ok()
-                        != std::fs::canonicalize(&dest_full_path).ok()
-                        && std::fs::copy(&src_full_path, &dest_full_path).is_ok()
-                    {
+                    if copy_it {
+                        copy_audio_file(&src_full_path, &dest_full_path)?;
                         follow(&src_full_path, &dest_full_path, false);
                     }
                     new_slot.path = Some(std::path::PathBuf::from(&file_name));
@@ -10223,15 +10470,10 @@ fn handle_audio_file(
             // Copy ALL audio files to destination project root
             let src_full_path = source_path.join(sample_path_str);
             if src_full_path.exists() {
-                let file_name = src_full_path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_default();
+                let (file_name, copy_it) = place_in_dir(&src_full_path, dest_path);
                 let dest_full_path = dest_path.join(&file_name);
-                if std::fs::canonicalize(&src_full_path).ok()
-                    != std::fs::canonicalize(&dest_full_path).ok()
-                    && std::fs::copy(&src_full_path, &dest_full_path).is_ok()
-                {
+                if copy_it {
+                    copy_audio_file(&src_full_path, &dest_full_path)?;
                     follow(&src_full_path, &dest_full_path, false);
                 }
                 new_slot.path = Some(std::path::PathBuf::from(&file_name));
@@ -10284,6 +10526,7 @@ fn handle_audio_file(
         }
         _ => {}
     }
+    Ok(())
 }
 
 /// Build a map of field_name -> value for surgical file patching.
@@ -10386,7 +10629,7 @@ pub(crate) mod tests {
     /// The three optionals are `None` to omit that field entirely, which is
     /// how these fixtures reproduce projects written by the device itself -
     /// TRIGQUANTIZATION is signed because -1 is a legal value.
-    pub(super) type SampleFixture<'a> =
+    pub(crate) type SampleFixture<'a> =
         (&'a str, u16, &'a str, Option<u16>, Option<i16>, Option<u16>);
 
     // Mask bytes below are taken from a real project (bank02.work, pattern 1,
@@ -11843,7 +12086,7 @@ pub(crate) mod tests {
     /// `sample_scope`, `audio_mode`, `slot_placement` and `attribute_selection` had no
     /// test that reached them through `copy_bank` at all - the remap helpers were unit
     /// tested in isolation, but nothing checked `copy_bank` wires them up. These do.
-    mod copy_bank_sample_tests {
+    pub(crate) mod copy_bank_sample_tests {
         use super::surgical_write_tests::{
             create_raw_project_work_with_custom_fields, read_raw_project_work,
             write_raw_project_work,
@@ -11918,12 +12161,16 @@ pub(crate) mod tests {
             // nothing to move and "it worked" would mean nothing.
             for (_, _, path, _, _, _) in src_samples {
                 if !path.is_empty() {
-                    fs::write(src_dir.join(path), b"fake audio").unwrap();
+                    let file = src_dir.join(path);
+                    fs::create_dir_all(file.parent().unwrap()).unwrap();
+                    fs::write(file, b"fake audio").unwrap();
                 }
             }
             for (_, _, path, _, _, _) in dest_samples {
                 if !path.is_empty() {
-                    fs::write(dest_dir.join(path), b"fake audio").unwrap();
+                    let file = dest_dir.join(path);
+                    fs::create_dir_all(file.parent().unwrap()).unwrap();
+                    fs::write(file, b"fake audio").unwrap();
                 }
             }
 
@@ -11969,7 +12216,7 @@ pub(crate) mod tests {
             out
         }
 
-        fn assigned(raw: &str, slot_type: &str) -> Vec<(u16, String)> {
+        pub(crate) fn assigned(raw: &str, slot_type: &str) -> Vec<(u16, String)> {
             slot_paths(raw)
                 .into_iter()
                 .filter(|(t, slot, p)| t == slot_type && !p.is_empty() && *slot <= 128)
@@ -12282,6 +12529,601 @@ pub(crate) mod tests {
             );
         }
 
+        // ─── reuse requires the same sample ───
+
+        /// A raw field of one `[SAMPLE]` block, read straight from the file text.
+        fn slot_field(raw: &str, slot_type: &str, slot: u16, name: &str) -> Option<String> {
+            raw.split("[SAMPLE]").skip(1).find_map(|block| {
+                let field = |n: &str| {
+                    block
+                        .lines()
+                        .find(|l| l.starts_with(&format!("{}=", n)))
+                        .map(|l| l[n.len() + 1..].trim().to_string())
+                };
+                let is_it = field("TYPE").as_deref() == Some(slot_type)
+                    && field("SLOT").and_then(|s| s.parse::<u16>().ok()) == Some(slot);
+                if is_it {
+                    field(name)
+                } else {
+                    None
+                }
+            })
+        }
+
+        /// Part 0 track 0 plays static slot 4 (0-based id 3), so "referenced_only"
+        /// picks up the source's slot 4.
+        fn uses_static_slot_4(bank: &mut BankFile) {
+            bank.parts.unsaved.0[0].audio_track_machine_types[0] = 0;
+            bank.parts.unsaved.0[0].audio_track_machine_slots[0].static_slot_id = 3;
+        }
+
+        /// Source and destination both hold `kick.wav` in static slot 4, under the same
+        /// settings, but the destination's file is other audio.
+        fn same_name_different_audio() -> SamplePair {
+            let pair = build(
+                &[("STATIC", 4, "kick.wav", None, None, None)],
+                &[("STATIC", 4, "kick.wav", None, None, None)],
+                uses_static_slot_4,
+            );
+            fs::write(Path::new(&pair.dest).join("kick.wav"), b"other audio").unwrap();
+            pair
+        }
+
+        /// Same file bytes; the source slot has `TRIM_BARSx100=400`, the destination's
+        /// slot has no such line.
+        fn same_audio_different_trim_bars() -> SamplePair {
+            build(
+                &[("STATIC", 4, "kick.wav", None, None, Some(400))],
+                &[("STATIC", 4, "kick.wav", None, None, None)],
+                uses_static_slot_4,
+            )
+        }
+
+        /// Same file bytes and project.work fields; the source's markers.work entry has
+        /// trim end 400, the destination's is the default.
+        fn same_audio_different_markers_trim() -> SamplePair {
+            let pair = build(
+                &[("STATIC", 4, "kick.wav", None, None, None)],
+                &[("STATIC", 4, "kick.wav", None, None, None)],
+                uses_static_slot_4,
+            );
+            let mut markers = MarkersFile::default();
+            markers.static_slots[3].trim_end = 400;
+            markers
+                .to_data_file(&Path::new(&pair.src).join("markers.work"))
+                .unwrap();
+            pair
+        }
+
+        fn copy_referenced_slots(pair: &SamplePair) -> CopyBankResult {
+            copy_bank(
+                &pair.src,
+                0,
+                &pair.dest,
+                &[0],
+                true,
+                "referenced_only",
+                "copy",
+                "keep_position",
+                true,
+                &attrs(),
+            )
+            .expect("copy should succeed")
+        }
+
+        /// The source slot must land on a slot of its own: slot 4 stays the
+        /// destination's, the incoming one goes elsewhere and the bank follows it.
+        fn assert_got_its_own_slot(pair: &SamplePair, result: &CopyBankResult) {
+            assert_eq!(
+                result.slots_deduplicated, 0,
+                "a different sample must not reuse the destination slot, log {:?}",
+                result.remap_log
+            );
+            let got = assigned(&pair.dest_project_work(), "STATIC");
+            assert_eq!(
+                got.len(),
+                2,
+                "the destination must hold its own slot and the incoming one, got {got:?}"
+            );
+            assert!(
+                got.iter().any(|(slot, _)| *slot == 4),
+                "slot 4 must stay configured, got {got:?}"
+            );
+            let machine_slot =
+                pair.dest_bank(0).parts.unsaved.0[0].audio_track_machine_slots[0].static_slot_id;
+            assert_ne!(
+                machine_slot, 3,
+                "the copied part must point at the incoming slot, not the destination's slot 4"
+            );
+            assert!(
+                got.iter().any(|(slot, _)| *slot == machine_slot as u16 + 1),
+                "the part must point at a configured slot, got {machine_slot} in {got:?}"
+            );
+        }
+
+        #[test]
+        fn same_name_different_audio_gets_its_own_slot() {
+            let pair = same_name_different_audio();
+            let result = copy_referenced_slots(&pair);
+            assert_got_its_own_slot(&pair, &result);
+        }
+
+        #[test]
+        fn same_audio_different_trim_gets_its_own_slot() {
+            let pair = same_audio_different_trim_bars();
+            let result = copy_referenced_slots(&pair);
+            assert_got_its_own_slot(&pair, &result);
+            let dest = pair.dest_project_work();
+            assert_eq!(
+                slot_field(&dest, "STATIC", 4, "TRIM_BARSx100"),
+                None,
+                "the destination's own slot 4 must keep its settings"
+            );
+            // Positive control: the incoming slot carries the source's setting.
+            let incoming = pair.dest_bank(0).parts.unsaved.0[0].audio_track_machine_slots[0]
+                .static_slot_id as u16
+                + 1;
+            assert_eq!(
+                slot_field(&dest, "STATIC", incoming, "TRIM_BARSx100").as_deref(),
+                Some("400"),
+                "the incoming slot {incoming} must carry the source's TRIM_BARSx100"
+            );
+        }
+
+        #[test]
+        fn same_audio_different_markers_trim_gets_its_own_slot() {
+            let pair = same_audio_different_markers_trim();
+            let result = copy_referenced_slots(&pair);
+            assert_got_its_own_slot(&pair, &result);
+        }
+
+        /// The "N already in destination and reused" preview must say what the copy
+        /// then does.
+        #[test]
+        fn validation_counts_match_the_copy() {
+            for (case, pair) in [
+                ("different audio", same_name_different_audio()),
+                ("different TRIM_BARSx100", same_audio_different_trim_bars()),
+                (
+                    "different markers trim",
+                    same_audio_different_markers_trim(),
+                ),
+            ] {
+                let validation = validate_bank_sample_slots(
+                    &pair.src,
+                    &[0],
+                    &pair.dest,
+                    "referenced_only",
+                    "keep_position",
+                )
+                .expect("validation should succeed");
+                let result = copy_referenced_slots(&pair);
+                assert_eq!(
+                    validation.static_dedup, result.slots_deduplicated,
+                    "{case}: preview and copy disagree"
+                );
+                assert_eq!(validation.static_dedup, 0, "{case}: nothing to reuse");
+            }
+        }
+
+        /// The same sample in another destination slot is reused there, and the preview
+        /// counts it: it used to count only reuse at the same slot number. Run for both
+        /// slot types, with nothing in the other one, so a flex slot looked up among
+        /// the static profiles (or the reverse) finds nothing to reuse and fails here.
+        #[test]
+        fn validation_counts_a_slot_reused_at_another_position() {
+            for slot_type in ["STATIC", "FLEX"] {
+                let pair = build(
+                    &[(slot_type, 2, "kick.wav", None, None, None)],
+                    &[(slot_type, 5, "kick.wav", None, None, None)],
+                    |_| {},
+                );
+                let validation = validate_bank_sample_slots(
+                    &pair.src,
+                    &[0],
+                    &pair.dest,
+                    "all_configured",
+                    "keep_position",
+                )
+                .expect("validation should succeed");
+                let result = copy_bank(
+                    &pair.src,
+                    0,
+                    &pair.dest,
+                    &[0],
+                    true,
+                    "all_configured",
+                    "copy",
+                    "keep_position",
+                    true,
+                    &attrs(),
+                )
+                .expect("copy should succeed");
+
+                let preview = if slot_type == "STATIC" {
+                    validation.static_dedup
+                } else {
+                    validation.flex_dedup
+                };
+                assert_eq!(
+                    result.slots_deduplicated, 1,
+                    "{slot_type}: slot 5 holds the same sample"
+                );
+                assert_eq!(
+                    preview, 1,
+                    "{slot_type}: the preview must count the reuse at slot 5"
+                );
+                assert_eq!(
+                    assigned(&pair.dest_project_work(), slot_type),
+                    vec![(5, "kick.wav".to_string())],
+                    "{slot_type}: reuse must not add a slot"
+                );
+            }
+        }
+
+        /// Copy Banks inside one project (its default source), bank A to bank B: a slot
+        /// whose audio file is missing is the same slot on both sides, so it is reused
+        /// rather than duplicated onto a new slot pointing at the same missing file, and
+        /// the preview counts it as reused.
+        #[test]
+        fn a_slot_with_a_missing_file_is_reused_within_one_project() {
+            for audio_mode in ["mirror", "copy"] {
+                let pair = build(
+                    &[("STATIC", 4, "kick.wav", None, None, None)],
+                    &[],
+                    uses_static_slot_4,
+                );
+                let project = Path::new(&pair.src);
+                fs::remove_file(project.join("kick.wav")).unwrap();
+
+                let validation = validate_bank_sample_slots(
+                    &pair.src,
+                    &[0],
+                    &pair.src,
+                    "referenced_only",
+                    "keep_position",
+                )
+                .expect("validation should succeed");
+                let result = copy_bank(
+                    &pair.src,
+                    0,
+                    &pair.src,
+                    &[1],
+                    true,
+                    "referenced_only",
+                    audio_mode,
+                    "keep_position",
+                    true,
+                    &attrs(),
+                )
+                .expect("copy should succeed");
+
+                assert_eq!(
+                    validation.static_dedup, 1,
+                    "{audio_mode}: the preview must count slot 4 as reused"
+                );
+                assert_eq!(
+                    result.slots_deduplicated, 1,
+                    "{audio_mode}: slot 4 must be reused, log {:?}",
+                    result.remap_log
+                );
+                assert_eq!(
+                    assigned(&read_raw_project_work(project), "STATIC"),
+                    vec![(4, "kick.wav".to_string())],
+                    "{audio_mode}: reuse must not add a slot"
+                );
+                assert_eq!(
+                    source_bank_data(&pair.src, 1).parts.unsaved.0[0].audio_track_machine_slots[0]
+                        .static_slot_id,
+                    3,
+                    "{audio_mode}: bank B must play slot 4"
+                );
+            }
+        }
+
+        /// A bank that uses no sample copies none, so the preview must not read the
+        /// slot profiles either: an unreadable markers file cannot fail it.
+        #[test]
+        fn validating_a_bank_without_samples_ignores_an_unreadable_markers_file() {
+            let pair = build(&[], &[], |_| {});
+            fs::write(
+                Path::new(&pair.dest).join("markers.work"),
+                b"not a markers file",
+            )
+            .unwrap();
+            // Positive control: the file really is unreadable.
+            assert!(
+                MarkersFile::from_data_file(&Path::new(&pair.dest).join("markers.work")).is_err()
+            );
+
+            let validation = validate_bank_sample_slots(
+                &pair.src,
+                &[0],
+                &pair.dest,
+                "referenced_only",
+                "keep_position",
+            )
+            .expect("a bank without samples must validate");
+            assert!(validation.is_valid);
+            assert_eq!(validation.static_needed + validation.flex_needed, 0);
+        }
+
+        /// Files larger than one 64 KiB read chunk, differing only in their last byte.
+        #[test]
+        fn files_identical_compares_every_chunk() {
+            let dir = TempDir::new().unwrap();
+            let a = dir.path().join("a.wav");
+            let b = dir.path().join("b.wav");
+            let c = dir.path().join("c.wav");
+            let bytes: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+            fs::write(&a, &bytes).unwrap();
+            fs::write(&b, &bytes).unwrap();
+            let mut last_differs = bytes.clone();
+            *last_differs.last_mut().unwrap() ^= 1;
+            fs::write(&c, &last_differs).unwrap();
+            fs::create_dir(dir.path().join("sub")).unwrap();
+
+            assert!(files_identical(&a, &b), "same bytes");
+            assert!(!files_identical(&a, &c), "last byte differs");
+            assert!(
+                files_identical(&a, &dir.path().join("sub/../a.wav")),
+                "two spellings of one path"
+            );
+            assert!(
+                !files_identical(&a, &dir.path().join("missing.wav")),
+                "missing file"
+            );
+            assert!(
+                files_identical(
+                    &dir.path().join("missing.wav"),
+                    &dir.path().join("sub/./../missing.wav")
+                ),
+                "two spellings of one missing file"
+            );
+            assert!(
+                !files_identical(
+                    &dir.path().join("missing.wav"),
+                    &dir.path().join("sub/missing.wav")
+                ),
+                "two different missing files"
+            );
+        }
+
+        // ─── copied files never overwrite ───
+
+        #[test]
+        fn place_in_dir_uses_the_plain_name_when_absent() {
+            let dir = TempDir::new().unwrap();
+            let src = dir.path().join("src");
+            let dest = dir.path().join("dest");
+            fs::create_dir_all(&src).unwrap();
+            fs::create_dir_all(&dest).unwrap();
+            fs::write(src.join("kick.wav"), b"a").unwrap();
+            assert_eq!(
+                place_in_dir(&src.join("kick.wav"), &dest),
+                ("kick.wav".to_string(), true)
+            );
+        }
+
+        #[test]
+        fn place_in_dir_does_not_copy_an_identical_file() {
+            let dir = TempDir::new().unwrap();
+            let src = dir.path().join("src");
+            let dest = dir.path().join("dest");
+            fs::create_dir_all(&src).unwrap();
+            fs::create_dir_all(&dest).unwrap();
+            fs::write(src.join("kick.wav"), b"a").unwrap();
+            fs::write(dest.join("kick.wav"), b"a").unwrap();
+            assert_eq!(
+                place_in_dir(&src.join("kick.wav"), &dest),
+                ("kick.wav".to_string(), false)
+            );
+        }
+
+        #[test]
+        fn place_in_dir_suffixes_a_different_file() {
+            let dir = TempDir::new().unwrap();
+            let src = dir.path().join("src");
+            let dest = dir.path().join("dest");
+            fs::create_dir_all(&src).unwrap();
+            fs::create_dir_all(&dest).unwrap();
+            fs::write(src.join("kick.wav"), b"a").unwrap();
+            fs::write(dest.join("kick.wav"), b"b").unwrap();
+            assert_eq!(
+                place_in_dir(&src.join("kick.wav"), &dest),
+                ("kick-2.wav".to_string(), true)
+            );
+            // kick-2.wav also taken by different bytes
+            fs::write(dest.join("kick-2.wav"), b"c").unwrap();
+            assert_eq!(
+                place_in_dir(&src.join("kick.wav"), &dest),
+                ("kick-3.wav".to_string(), true)
+            );
+            // an identical suffixed file is reused
+            fs::write(dest.join("kick-2.wav"), b"a").unwrap();
+            assert_eq!(
+                place_in_dir(&src.join("kick.wav"), &dest),
+                ("kick-2.wav".to_string(), false)
+            );
+        }
+
+        #[test]
+        fn place_in_dir_handles_a_name_without_extension() {
+            let dir = TempDir::new().unwrap();
+            let src = dir.path().join("src");
+            let dest = dir.path().join("dest");
+            fs::create_dir_all(&src).unwrap();
+            fs::create_dir_all(&dest).unwrap();
+            fs::write(src.join("kick"), b"a").unwrap();
+            fs::write(dest.join("kick"), b"b").unwrap();
+            assert_eq!(
+                place_in_dir(&src.join("kick"), &dest),
+                ("kick-2".to_string(), true)
+            );
+        }
+
+        #[test]
+        fn same_name_different_audio_is_copied_as_suffixed_file() {
+            let pair = same_name_different_audio();
+            let dest_kick = Path::new(&pair.dest).join("kick.wav");
+            assert_eq!(fs::read(&dest_kick).unwrap(), b"other audio");
+            copy_referenced_slots(&pair);
+
+            assert_eq!(
+                fs::read(&dest_kick).unwrap(),
+                b"other audio",
+                "the destination's own file must be untouched"
+            );
+            let got = assigned(&pair.dest_project_work(), "STATIC");
+            let suffixed = got
+                .iter()
+                .find(|(_, p)| p == "kick-2.wav")
+                .unwrap_or_else(|| panic!("a slot must point at kick-2.wav, got {got:?}"));
+            assert_ne!(suffixed.0, 4);
+            assert_eq!(
+                fs::read(Path::new(&pair.dest).join("kick-2.wav")).unwrap(),
+                b"fake audio",
+                "kick-2.wav holds the source bytes"
+            );
+        }
+
+        #[test]
+        fn two_sources_with_same_name_both_survive() {
+            let pair = build(
+                &[
+                    ("STATIC", 1, "Drums/kick.wav", None, None, None),
+                    ("STATIC", 2, "Bass/kick.wav", None, None, None),
+                ],
+                &[],
+                |_| {},
+            );
+            let src = Path::new(&pair.src);
+            fs::write(src.join("Drums/kick.wav"), b"drum kick").unwrap();
+            fs::write(src.join("Bass/kick.wav"), b"bass kick").unwrap();
+
+            copy_bank(
+                &pair.src,
+                0,
+                &pair.dest,
+                &[0],
+                true,
+                "all_configured",
+                "copy",
+                "keep_position",
+                true,
+                &attrs(),
+            )
+            .expect("copy should succeed");
+
+            let dest = Path::new(&pair.dest);
+            assert_eq!(fs::read(dest.join("kick.wav")).unwrap(), b"drum kick");
+            assert_eq!(fs::read(dest.join("kick-2.wav")).unwrap(), b"bass kick");
+            let got = assigned(&pair.dest_project_work(), "STATIC");
+            for (slot, path) in &got {
+                let want: &[u8] = if *slot == 1 {
+                    b"drum kick"
+                } else {
+                    b"bass kick"
+                };
+                assert_eq!(&fs::read(dest.join(path)).unwrap(), want, "slot {slot}");
+            }
+            let mut names: Vec<_> = got.iter().map(|(_, p)| p.as_str()).collect();
+            names.sort();
+            assert_eq!(names, ["kick-2.wav", "kick.wav"]);
+        }
+
+        #[test]
+        fn ot_sidecar_follows_the_suffixed_name() {
+            let pair = same_name_different_audio();
+            fs::write(Path::new(&pair.src).join("kick.ot"), b"source ot").unwrap();
+            fs::write(Path::new(&pair.dest).join("kick.ot"), b"dest ot").unwrap();
+            copy_referenced_slots(&pair);
+
+            let dest = Path::new(&pair.dest);
+            assert_eq!(fs::read(dest.join("kick-2.ot")).unwrap(), b"source ot");
+            assert_eq!(
+                fs::read(dest.join("kick.ot")).unwrap(),
+                b"dest ot",
+                "the destination's own .ot stays"
+            );
+        }
+
+        #[test]
+        fn a_failed_audio_copy_is_an_error_and_leaves_nothing_behind() {
+            let pair = build(
+                &[("STATIC", 4, "kick.wav", None, None, None)],
+                &[],
+                uses_static_slot_4,
+            );
+            // A directory named kick.wav exists() but cannot be copied as a file
+            let src_audio = Path::new(&pair.src).join("kick.wav");
+            fs::remove_file(&src_audio).unwrap();
+            fs::create_dir(&src_audio).unwrap();
+            let before = pair.dest_project_work();
+
+            for mode in ["copy", "mirror"] {
+                let result = copy_bank(
+                    &pair.src,
+                    0,
+                    &pair.dest,
+                    &[0],
+                    true,
+                    "referenced_only",
+                    mode,
+                    "keep_position",
+                    true,
+                    &attrs(),
+                );
+                assert!(result.is_err(), "{mode}: a failed copy must be an error");
+                assert_eq!(pair.dest_project_work(), before, "{mode}: project.work");
+                let left: Vec<_> = fs::read_dir(&pair.dest)
+                    .unwrap()
+                    .flatten()
+                    .map(|e| e.file_name().to_string_lossy().to_string())
+                    .filter(|n| n.starts_with("kick"))
+                    .collect();
+                assert!(left.is_empty(), "{mode}: left behind {left:?}");
+            }
+
+            let result = copy_sample_slots(
+                &pair.src,
+                &pair.dest,
+                "static",
+                vec![4],
+                vec![4],
+                true,
+                "mirror",
+                false,
+                vec![],
+            );
+            assert!(result.is_err());
+            assert_eq!(pair.dest_project_work(), before);
+        }
+
+        #[test]
+        fn mirror_mode_never_overwrites_a_different_file_either() {
+            let pair = same_name_different_audio();
+            copy_sample_slots(
+                &pair.src,
+                &pair.dest,
+                "static",
+                vec![4],
+                vec![4],
+                true,
+                "mirror",
+                false,
+                vec![],
+            )
+            .expect("copy should succeed");
+            let dest = Path::new(&pair.dest);
+            assert_eq!(fs::read(dest.join("kick.wav")).unwrap(), b"other audio");
+            assert_eq!(fs::read(dest.join("kick-2.wav")).unwrap(), b"fake audio");
+            assert_eq!(
+                assigned(&pair.dest_project_work(), "STATIC"),
+                vec![(4, "kick-2.wav".to_string())]
+            );
+        }
+
         // ─── bank remapping ───
 
         /// The remap table and the bank's machine slot ids share the same 0-based space
@@ -12330,6 +13172,61 @@ pub(crate) mod tests {
             assert_eq!(
                 machine_slot, landed_on,
                 "the machine must point at the slot the sample actually landed on"
+            );
+        }
+
+        #[test]
+        fn a_slot_used_only_by_the_saved_part_is_copied_and_remapped() {
+            let pair = build(
+                &[
+                    ("STATIC", 1, "live.wav", None, None, None),
+                    ("STATIC", 2, "saved.wav", None, None, None),
+                ],
+                &[("STATIC", 2, "resident.wav", None, None, None)],
+                |bank| {
+                    // Defaults are "track i -> slot id i", which would make the unsaved
+                    // part reference slot id 1 too and hide the bug: pin every track
+                    // of every part to id 0 first.
+                    for part in bank
+                        .parts
+                        .unsaved
+                        .0
+                        .iter_mut()
+                        .chain(bank.parts.saved.0.iter_mut())
+                    {
+                        for t in 0..8 {
+                            part.audio_track_machine_types[t] = 0;
+                            part.audio_track_machine_slots[t].static_slot_id = 0;
+                        }
+                    }
+                    bank.parts.saved.0[0].audio_track_machine_slots[0].static_slot_id = 1;
+                },
+            );
+
+            copy_bank(
+                &pair.src,
+                0,
+                &pair.dest,
+                &[0],
+                true,
+                "referenced_only",
+                "copy",
+                "keep_position",
+                true,
+                &attrs(),
+            )
+            .expect("copy should succeed");
+
+            let landed_on = assigned(&pair.dest_project_work(), "STATIC")
+                .into_iter()
+                .find(|(_, name)| name == "saved.wav")
+                .map(|(slot, _)| slot)
+                .expect("the sample used only by the saved part must be copied");
+            assert_ne!(landed_on, 2, "slot 2 is taken by resident.wav");
+            assert_eq!(
+                pair.dest_bank(0).parts.saved.0[0].audio_track_machine_slots[0].static_slot_id,
+                (landed_on - 1) as u8,
+                "the saved part must point at the slot the sample landed on"
             );
         }
 
@@ -12718,6 +13615,7 @@ pub(crate) mod tests {
                 &dest_state,
                 &HashMap::new(),
                 "keep_position",
+                &|_, _, _| true,
             )
             .unwrap();
 
@@ -12742,11 +13640,45 @@ pub(crate) mod tests {
                 &dest_state,
                 &HashMap::new(),
                 "keep_position",
+                &|_, _, _| true,
             )
             .unwrap();
 
             assert_ne!(static_remap[&5], 5, "Should NOT map to occupied slot 5");
             assert!(static_remap[&5] < 128, "Should map to a valid slot");
+        }
+
+        /// Two destination slots carry the name: the first (ascending) that holds the
+        /// same sample is reused, not merely the first with the name.
+        #[test]
+        fn test_build_remap_table_reuses_the_first_candidate_holding_the_same_sample() {
+            let source_static: HashSet<u8> = [5].into_iter().collect();
+            let src_fnames: HashMap<u8, String> = [(5, "kick.wav".into())].into_iter().collect();
+            let dest_state: HashMap<u8, String> = [(3, "kick.wav".into()), (9, "kick.wav".into())]
+                .into_iter()
+                .collect();
+            let remap_with = |same: &dyn Fn(bool, u8, u8) -> bool| {
+                build_remap_table(
+                    &source_static,
+                    &HashSet::new(),
+                    &src_fnames,
+                    &HashMap::new(),
+                    &dest_state,
+                    &HashMap::new(),
+                    "keep_position",
+                    same,
+                )
+                .unwrap()
+            };
+
+            let (static_remap, _, dedup) = remap_with(&|is_static, _, dest| is_static && dest == 9);
+            assert_eq!(static_remap[&5], 9, "slot 3 has the name, not the sample");
+            assert_eq!(dedup, 1);
+
+            // Both hold it: the lower slot wins, whatever the map's iteration order.
+            let (static_remap, _, dedup) = remap_with(&|is_static, _, _| is_static);
+            assert_eq!(static_remap[&5], 3);
+            assert_eq!(dedup, 1);
         }
 
         #[test]
@@ -12765,6 +13697,7 @@ pub(crate) mod tests {
                 &dest_state,
                 &HashMap::new(),
                 "keep_position",
+                &|_, _, _| true,
             )
             .unwrap();
 
@@ -12792,6 +13725,7 @@ pub(crate) mod tests {
                 &dest_state,
                 &HashMap::new(),
                 "keep_position",
+                &|_, _, _| true,
             );
 
             assert!(result.is_err(), "Should error when no free slots");
@@ -22161,12 +23095,12 @@ pub(crate) mod tests {
         }
     }
 
-    mod surgical_write_tests {
+    pub(crate) mod surgical_write_tests {
         use super::*;
 
         /// Creates a minimal project.work file content with custom sample blocks.
         /// Uses raw text to include fields that ot-tools-io doesn't support (TRIM_BARSx100, TRIGQUANTIZATION=-1).
-        pub(super) fn create_raw_project_work_with_custom_fields(
+        pub(crate) fn create_raw_project_work_with_custom_fields(
             samples: &[crate::project_reader::tests::SampleFixture],
         ) -> String {
             let mut content = String::new();
@@ -22275,13 +23209,13 @@ pub(crate) mod tests {
             content
         }
 
-        pub(super) fn write_raw_project_work(project_dir: &Path, content: &str) {
+        pub(crate) fn write_raw_project_work(project_dir: &Path, content: &str) {
             let (encoded, _, _) = encoding_rs::WINDOWS_1258.encode(content);
             fs::write(project_dir.join("project.work"), &*encoded)
                 .expect("Failed to write raw project.work");
         }
 
-        pub(super) fn read_raw_project_work(project_dir: &Path) -> String {
+        pub(crate) fn read_raw_project_work(project_dir: &Path) -> String {
             let bytes =
                 fs::read(project_dir.join("project.work")).expect("Failed to read project.work");
             let (decoded, _, _) = encoding_rs::WINDOWS_1258.decode(&bytes);

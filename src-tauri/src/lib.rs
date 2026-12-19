@@ -2,6 +2,7 @@
 #![allow(clippy::too_many_arguments)]
 
 mod audio_pool;
+mod bank_package;
 mod device_detection;
 mod ot_sidecar;
 mod part_locks;
@@ -1438,6 +1439,17 @@ fn backup_project_files_impl(
     files: &[String],
     label: &str,
 ) -> Result<String, String> {
+    backup_project_files_opts(project_path, files, label, false)
+}
+
+/// `strict` turns a failed copy (or failed parent dir creation) into an error
+/// instead of silently skipping the file.
+fn backup_project_files_opts(
+    project_path: &str,
+    files: &[String],
+    label: &str,
+    strict: bool,
+) -> Result<String, String> {
     use std::path::Path;
 
     let project_dir = Path::new(project_path);
@@ -1469,10 +1481,16 @@ fn backup_project_files_impl(
         let dest = backup_dir.join(file);
         // Preserve subdirectory structure (e.g. AUDIO/sample.wav)
         if let Some(parent) = dest.parent() {
-            let _ = std::fs::create_dir_all(parent);
+            if let Err(e) = std::fs::create_dir_all(parent) {
+                if strict {
+                    return Err(format!("Backup failed: {}: {}", file, e));
+                }
+            }
         }
-        if std::fs::copy(&src, &dest).is_ok() {
-            copied += 1;
+        match std::fs::copy(&src, &dest) {
+            Ok(_) => copied += 1,
+            Err(e) if strict => return Err(format!("Backup failed: {}: {}", file, e)),
+            Err(_) => {}
         }
     }
 
@@ -1489,9 +1507,10 @@ async fn backup_project_files(
     project_path: String,
     files: Vec<String>,
     label: String,
+    strict: Option<bool>,
 ) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        backup_project_files_impl(&project_path, &files, &label)
+        backup_project_files_opts(&project_path, &files, &label, strict.unwrap_or(false))
     })
     .await
     .unwrap()
@@ -2317,6 +2336,10 @@ pub fn run() {
             project_manager::create_set,
             project_manager::rename_set,
             project_manager::delete_set,
+            // Bank Export / Import
+            bank_package::export_banks,
+            bank_package::open_bank_package,
+            bank_package::discard_bank_package,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -4035,6 +4058,73 @@ mod tests {
     // =========================================================================
     // backup_project_files_impl tests
     // =========================================================================
+
+    #[test]
+    fn test_backup_strict_fails_when_a_copy_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        // A directory exists() but fs::copy cannot copy it
+        std::fs::create_dir(project.join("bank01.work")).unwrap();
+        let files = vec!["bank01.work".to_string()];
+        let err =
+            backup_project_files_opts(project.to_str().unwrap(), &files, "t", true).unwrap_err();
+        assert!(err.starts_with("Backup failed: bank01.work: "), "{err}");
+    }
+
+    #[test]
+    fn test_backup_non_strict_ignores_a_failed_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        std::fs::create_dir(project.join("bank01.work")).unwrap();
+        let files = vec!["bank01.work".to_string()];
+        let r = backup_project_files_opts(project.to_str().unwrap(), &files, "t", false);
+        assert_eq!(r.unwrap(), "0 file(s) backed up");
+    }
+
+    /// What an import backs up: the destination banks and both project files
+    #[test]
+    fn test_backup_strict_copies_every_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        for f in ["bank03.work", "project.work", "markers.work"] {
+            std::fs::write(project.join(f), f.as_bytes()).unwrap();
+        }
+        let files: Vec<String> = ["bank03.work", "project.work", "markers.work"]
+            .iter()
+            .map(|f| f.to_string())
+            .collect();
+
+        let r = backup_project_files_opts(project.to_str().unwrap(), &files, "import_bank", true);
+
+        assert_eq!(r.unwrap(), "3 file(s) backed up");
+        let entries: Vec<_> = std::fs::read_dir(project.join("backups"))
+            .unwrap()
+            .flatten()
+            .collect();
+        assert_eq!(entries.len(), 1);
+        let backup = entries[0].path();
+        assert!(
+            backup.to_string_lossy().ends_with("_import_bank"),
+            "{}",
+            backup.display()
+        );
+        for f in ["bank03.work", "project.work", "markers.work"] {
+            assert_eq!(std::fs::read(backup.join(f)).unwrap(), f.as_bytes());
+        }
+    }
+
+    /// A project without markers.work still imports: strict is about failed copies only
+    #[test]
+    fn test_backup_strict_skips_files_that_do_not_exist() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        std::fs::write(project.join("bank01.work"), b"b").unwrap();
+        let files = vec!["bank01.work".to_string(), "markers.work".to_string()];
+
+        let r = backup_project_files_opts(project.to_str().unwrap(), &files, "import_bank", true);
+
+        assert_eq!(r.unwrap(), "1 file(s) backed up");
+    }
 
     #[test]
     fn test_backup_copies_existing_files() {
