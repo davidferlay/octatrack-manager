@@ -8,8 +8,10 @@ Clear Project resets parts of project back to the factory-default state.
 
 It can be found in the Tools tab of the project page.
 
+![Tools - Clear Project, Banks scope](/img/screenshots/tools-clear-project.png)
+
 :::warning
-This is destructive and the app has no undo. Each file it is about to rewrite is however automatically backed up first (see [Automatic Backups](../getting-started/quick-start.md#automatic-backups)), so the previous state is manually recoverable from the project directory.
+This is destructive. Clearing Banks, Parts, Patterns or Tracks cannot be undone in the app; only clearing [Sample Slots](#sample-slots) can. Each file it is about to rewrite is however automatically backed up first (see [Automatic Backups](../getting-started/quick-start.md#automatic-backups)), so the previous state is manually recoverable from the project directory.
 :::
 
 ## Workflow
@@ -17,6 +19,8 @@ This is destructive and the app has no undo. Each file it is about to rewrite is
 1. Choose what to clear: Banks, Parts, Patterns, Tracks or Sample Slots.
 2. Pick the target - which banks, which parts, and so on.
 3. Execute, then confirm. The confirmation spells out exactly what is about to be reset.
+
+<img src={require('@site/static/img/screenshots/tools-clear-project-confirm.png').default} alt="Clear Project confirmation" style={{width: '57%', display: 'block', margin: '0 auto'}} />
 
 Unlike the copy tools there is no source project: the blank state is the source, so the tool shows a single Target pane. It always acts on the project you are viewing.
 
@@ -50,6 +54,8 @@ The most granular scope, mirroring [Copy Tracks](./copy-tracks.md). Choose a ban
 
 In the two trigger modes a Pattern grid appears under Clear Mode - pick the patterns that lose their trigs, or use its All row for the whole bank. Part Parameters is pattern-independent, so the grid is hidden in that mode.
 
+<img src={require('@site/static/img/screenshots/tools-clear-project-tracks.png').default} alt="Clear Project - Tracks scope in Both mode" style={{width: '64%', display: 'block', margin: '0 auto'}} />
+
 Tracks that are not selected keep everything they had, in every mode.
 
 ### Sample Slots
@@ -60,7 +66,9 @@ Pick Flex, Static, or Both to clear the same range in each pool. The range uses 
 
 The audio files themselves are left on disk. To remove files that no longer belong to anything, use [Purge Unused Samples](./purge-unused-samples.md) instead.
 
+This is the one scope that can be undone. The clear goes on the [Undo / Redo](./undo-redo.md) list as "Clear N sample slots", one step per pool when Both is picked. The Undo button in the project header shows it once the project is opened again: go Back, reopen the project and switch to Edit mode.
+
 ## See also
 
-- [Copy Banks](./copy-bank.md), [Copy Parts](./copy-parts.md), [Copy Scenes](./copy-scenes.md), [Copy Patterns](./copy-patterns.md), [Copy Tracks](./copy-tracks.md) - the operations this one undoes.
+- [Copy Banks](./copy-bank.md), [Copy Parts](./copy-parts.md), [Copy Scenes](./copy-scenes.md), [Copy Patterns](./copy-patterns.md), [Copy Tracks](./copy-tracks.md) - the operations this one reverses.
 - [Purge Unused Samples](./purge-unused-samples.md) - for removing audio files, rather than emptying slots.

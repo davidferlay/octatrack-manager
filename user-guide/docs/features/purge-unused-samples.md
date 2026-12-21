@@ -4,9 +4,9 @@ sidebar_position: 16
 
 # Purge Unused Samples
 
-Automatically finds audio files that are not referenced anywhere and either removes them or moved them into a user-selected directory.
+Automatically finds audio files that are not referenced anywhere and either removes them or moves them into a user-selected directory.
 
-It comes in two flavour:
+It comes in two flavours:
 
 | Tool | What it scans | Opens from |
 |------|----------------|------------|
@@ -33,12 +33,14 @@ With **Purge Audio Pool Samples**, audio files located in Audio Pool are conside
 1. Select **Purge Project Samples** or **Purge Audio Pool Samples** from the Tools tab's operation dropdown.
 2. Pick what the run should do with the first option field: **Unused audio files**, **Unused sample slots**, or **Both**.
 3. The scan runs automatically and the **Status** panel shows what was found, for example:
-    - _"3 unused audio files to purge - of 128 scanned in project directory"_
+    - _"3 unused audio files to purge"_, with _"128 files scanned in total in project directory"_ underneath
     - _"9 unused sample slot assignments to clear"_ on a second line, when slots are in scope
     - A green **0** means everything is referenced
 4. Click the status button to open a preview list of everything that will change.
 5. Configure the remaining options described below, then click **Execute**.
 6. Review the planned changes (mandatory for **Delete files**) and click **Apply Changes**.
+
+![Purge Project Samples - Both, Move files to folder](/img/screenshots/tools-purge-project.png)
 
 ---
 
@@ -66,7 +68,9 @@ On **Purge Audio Pool Samples**, **Unused sample slots** and **Both** are only s
 
 When enabled, every project of the Set is also scanned - in addition of the shared Set `AUDIO/` pool.
 
-The unused count and preview list combines pool and per-project results together, and the status line reads _"of N scanned in Audio Pool and all Projects of Set"_ rather than _"in Audio Pool directory"_.
+The unused count and preview list combines pool and per-project results together, and the last status line reads _"N files scanned in total in Audio Pool and all Projects of Set"_ rather than _"N files scanned in total in Audio Pool directory"_.
+
+![Purge Audio Pool Samples - Both, with all projects of Set included](/img/screenshots/tools-purge-audio-pool.png)
 
 :::info
 Clearing a slot assignment backs up the affected project's `project.work` first, under that project's `backups/` directory. See [Quick Start](../getting-started/quick-start.md#automatic-backups) for details.
@@ -127,6 +131,8 @@ Both tables list every change the run will make, one row per file or slot:
 | **Origin** | The project the file came from, or `Audio Pool`. |
 
 Every column sorts and filters. Use the **Action** filter to isolate, say, only the slots being cleared. The hamburger menu toggles column visibility.
+
+![Purge preview - Unused Project Samples](/img/screenshots/tools-purge-preview.png)
 
 While the run works, a progress modal shows its position and the file being handled, with a **Cancel** button. Cancelling stops between items - nothing is ever left half-moved, and the summary reports only what actually completed.
 

@@ -6,6 +6,8 @@ sidebar_position: 10
 
 **Copy Scenes** copies individual scenes between Parts, banks and projects, leaving the destination Part's sound design untouched. See [Edit Scenes](./scenes.md) for what a scene is.
 
+![Tools - Copy Scenes](/img/screenshots/tools-copy-scenes.png)
+
 ## Workflow
 
 1. **Source:** Choose the source project (the one you are viewing, by default), the bank (A–P), the part (1–4, or All) and one or more scenes.

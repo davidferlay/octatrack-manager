@@ -150,3 +150,12 @@ article img {
   max-width: 100%;
   height: auto;
 }
+
+/* A standalone <img> (or a <div> of side-by-side images) is not wrapped in a <p>
+   by MDX, and its inline `margin: 0 auto` zeroes the bottom margin, so the next
+   paragraph, list or admonition touched it. Give it the paragraph spacing that
+   markdown ![]() images get from their <p>. !important beats the inline style. */
+.markdown > img,
+.markdown > div:has(> img) {
+  margin-bottom: var(--ifm-paragraph-margin-bottom) !important;
+}

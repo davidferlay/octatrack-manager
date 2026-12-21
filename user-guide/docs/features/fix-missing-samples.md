@@ -86,6 +86,10 @@ You can browse as many directories as needed. If you select a directory that was
 
 ![Tools - Fix Missing Samples - Browse](/img/screenshots/tools-fix-samples-browse.png)
 
+Once a browsed directory turns up the last files, the summary line reads, for example, _"8/8 missing files found"_:
+
+![Tools - Fix Missing Samples - All files found](/img/screenshots/tools-fix-samples-browse-found.png)
+
 ---
 
 ## Review Screen
@@ -117,6 +121,10 @@ Once changes are applied, the tool:
 4. **Refreshes the UI** automatically — the missing samples count and Sample Slots table update without needing to reload the project.
 
 The done screen shows a summary of all search steps and the final result.
+
+![Tools - Fix Missing Samples - Samples resolved](/img/screenshots/tools-fix-samples-done.png)
+
+After **Done**, the status badge turns green:
 
 ![Tools - Fix Missing Samples - All ok](/img/screenshots/tools-fix-samples-ok.png)
 

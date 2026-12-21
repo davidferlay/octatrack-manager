@@ -80,9 +80,9 @@ In addition of the menu, the header of the Project Detail page also contains sev
 - **Save Status:** <img src={require('@site/static/img/screenshots/project-details-menu-saved.png').default} alt="Save status" style={{height: '34px', verticalAlign: 'middle'}} /> Displays when changes are being saved to `.unsaved` files or committed to the project.
 - **Unsupported Banks Warning:** <img src={require('@site/static/img/screenshots/project-details-menu-bankerr.png').default} alt="Unsupported banks warning" style={{height: '34px', verticalAlign: 'middle'}} /> Appears if some bank files are from an older OS version. Click it for instructions on how to update them on your hardware.
 
-<img src={require('@site/static/img/screenshots/project-details-unsupported-banks-bank-load-error.png').default} alt="Unsupported banks warning dialog" style={{width: '60%', display: 'block', margin: '0 auto'}} />
+<img src={require('@site/static/img/screenshots/project-details-unsupported-banks-bank-load-error.png').default} alt="Unsupported banks warning dialog" style={{width: '59%', display: 'block', margin: '0 auto'}} />
 
-![Unsupported banks bank selector](/img/screenshots/project-details-bank-selector-unsupported-banks.png)
+<img src={require('@site/static/img/screenshots/project-details-bank-selector-unsupported-banks.png').default} alt="Unsupported banks bank selector" style={{width: '78%', display: 'block', margin: '0 auto'}} />
 
 ---
 

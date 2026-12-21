@@ -38,9 +38,13 @@ The row of 16 cards stands for the device's 16 trig keys.
   - Assign to A / Assign to B points that crossfader end at this scene (Edit mode only).
   - Compare with A, Compare with B and Compare with selected open the [Compare](#compare) view with this scene against the one named.
 
+<img src={require('@site/static/img/screenshots/scenes-card-menu.png').default} style={{width: '20%', display: 'block', margin: '0 auto'}} />
+
 ## The crossfader
 
 The crossfader can be used to assign scenes to either A or B ends: The left drop-down is the scene at the A end, the right one the scene at the B end.
+
+<img src={require('@site/static/img/screenshots/scenes-crossfader.png').default} style={{width: '47%', display: 'block', margin: '0 auto'}} />
 
 ### Muting A/B
 
@@ -63,6 +67,8 @@ Displays what the selected scene holds: Only the tracks the scene touches are sh
 - Values read as the Parts pages show them
 - Hovering on a parameter displays a field description (same as on Part tab)
 
+![Scenes - Scene view](/img/screenshots/scenes-view.png)
+
 ### Matrix
 
 Displays every parameter of all scenes the Part holds: one row per parameter, one column per scene. Useful to get a quick overview of which parameters are assigned to which scenes and compare what scenes are holding.
@@ -70,6 +76,8 @@ Displays every parameter of all scenes the Part holds: one row per parameter, on
 - A dash means that scene does not hold the parameter, so the Part's own value applies there.
 - The column of the selected scene is highlighted in blue; the two crossfader ends are numbered in orange.
 - Clicking a column heading selects that scene, as clicking a card does.
+
+![Scenes - Matrix view](/img/screenshots/scenes-matrix.png)
 
 ### Compare
 
@@ -79,9 +87,13 @@ Displays 2 scenes side by side and the parameters they hold.
 - When both sides hold a parameter at different values, the difference is shown in the value the device displays: green when it increases from left to right, red when it decreases.
 - Each track card counts how many of its parameters actually move.
 
+![Scenes - Compare view](/img/screenshots/scenes-compare.png)
+
 ## Editing scenes
 
-Edting scenes and their parameters is available in Edit mode: with it, values can be changed and the editing buttons become visible.
+Editing scenes and their parameters is available in Edit mode: with it, values can be changed and the editing buttons become visible.
+
+![Scenes - Scene view in Edit mode](/img/screenshots/scenes-edit-mode.png)
 
 ### Changing values
 
@@ -130,6 +142,8 @@ The gear beside Randomize opens a window with more control over the reroll.
   - "Drift": Updates each value around from where it already sits using the percentage set.
 - Scenes: Only impact the scene(s) selected in the grid; or a hand-picked selection.
 - Parameters: Select every parameter the chosen scenes hold, grouped by page and named by track. Untick a parameter to leave it alone, or a page heading to leave the whole page alone.
+
+<img src={require('@site/static/img/screenshots/scenes-randomize-bounds.png').default} alt="Randomize with bounds" style={{width: '78%', display: 'block', margin: '0 auto'}} />
 
 Percentages are used rather than values because the parameters have nothing in common: VOL runs 0-127 and an LFO speed -64-63, and "the top quarter" means the same for both. Every value lands on one the Octatrack own encoder can produce.
 

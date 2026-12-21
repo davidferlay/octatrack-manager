@@ -21,7 +21,7 @@ When Edit Mode is active, the knobs and fields become interactive, and your chan
 
 Note that in the future, more than Parts will be editable in projects.
 
-<img src={require('@site/static/img/screenshots/parts-editor-toggle.png').default} alt="View/Edit mode toggle" style={{width: '64%', display: 'block', margin: '0 auto'}} />
+<img src={require('@site/static/img/screenshots/parts-editor-toggle.png').default} alt="View/Edit mode toggle" style={{width: '51%', display: 'block', margin: '0 auto'}} />
 
 
 ---
@@ -48,7 +48,7 @@ The Parts Editor is organized into several pages, mirroring exactly the Octatrac
 
 - **AMP Page:** Adjust the envelope (Attack, Hold, Release), Volume, and Balance for the track, plus the mixer's own Track and Cue levels - see [Track and Cue levels](#track-and-cue-levels) below.
 
-![Parts Editor - AMP page](/img/screenshots/parts-editor-amp.png)
+<img src={require('@site/static/img/screenshots/parts-editor-amp.png').default} alt="Parts Editor - AMP page" style={{width: '54%', display: 'block', margin: '0 auto'}} />
 
 - **FX1 & FX2 Pages:** Edit the two effect slots for each track. The effect loaded in a slot can be changed from its heading - see [Changing a track's effects](#changing-a-tracks-effects) below.
 
@@ -57,6 +57,10 @@ The Parts Editor is organized into several pages, mirroring exactly the Octatrac
 - **LFO Pages:** Configure the three LFOs per track, including speed, depth, and destination.
 
 ![Parts Editor - LFO page](/img/screenshots/parts-editor-lfo.png)
+
+- **REC Page:** The track recorder's setup, in the same two groups as on the device: Setup 1 (INAB, INCD, RLEN, TRIG, SRC3, LOOP) and Setup 2 (FIN, FOUT, AB, QREC, QPL, CD).
+
+![Parts Editor - REC page](/img/screenshots/parts-editor-rec.png)
 
 #### Changing a track's machine
 
@@ -169,9 +173,9 @@ Edits are written to the project as you make them, and each action is one Undo s
 Copy and Export produce the same text (a simple JSON object) that can be shared across users and projects.
 It contains values of the 16 steps from -128 to 127 as well as step mode for each.
 
-![LFO Designer edition](/img/screenshots/parts-editor-lfo-designer-edition.png)
+![LFO design window in Edit mode](/img/screenshots/parts-editor-lfo-designer-edition.png)
 
-![LFO Designer](/img/screenshots/parts-editor-lfo-designer.png)
+![LFO design window in View mode](/img/screenshots/parts-editor-lfo-designer.png)
 
 ---
 
@@ -184,7 +188,7 @@ As you move a knob or change a setting, the change is **immediately written to p
 
 - An **unsaved indicator** (asterisk) will appear next to the part name to show that it contains uncommitted changes. Exactly like on the Octatrack.
 
-<img src={require('@site/static/img/screenshots/parts-editor-unsaved.png').default} alt="Unsaved indicator on part tab" style={{width: '56%', display: 'block', margin: '0 auto'}} />
+<img src={require('@site/static/img/screenshots/parts-editor-unsaved.png').default} alt="Unsaved indicator on part tab" style={{width: '50%', display: 'block', margin: '0 auto'}} />
 
 ### 2. Reloading a Part
 Live changes made can easily be discarded; allowing you to return to the last saved state of Part:

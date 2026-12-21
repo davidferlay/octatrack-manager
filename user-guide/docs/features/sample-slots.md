@@ -22,6 +22,8 @@ The Octatrack manages memory in two distinct ways:
 
 The Flex sample slots table displays the available Flex RAM in the toolbar (e.g., **FREE MEM: 57.4 MB**). This reproduces the exact behavior of the Octatrack's free memory indicator displayed in its Flex Sample Slot list menu.
 
+<img src={require('@site/static/img/screenshots/sample-slots-free-mem.png').default} alt="FREE MEM in the Flex slots toolbar" style={{width: '32%', display: 'block', margin: '0 auto'}} />
+
 The total Octatrack RAM is 85.5 MB. The available capacity for Flex samples depends on:
 
 - **Reserved Recorder Buffers:** Each recorder reserves `length × 44100 × 2 channels × bytes_per_sample` bytes. The byte depth is 2 for 16-bit recording or 3 for 24-bit recording.
@@ -29,7 +31,7 @@ The total Octatrack RAM is 85.5 MB. The available capacity for Flex samples depe
 
 The value is displayed with 1 decimal place (for values ≥ 10 MB) or 2 decimal places (for values < 10 MB), using floor truncation (same as Octatrack).
 
-<img src={require('@site/static/img/screenshots/sample-slots-static.png').default} alt="Sample Slots - Static Table" style={{width: '60%', display: 'block', margin: '0 auto'}} />
+![Sample Slots - Static Table](/img/screenshots/sample-slots-static.png)
 
 ---
 
@@ -50,9 +52,9 @@ Every row in the table represents a slot (S1–S128 or F1–F128). The table pro
 | **Loop** | Whether the sample loops: Off, On, or Ping Pong. |
 
 <div style={{display: 'flex', gap: '0.75rem', alignItems: 'flex-start', justifyContent: 'center'}}>
-  <img src={require('@site/static/img/screenshots/sample-slots-hover-compat.png').default} alt="Sample Slots - Hover compat" style={{width: '32%'}} />
-  <img src={require('@site/static/img/screenshots/sample-slots-hover-status.png').default} alt="Sample Slots - Hover status" style={{width: '30%'}} />
-  <img src={require('@site/static/img/screenshots/sample-slots-hover-source.png').default} alt="Sample Slots - Hover source" style={{width: '25%'}} />
+  <img src={require('@site/static/img/screenshots/sample-slots-hover-compat.png').default} alt="Sample Slots - Hover compat" style={{width: '34%'}} />
+  <img src={require('@site/static/img/screenshots/sample-slots-hover-status.png').default} alt="Sample Slots - Hover status" style={{width: '29%'}} />
+  <img src={require('@site/static/img/screenshots/sample-slots-hover-source.png').default} alt="Sample Slots - Hover source" style={{width: '32%'}} />
 </div>
 
 ### Filtering and Sorting
@@ -67,8 +69,8 @@ Additionally, you can also use these advanced features:
 - **Hide Empty:** Toggle the switch to focus only on slots that have a sample assigned.
 - **Search:** Type a name to filter the list instantly.
 <div style={{display: 'flex', gap: '0.75rem', alignItems: 'flex-start', justifyContent: 'center'}}>
-  <img src={require('@site/static/img/screenshots/sample-slots-hide-empty.png').default} alt="Sample Slots - Hide Empty" style={{width: '42%'}} />
-  <img src={require('@site/static/img/screenshots/sample-slots-search-bar.png').default} alt="Sample Slots - Search bar" style={{width: '47%'}} />
+  <img src={require('@site/static/img/screenshots/sample-slots-hide-empty.png').default} alt="Sample Slots - Hide Empty" style={{width: '17%'}} />
+  <img src={require('@site/static/img/screenshots/sample-slots-search-bar.png').default} alt="Sample Slots - Search bar" style={{width: '19%'}} />
 </div>
 
 
@@ -85,8 +87,10 @@ The **Usage** column tells you at a glance whether a slot matters to the project
 
 Click a badge to see the exact locations:
 
-- Machine assignments read **Bank A · Part 1 · T1 · Machine**.
-- Sample locks read **Bank B · Pattern 5 · T3 · Step 12 · Lock**.
+- Machine assignments read **Bank A (1) · Part 1 · T1 · Machine**.
+- Sample locks read **Bank B (2) · Pattern 5 · T3 · Step 12 · Lock**.
+
+<img src={require('@site/static/img/screenshots/sample-slots-usage-popover.png').default} alt="Usage popover of a Flex slot" style={{width: '56%', display: 'block', margin: '0 auto'}} />
 
 The column can be filtered by values: Used (plays), "Referenced, not triggered" and "Unused".
 
@@ -94,7 +98,7 @@ The column can be filtered by values: Used (plays), "Referenced, not triggered" 
 ### Column Preferences
 You can customize which columns are visible. Click the column menu icon in the toolbar to toggle column visibility. These preferences are remembered across sessions.
 
-<img src={require('@site/static/img/screenshots/sample-slots-flex-filters-bis-col-selec.png').default} alt="Sample Slots - Column selector" style={{width: '50%', display: 'block', margin: '0 auto'}} />
+<img src={require('@site/static/img/screenshots/sample-slots-flex-filters-bis-col-selec.png').default} alt="Sample Slots - Column selector" style={{width: '18%', display: 'block', margin: '0 auto'}} />
 
 ### Playback
 
@@ -125,7 +129,7 @@ All slot-editing actions require **Edit mode** (toggle in the project header, or
 
 Whenever you enter Edit mode, Octatrack Manager first backs up the project files it is about to modify.
 
-<img src={require('@site/static/img/screenshots/sample-slots-edit-mode-toggle.png').default} alt="View / Edit mode toggle" style={{width: '50%', display: 'block', margin: '0 auto'}} />
+<img src={require('@site/static/img/screenshots/sample-slots-edit-mode-toggle.png').default} alt="View / Edit mode toggle" style={{width: '42%', display: 'block', margin: '0 auto'}} />
 
 ### The Audio Pool pane
 
@@ -144,8 +148,8 @@ When a project belongs to a Set that has an `AUDIO/` pool, an **Audio Pool toggl
 - **Open the full page:** Click the second top left icon to nevigate to the complete [Audio Pool](audio-pool.md) page of current Set. Once there, click the **Back to project** button (top left corner) to go back to the project you came from.
 
 <div style={{display: 'flex', gap: '0.75rem', alignItems: 'flex-start', justifyContent: 'center'}}>
-  <img src={require('@site/static/img/screenshots/sample-slots-open-pool-page.png').default} alt="Open the Audio Pool page for this Set" style={{width: '36%'}} />
-  <img src={require('@site/static/img/screenshots/sample-slots-back-to-project.png').default} alt="Back to project button" style={{width: '45%'}} />
+  <img src={require('@site/static/img/screenshots/sample-slots-open-pool-page.png').default} alt="Open the Audio Pool page for this Set" style={{width: '39%'}} />
+  <img src={require('@site/static/img/screenshots/sample-slots-back-to-project.png').default} alt="Back to project button" style={{width: '52%'}} />
 </div>
 
 ### Assigning samples to slots
@@ -167,7 +171,7 @@ A Transfers panel tracks the progress of these copies and conversions, similar t
 
 ![Audio Pool item right-click menu](/img/screenshots/sample-slots-pool-menu.png)
 
-<img src={require('@site/static/img/screenshots/sample-slots-slot-menu-empty.png').default} alt="Right-click menu on an empty slot" style={{width: '70%', display: 'block', margin: '0 auto'}} />
+<img src={require('@site/static/img/screenshots/sample-slots-slot-menu-empty.png').default} alt="Right-click menu on an empty slot" style={{width: '59%', display: 'block', margin: '0 auto'}} />
 
 A sample assigned to an **empty** slot will take on default attribute values (gain, timestretch, trig quantization, loop mode and trim length). However, assigning a sample onto a **filled** slot only swaps the sample path and keep any existing attributes.
 
@@ -175,7 +179,7 @@ A sample assigned to an **empty** slot will take on default attribute values (ga
 
 Right-click to any slot (in Edit mode) for operations:
 
-![Right-click menu on a filled slot](/img/screenshots/sample-slots-slot-menu.png)
+<img src={require('@site/static/img/screenshots/sample-slots-slot-menu.png').default} alt="Right-click menu on a filled slot" style={{width: '59%', display: 'block', margin: '0 auto'}} />
 
 - **Copy slot** - remembers the slot, or the slots of the selection it is part of (empty ones are left out). Also <kbd>Ctrl</kbd> + <kbd>C</kbd>.
 - **Paste slot (sample & attributes)** - turns the slot into a copy of the copied one: its sample and all its attributes (gain, timestretch, loop, trig quantization, trim, loop point, slices). Also <kbd>Ctrl</kbd> + <kbd>V</kbd>.

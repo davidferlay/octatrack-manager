@@ -61,8 +61,12 @@ Each location shows its name, its path, how many Sets it holds and where it was 
 
 Each Set shows how many projects it holds and whether its Audio Pool has samples (✓ Audio Pool) or not (✗ Audio Pool). Expand a Set to see its Audio Pool card, which opens the [Audio Pool](./audio-pool.md), followed by its projects.
 
+![A location with its Local Copy and Sets badges, and an expanded Set with its Audio Pool and project count badges](/img/screenshots/discovery-location-set.png)
+
 ### Individual Projects
 Projects found outside a Set are listed here, grouped by the folder they are in.
+
+![Individual Projects, grouped by folder](/img/screenshots/discovery-individual-projects.png)
 
 They can be opened and edited like any other, but because they are not part of a Set they have no Audio Pool, so features related to Audio Pool management are not available.
 
@@ -80,6 +84,8 @@ To open a project and start working:
 ## Bookmarking Projects
 
 Projects you keep coming back to can be pinned to the top of the page.
+
+![Bookmarked Projects section, each card naming its Set](/img/screenshots/discovery-bookmarks.png)
 
 - Right-click a project card and choose **Bookmark**. A **Bookmarked Projects** section appears above the scan results, with a card per bookmark naming the Set it belongs to.
 - Right-click a bookmarked card and choose **Unbookmark** to remove it.

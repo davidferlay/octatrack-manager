@@ -13,7 +13,12 @@ The Undo and Redo buttons sit in the project header, beside the View/Edit toggle
 
 - Hovering a button names what it would do, for example "Undo: Change scene 3" or "Redo: Save part 2".
 - A button is greyed out when there is nothing to undo or redo in this project.
-- After each step, the save status in the header says what was undone or redone.
+- After each step, the save status in the header reads Undone or Redone.
+
+<div style={{display: 'flex', gap: '0.75rem', alignItems: 'flex-start', justifyContent: 'center'}}>
+  <img src={require('@site/static/img/screenshots/undo-redo-tooltip.png').default} alt="Undo button tooltip" style={{width: '31%'}} />
+  <img src={require('@site/static/img/screenshots/undo-redo-undone.png').default} alt="Save status after an undo" style={{width: '33%'}} />
+</div>
 
 The editors re-read the project after an undo or redo, so what is on screen always matches the files. The tab, view and selection you were on are kept.
 
@@ -40,7 +45,7 @@ Pinning and unpinning values are not on the list: they only change what the next
 
 ## What cannot be undone
 
-Tools operations (Copy Banks, Parts, Scenes, Patterns, Tracks and Sample Slots, Clear Project, Fix Missing Samples, Fix Incompatible Samples, Purge Unused Samples) and Audio Pool file transfers are not on the list. Rely on [automatic backups](../getting-started/quick-start.md#automatic-backups) for those. Clearing sample slots with Clear Project is the one exception: it can be undone.
+Tools operations (Copy Banks, Parts, Scenes, Patterns, Tracks and Sample Slots, Clear Project, Fix Missing Samples, Fix Incompatible Samples, Purge Unused Samples) and Audio Pool file transfers are not on the list. Rely on [automatic backups](../getting-started/quick-start.md#automatic-backups) for those. Clearing sample slots with Clear Project is the one exception: it can be undone (see [Clear Project](./clear-project.md#sample-slots)).
 
 ## How the history works
 

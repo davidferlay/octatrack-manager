@@ -15,9 +15,9 @@ All commands run from the `user-guide/` directory:
 
 ## Image Sizing in Documentation
 
-### Full-app screenshots (2940px native @2x)
+### Full-app screenshots (2724px native @2x)
 
-These display at 100% container width via standard markdown syntax. No special sizing needed:
+Full-app screenshots are taken of the app window at 1362x854 points, which a Retina display captures as 2724x1708 px. They display at 100% container width via standard markdown syntax. No special sizing needed:
 
 ```md
 ![Alt text](/img/screenshots/full-app-screenshot.png)
@@ -27,9 +27,9 @@ These display at 100% container width via standard markdown syntax. No special s
 
 Cropped screenshots must be explicitly sized so their UI elements appear at the **same visual scale** as in full-app screenshots.
 
-**Formula:** `width = native_px / 2940 * 100%`, then multiply by **1.6** to keep them readable.
+**Formula:** `width = native_px / 2724 * 100%`, then multiply by **1.6** to keep them readable (capped at 100%).
 
-For example, a 1070px-wide crop: `1070 / 2940 * 100 * 1.6 ≈ 58%`
+For example, a 1070px-wide crop: `1070 / 2724 * 100 * 1.6 ≈ 63%`
 
 Use `<img>` with `require()` and percentage-based `style`. Center with `display: block` + `margin: 0 auto`:
 
@@ -37,7 +37,7 @@ Use `<img>` with `require()` and percentage-based `style`. Center with `display:
 <img
   src={require('@site/static/img/screenshots/cropped-screenshot.png').default}
   alt="Description"
-  style={{width: '58%', display: 'block', margin: '0 auto'}}
+  style={{width: '63%', display: 'block', margin: '0 auto'}}
 />
 ```
 
@@ -45,13 +45,13 @@ Use `<img>` with `require()` and percentage-based `style`. Center with `display:
 
 | Native width | Display % | Examples |
 |-------------|-----------|---------|
-| ~650–700px  | 37–38%    | hover tooltips, file browser |
-| ~740px      | 40%       | slot selectors (side-by-side, no centering) |
-| ~850px      | 46%       | column filter popups |
-| ~900–930px  | 50%       | toolbar sections, save/reload buttons |
-| ~950–1000px | 52–54%    | status indicators, hide-empty toggles |
-| ~1050–1080px| 58–60%    | search bars, warning dialogs |
-| ~1150–1190px| 62–64%    | copy buttons, confirmation modals, toggles |
+| ~300px      | 18%       | hide-empty toggle, search bar, column selector button |
+| ~650–700px  | 38–41%    | hover tooltips, file browser |
+| ~800px      | 47%       | slot selectors (side-by-side, no centering) |
+| ~850px      | 50%       | column filter popups, save/reload buttons |
+| ~950–1000px | 56–59%    | confirmation modals, slot menus, warning dialogs |
+| ~1050–1080px| 62–63%    | Audio Pool card |
+| ~1150–1190px| 68–70%    | copy buttons |
 
 ### Inline icon-sized screenshots
 
@@ -72,5 +72,7 @@ Use `44px` height for standard button captures.
 
 - **Always use `require('@site/static/...')`** — bare paths like `/img/...` break in dev server due to `baseUrl: '/octatrack-manager/'`.
 - Standard markdown `![alt](path)` automatically handles `baseUrl`; raw `<img src="...">` does not.
-- **Side-by-side images** (e.g., One/Range mode): use `style={{width: '40%'}}` without centering so they sit next to each other.
+- Markdown `![alt](path)` always renders at 100% width, so use it only for full-app screenshots and for crops whose formula width reaches 100% (about 1700px native or wider). A narrower crop written with markdown syntax is shown enlarged; use the `<img>` form with the formula width instead.
+- The space below a standalone `<img>` (or a `<div>` of side-by-side images) comes from a rule in `src/css/custom.css`: MDX does not wrap such an image in a `<p>`, and the inline `margin: 0 auto` would otherwise leave no gap before the next paragraph, list or admonition. Keep `margin: '0 auto'` in the inline style; do not add `<br />` or extra blank lines.
+- **Side-by-side images** (e.g., One/Range mode): use the formula width without centering so they sit next to each other. If the widths of one row add up to more than about 95%, scale them down together so the row stays on one line.
 - Run `npm run build` to verify all images resolve correctly after changes.

@@ -19,7 +19,7 @@ sidebar_position: 13
 
 The source pane has its own project selector, defaulting to the project you are viewing. Point it at another project to copy out of a project without opening it. It is the same picker as the destination one - see [Copy Banks](./copy-bank.md#choosing-the-source-and-destination-projects) for what it lists and how to browse for a project it does not know about.
 
-<img src={require('@site/static/img/screenshots/tools-copy-sample-slots-source-one.png').default} alt="Copy Sample Slots - One mode" style={{width: '40%'}} /> <img src={require('@site/static/img/screenshots/tools-copy-sample-slots-source-range.png').default} alt="Copy Sample Slots - Range mode" style={{width: '40%'}} />
+<img src={require('@site/static/img/screenshots/tools-copy-sample-slots-source-one.png').default} alt="Copy Sample Slots - One mode" style={{width: '47%'}} /> <img src={require('@site/static/img/screenshots/tools-copy-sample-slots-source-range.png').default} alt="Copy Sample Slots - Range mode" style={{width: '47%'}} />
 
 ---
 

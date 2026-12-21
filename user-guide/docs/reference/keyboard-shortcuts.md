@@ -6,7 +6,9 @@ sidebar_position: 1
 
 Octatrack Manager is designed for intuitivity. While you can use your mouse for everything, many tasks can also be performed with keyboard shortcuts.
 
-The accessibility icon at the top right of every page (or <kbd>?</kbd>) opens the Shortcuts & zoom window: the shortcuts of the page you are on, then the ones that work everywhere, with the interface zoom at the top. Change the zoom there with the - and + buttons, and go back to 100% with the reset button.
+The accessibility icon <img src={require('@site/static/img/screenshots/project-details-menu-shortcuts.png').default} alt="Shortcuts & zoom button" style={{height: '34px', verticalAlign: 'middle'}} /> at the top right of every page (or <kbd>?</kbd>) opens the Shortcuts & zoom window: the shortcuts of the page you are on, then the ones that work everywhere, with the interface zoom at the top. Change the zoom there with the - and + buttons, and go back to 100% with the reset button.
+
+![Shortcuts & zoom window, opened from the Parts tab](/img/screenshots/shortcuts-window.png)
 
 ## Universal Navigation
 

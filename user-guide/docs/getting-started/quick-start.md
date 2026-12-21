@@ -202,7 +202,7 @@ This means you can always revert changes by copying the backed-up files back int
 | Edit mode toggle (in header)| Current bank file and `project.work` |
 
 
-<img src={require('@site/static/img/screenshots/project-backup-files.png').default} alt="Automated backups" style={{width: '38%', display: 'block', margin: '0 auto'}} />
+<img src={require('@site/static/img/screenshots/project-backup-files.png').default} alt="Automated backups" style={{width: '41%', display: 'block', margin: '0 auto'}} />
 
 
 :::tip

@@ -33,31 +33,36 @@ The scan checks whether a file conforms to Elektron's specification, not whether
 
 The review screen carries the same information per file in a Reason column.
 
+<img src={require('@site/static/img/screenshots/audio-pool-compat-badges.png').default} alt="Compat badges in the Audio Pool" style={{width: '80%', display: 'block', margin: '0 auto'}} />
+
 ---
 
 ## Health Indicators
 
 Both scopes are scanned automatically in the background, when opening either:
 
-- **Audio Pool page:**
-- **Project's Flex/Static tabs:**
-
+- **Audio Pool page:** in the toolbar above the file list, next to the file count.
+- **Project's Flex/Static tabs:** in the toolbar above the slot table, next to the slot count.
 
 Once the scan is complete, a health glyph appears. It can either indicate:
 - The number of incompatible files found
     - Click it to go to **Fix Incompatible Samples** for that scope
 - Or a green check if all audio files are playable by the Octatrack
 
+<img src={require('@site/static/img/screenshots/audio-pool-health-incompatible.png').default} alt="Health glyph with 4 incompatible files" style={{width: '65%', display: 'block', margin: '0 auto'}} />
+
+<img src={require('@site/static/img/screenshots/audio-pool-health-ok.png').default} alt="Health glyph when every file is playable" style={{width: '38%', display: 'block', margin: '0 auto'}} />
+
 
 Rescanning can be re-triggered fresh by clicking on:
 - **Refresh file lists** in top right corner of Audio Pool page
-- **Refresh project** (in top right corner of project page
+- **Refresh project** (in top right corner of project page)
 
 ---
 
 ## Fixing a single file
 
-Specific audio files can  be converted specifically using the right-click contextual menu operation "*Convert to Octatrack format*":
+Specific audio files can be converted specifically using the right-click contextual menu operation "*Convert to Octatrack format*":
 - **In the Audio Pool** (pane or page): Right-click a file whose **Compat** badge isn't a happy smiley.
 - **On a sample slot** (Flex/Static tab): Toggle on Edit mode and right-click a slot referencing an incompatible file.
 
@@ -75,9 +80,29 @@ Opened from the **Audio Pool**:
 
 - Option "**Include all projects of Set**" can be enabled to include incompatible files found in any project's own directory, not just Audio Pool.
 
+![Fix Incompatible Samples - Audio Pool](/img/screenshots/tools-fix-incompatible-pool.png)
+
 Opened from a **project**:
 
-- Option "**Include un-referenced samples of project**" can be enblaed to also include files found in the project's own directory that aren't assigned to any Sample Slot.
+- Option "**Include un-referenced samples of project**" can be enabled to also include files found in the project's own directory that aren't assigned to any Sample Slot.
+
+![Fix Incompatible Samples - project with nothing to fix](/img/screenshots/tools-fix-incompatible-project.png)
+
+### Reviewing and applying
+
+With Review before applying changes checked, Execute opens the list of planned changes: one row per file, with its Reason and the conversion it gets. Apply Changes starts the conversion.
+
+![Fix Incompatible Samples - Review planned changes](/img/screenshots/tools-fix-incompatible-review.png)
+
+Right-click a row to open the file's folder or copy its path:
+
+<img src={require('@site/static/img/screenshots/tools-fix-incompatible-row-menu.png').default} alt="Review row menu" style={{width: '65%', display: 'block', margin: '0 auto'}} />
+
+When the run ends, a summary gives the number of files converted, and the Status panel comes back with a green 0:
+
+<img src={require('@site/static/img/screenshots/tools-fix-incompatible-done.png').default} alt="Files converted" style={{width: '66%', display: 'block', margin: '0 auto'}} />
+
+<img src={require('@site/static/img/screenshots/tools-fix-incompatible-ok.png').default} alt="Nothing left to fix" style={{width: '61%', display: 'block', margin: '0 auto'}} />
 
 ---
 

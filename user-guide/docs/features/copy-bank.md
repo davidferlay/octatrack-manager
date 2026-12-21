@@ -79,11 +79,11 @@ Controls which sample slots are included:
 <img
   src={require('@site/static/img/screenshots/tools-copy-bank-scope-used.png').default}
   alt="Sample Scope set to Used by bank"
-  style={{width: '40%'}}
+  style={{width: '48%'}}
 /><img
   src={require('@site/static/img/screenshots/tools-copy-bank-scope-all.png').default}
   alt="Sample Scope set to All assigned"
-  style={{width: '40%'}}
+  style={{width: '48%'}}
 />
 </div>
 
@@ -100,7 +100,7 @@ Controls how audio files are handled at the destination:
 <img
   src={require('@site/static/img/screenshots/tools-copy-bank-audio-files.png').default}
   alt="Audio Files options"
-  style={{width: '47%', display: 'block', margin: '0 auto'}}
+  style={{width: '48%', display: 'block', margin: '0 auto'}}
 />
 
 ### Slot Placement
@@ -115,7 +115,7 @@ Controls where copied samples are placed in the destination's slot list:
 <img
   src={require('@site/static/img/screenshots/tools-copy-bank-slot-placement.png').default}
   alt="Slot Placement options"
-  style={{width: '47%', display: 'block', margin: '0 auto'}}
+  style={{width: '48%', display: 'block', margin: '0 auto'}}
 />
 
 ### Slot Validation
@@ -138,11 +138,11 @@ Before executing, the app validates the destination project against every select
 <img
   src={require('@site/static/img/screenshots/tools-copy-bank-validation-slots.png').default}
   alt="Validation warning: not enough free slots"
-  style={{width: '46%'}}
+  style={{width: '47%'}}
 /><img
   src={require('@site/static/img/screenshots/tools-copy-bank-validation-missing.png').default}
   alt="Validation warning: missing audio files in source project"
-  style={{width: '48%'}}
+  style={{width: '47%'}}
 />
 </div>
 
@@ -151,7 +151,7 @@ Before executing, the app validates the destination project against every select
 <img
   src={require('@site/static/img/screenshots/tools-copy-bank-validation-ram.png').default}
   alt="Validation error: not enough Flex RAM"
-  style={{width: '45%', display: 'block', margin: '0 auto'}}
+  style={{width: '48%', display: 'block', margin: '0 auto'}}
 />
 
 ### Automatic Remapping

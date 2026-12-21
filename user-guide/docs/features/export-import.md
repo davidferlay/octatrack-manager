@@ -37,6 +37,8 @@ Project-level data stays behind:
 4. Choose Zip Yes or No. It starts at No and is remembered too.
 5. Execute.
 
+![Export / Import - Export of bank A](/img/screenshots/tools-export.png)
+
 One package is created per bank, so exporting three banks gives three packages.
 
 If some audio files the bank uses are missing from disk, a warning says so. The export still runs; the missing files are simply absent from the package.
@@ -68,10 +70,18 @@ For example `TECHNO5r_C_24Nov2026-233012`. The name is at most 32 characters; wh
    - Stack from first: samples are placed in the first free slots, one after another
 5. Execute and confirm. The confirmation names the banks that will be replaced.
 
+![Export / Import - Import of a package into bank A](/img/screenshots/tools-import.png)
+
+With a package and a regular project opened together, the project gets its Banks to import picker, and the destination is locked to two consecutive banks:
+
+![Export / Import - Import of a package and a project](/img/screenshots/tools-import-project.png)
+
+<img src={require('@site/static/img/screenshots/tools-import-confirm.png').default} alt="Import confirmation" style={{width: '57%', display: 'block', margin: '0 auto'}} />
+
 Importing reads bank A of a package, or the banks picked in a regular project, and each replaces its destination bank completely. A bank counts as empty when its file is identical to most of the project's other bank files, which is how untouched banks look.
 
 :::warning
-Tools operations cannot be undone. Before anything is written, the app automatically backs up the files it is about to change (see [Automatic Backups](../getting-started/quick-start.md#automatic-backups)), so the previous state can be restored by hand from the project directory.
+An import cannot be undone in the app. Before anything is written, the app automatically backs up the files it is about to change (see [Automatic Backups](../getting-started/quick-start.md#automatic-backups)), so the previous state can be restored by hand from the project directory.
 :::
 
 ## Samples on import

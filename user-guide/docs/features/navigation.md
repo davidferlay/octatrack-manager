@@ -46,7 +46,7 @@ In the **Parts** tab, you can navigate between the four snapshots (kits) availab
 - Click on the **Part 1**, **Part 2**, **Part 3**, or **Part 4** tabs within a bank.
 - The interface updates instantly to show the sound design settings (Machine, LFO, Amp, FX) for all tracks in that part.
 
-![Project details part selector](/img/screenshots/parts-editor-part-selector.png)
+<img src={require('@site/static/img/screenshots/parts-editor-part-selector.png').default} alt="Project details part selector" style={{width: '50%', display: 'block', margin: '0 auto'}} />
 
 
 ---

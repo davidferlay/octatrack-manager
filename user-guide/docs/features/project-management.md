@@ -11,20 +11,20 @@ Manage Octatrack projects and Sets directly from Projects List — create, copy,
 
 Right-click to access management actions depending on the target:
 
-- **On a project card:** Copy, Rename, Open in File Manager, Delete.
+- **On a project card:** Bookmark (or Unbookmark), Copy, Rename, Open in File Manager, Copy path to clipboard, Delete.
 
 <img
   src={require('@site/static/img/screenshots/manage-context-menu-project.png').default}
   alt="Project card context menu"
-  style={{width: '57%', display: 'block', margin: '0 auto'}}
+  style={{width: '32%', display: 'block', margin: '0 auto'}}
 />
 
-- **On a Set header or grid background:** Copy Set, Rename Set, New Project, Paste Project (when a project has been copied), Open in File Manager, Delete Set.
+- **On a Set header or grid background:** Copy Set, Rename Set, New Project, Paste Project (when a project has been copied), Open in File Manager, Copy path to clipboard, Delete Set.
 
 <img
   src={require('@site/static/img/screenshots/manage-context-menu-set.png').default}
   alt="Set header context menu"
-  style={{width: '55%', display: 'block', margin: '0 auto'}}
+  style={{width: '48%', display: 'block', margin: '0 auto'}}
 />
 
 - **On a location header or background:** New Set, Paste Set (when a set has been copied), Open in File Manager.
@@ -32,7 +32,7 @@ Right-click to access management actions depending on the target:
 <img
   src={require('@site/static/img/screenshots/manage-context-menu-location.png').default}
   alt="Location header context menu"
-  style={{width: '71%', display: 'block', margin: '0 auto'}}
+  style={{width: '49%', display: 'block', margin: '0 auto'}}
 />
 
 ## Naming Rules
@@ -58,7 +58,7 @@ Click the **+** card at the end of any Set's grid, or right-click a Set header a
 <img
   src={require('@site/static/img/screenshots/manage-create-project.png').default}
   alt="New Project dialog with allowed characters"
-  style={{width: '100%', display: 'block', margin: '0 auto'}}
+  style={{width: '95%', display: 'block', margin: '0 auto'}}
 />
 
 A new project is created with a default `project.work` and 16 empty `bank01.work` … `bank16.work` files, ready to load on the device.
@@ -80,7 +80,7 @@ The pasted copy is renamed `_2`, `_3`, … if the name is already taken in the d
 <img
   src={require('@site/static/img/screenshots/manage-rename-project.png').default}
   alt="Rename Project dialog"
-  style={{width: '77%', display: 'block', margin: '0 auto'}}
+  style={{width: '56%', display: 'block', margin: '0 auto'}}
 />
 
 ### Moving a Project
@@ -98,7 +98,7 @@ A confirmation dialog appears — delete is destructive and cannot be undone. Ca
 <img
   src={require('@site/static/img/screenshots/manage-delete-project.png').default}
   alt="Delete Project confirmation dialog"
-  style={{width: '79%', display: 'block', margin: '0 auto'}}
+  style={{width: '56%', display: 'block', margin: '0 auto'}}
 />
 
 ## Set Operations
@@ -110,7 +110,7 @@ Right-click a **location header** → **New Set**, or click the **+** button in 
 <img
   src={require('@site/static/img/screenshots/manage-create-set.png').default}
   alt="New Set dialog"
-  style={{width: '75%', display: 'block', margin: '0 auto'}}
+  style={{width: '56%', display: 'block', margin: '0 auto'}}
 />
 
 ### Copying a Set
@@ -129,7 +129,7 @@ Right-click a Set header → **Rename Set**. Type the new name and press Enter t
 <img
   src={require('@site/static/img/screenshots/manage-rename-set.png').default}
   alt="Rename Set dialog"
-  style={{width: '82%', display: 'block', margin: '0 auto'}}
+  style={{width: '56%', display: 'block', margin: '0 auto'}}
 />
 
 ### Moving a Set
@@ -147,7 +147,7 @@ A confirmation dialog appears — this deletes the Set and all its projects. Thi
 <img
   src={require('@site/static/img/screenshots/manage-delete-set.png').default}
   alt="Delete Set confirmation dialog"
-  style={{width: '81%', display: 'block', margin: '0 auto'}}
+  style={{width: '56%', display: 'block', margin: '0 auto'}}
 />
 
 ## Limits

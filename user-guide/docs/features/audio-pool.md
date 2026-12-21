@@ -15,7 +15,7 @@ Octatrack Manager provides an interface for browsing, managing, importing and co
 
 Access the Audio Pool of a Set from the **Home Page** by clicking the **Audio Pool** card within any Set:
 
-<img src={require('@site/static/img/screenshots/project-discovery-audio-pool.png').default} alt="Audio Pool interface" style={{width: '58%', display: 'block', margin: '0 auto'}} />
+<img src={require('@site/static/img/screenshots/project-discovery-audio-pool.png').default} alt="Audio Pool interface" style={{width: '62%', display: 'block', margin: '0 auto'}} />
 
 
 ### Right Panel: Your Audio Pool
@@ -23,11 +23,15 @@ This shows the contents of your `AUDIO/` directory. You can:
 - **Navigate:** Double-click a folder to enter it. Click the breadcrumb to go back up.
 - **Create Folders:** Click **+ New Folder** to organize your library.
 - **Inspect Metadata:** Every audio file shows its sample rate, bit depth, and number of channels and size.
-- **Check Compatibility:** The **Compat** column shows the same face icons as the Octatrack's sample browser — a smiley for playable files, a straight face for a wrong sample rate, and **??** for audio formats the device cannot play (MP3, FLAC, OGG, M4A) as well as for a WAV or AIFF whose header cannot be parsed. Non-audio files get no badge. See [Fixing Incompatible Files](#fixing-incompatible-files).
-- **See Cross-Project Usage:** The **Usage** column shows, for each pool file, whether any project in the Set actually uses it — the same blue **✓ N** / gray **○ N** badges as the [Sample Slots Usage column](sample-slots.md#slot-usage). Click a badge to open a popover listing every usage, each prefixed with the project that references it (e.g. "ProjectA · Bank A · Part 1 · T1 · Machine"). Each project name in that list is a link - click it to open that project directly. The project page then shows a "Back to Audio Pool" button (top left, also on Escape) to come back here, mirroring the "Back to project" button you get when opening this page from a project's Audio Pool pane. The column can be sorted and filtered by Used / Referenced / Unused, just like on the Sample Slots tabs. Hover the column header for a reminder that this view spans **every project of the Set** — the [Audio Pool pane](sample-slots.md#the-audio-pool-pane) inside a project only shows that one project's own usage of a file, not the whole Set's.
+- **Check Compatibility:** The **Compat** column shows the same face icons as the Octatrack's sample browser — a smiley for playable files, a straight face for a wrong sample rate, a sad face for an unsupported bit depth, and **??** for audio formats the device cannot play (MP3, FLAC, OGG, M4A) as well as for a WAV or AIFF whose header cannot be parsed. Non-audio files get no badge. See [Fixing Incompatible Files](#fixing-incompatible-files).
+- **See Cross-Project Usage:** The **Usage** column shows, for each pool file, whether any project in the Set actually uses it — the same blue **✓ N** / gray **○ N** badges as the [Sample Slots Usage column](sample-slots.md#slot-usage). Click a badge to open a popover listing every usage, each prefixed with the project that references it (e.g. "ProjectA · Bank A (1) · Part 1 · T1 · Machine"). Each project name in that list is a link - click it to open that project directly. The project page then shows a "Back to Audio Pool" button (top left, also on Escape) to come back here, mirroring the "Back to project" button you get when opening this page from a project's Audio Pool pane. The column can be sorted and filtered by Used / Referenced / Unused, just like on the Sample Slots tabs. Hover the column header for a reminder that this view spans **every project of the Set** — the [Audio Pool pane](sample-slots.md#the-audio-pool-pane) inside a project only shows that one project's own usage of a file, not the whole Set's.
 - **Filter and Sort:** Use the toolbar to filter by name, bit depth, sample rate, or audio format.
 - **Search recursively:** Typing in the search box matches files and folders in the current directory and all of its subfolders (a spinner shows while deep folders are scanned).
 - Location is remembered: the directory you are browsing is shared with a project's [Audio Pool pane](sample-slots.md#the-audio-pool-pane) for the rest of the session, so moving between the two (in either direction) keeps you where you were instead of dropping you back at `AUDIO/`.
+
+<img src={require('@site/static/img/screenshots/audio-pool-compat-badges.png').default} alt="Compat badges and health glyph" style={{width: '80%', display: 'block', margin: '0 auto'}} />
+
+<img src={require('@site/static/img/screenshots/audio-pool-usage-popover.png').default} alt="Usage popover listing every project that plays a pool file" style={{width: '79%', display: 'block', margin: '0 auto'}} />
 
 ### Left Panel: Your Computer
 - This is a standard file browser that lets you explore your local hard drives to find samples you want to add to your Set.
@@ -45,9 +49,9 @@ Samples can be imported to Audio Pool in several ways:
 
 ![Dragging a file from the Browser pane onto the Audio Pool](/img/screenshots/audio-pool-drag-drop.png)
 
-<img src={require('@site/static/img/screenshots/audio-pool-copy-button.png').default} alt="Copy selected Audio files from button" style={{width: '64%', display: 'block', margin: '0 auto'}} />
+<img src={require('@site/static/img/screenshots/audio-pool-copy-button.png').default} alt="Copy selected Audio files from button" style={{width: '68%', display: 'block', margin: '0 auto'}} />
 
-<img src={require('@site/static/img/screenshots/audio-pool-copy-menu.png').default} alt="Copy selected Audio files from contextual menu" style={{width: '62%', display: 'block', margin: '0 auto'}} />
+<img src={require('@site/static/img/screenshots/audio-pool-copy-menu.png').default} alt="Copy selected Audio files from contextual menu" style={{width: '79%', display: 'block', margin: '0 auto'}} />
 
 ---
 
@@ -75,12 +79,14 @@ A progress bar appears for every file, showing the current stage of the transfer
 
 ## Managing Conflicts
 
-If you try to add a file with the same name as one that already exists in your pool, a conflict dialog will appear. You can choose to:
+If you try to add a file with the same name as one that already exists in the destination folder, a conflict dialog will appear. You can choose to:
 - **Overwrite:** Replace the old file with the new one.
 - **Skip:** Keep the old file and don't import the new one.
-- **Apply to All:** Use your choice for all subsequent conflicts in the current batch.
+- **Cancel Import:** Stop the import.
 
-<img src={require('@site/static/img/screenshots/audio-pool-confirmation.png').default} alt="File conflict confirmation modal" style={{width: '64%', display: 'block', margin: '0 auto'}} />
+When several files of the batch conflict, the dialog also offers **Overwrite All (N)** and **Skip All (N)**, which apply that choice to the N remaining conflicting files.
+
+<img src={require('@site/static/img/screenshots/audio-pool-confirmation.png').default} alt="File conflict confirmation modal" style={{width: '57%', display: 'block', margin: '0 auto'}} />
 
 ---
 
@@ -149,7 +155,7 @@ An audio player is available the bottom of the page. Select an item from either 
 - Click **AUTO** or use <kbd>Shift</kbd> + <kbd>Enter</kbd>) to toggle auto playback when selecting a file.
 - Press <kbd>B</kbd> to show or hide the left (Browse) panel.
 
-![Audio player at the bottom of the Audio Pool page](/img/screenshots/audio-pool-playback.png)
+<img src={require('@site/static/img/screenshots/audio-pool-playback.png').default} alt="Audio player at the bottom of the Audio Pool page" style={{width: '80%', display: 'block', margin: '0 auto'}} />
 
 Common audio formats are supported: WAV, AIFF, FLAC, MP3, OGG/Opus, and M4A/AAC.
 

@@ -32,10 +32,16 @@ The **Trigs** control next to the bank selector picks which trigs are displayed:
 - **All:** Both, on the same grid, so a recorder trig sits next to the steps that play back what it records.
 - **Rec:** Recorder trigs only, on their own grid, as on the Octatrack itself.
 
+![Patterns - Rec trigs only](/img/screenshots/patterns-trigs-rec.png)
+
 In **All**, the **Rec trigs** control picks where the recorder trigs go:
 
 - **Rows:** A thin row above each row of steps, so the two kinds of trig stay apart but line up step by step.
 - **Merged:** Inside the steps, above the track trig indicators. A step holding only a recorder trig gets a red border.
+
+![Patterns - Rec trigs in rows](/img/screenshots/patterns-rec-rows.png)
+
+![Patterns - Rec trigs merged](/img/screenshots/patterns-rec-merged.png)
 
 With **Hide empty** off, the selected trigs are always displayed, even when there are none. With **Hide empty** on, the recorder trigs of a track that has none are left out (the rec rows of **All** and the grid of **Rec**), and a pattern vanishes entirely when nothing is left to display. A track holding only recorder trigs still shows in **All**.
 
@@ -57,6 +63,10 @@ With every trig type, lock and modifier displayed at once, busy patterns can get
 - **Global filter:** The **Show:** chip row at the top of the tab lists every indicator:
     - Click a chip to hide or show that indicator in all patterns
     - Use **All** / **None** to toggle everything at once
+    - A chip is dimmed and cannot be clicked when the displayed bank, patterns and tracks hold no such indicator, or when the **Trigs** view does not display it
+
+<img src={require('@site/static/img/screenshots/patterns-filter-chips.png').default} style={{width: '87%', display: 'block', margin: '0 auto'}} />
+
 - **Per-pattern filter:** The legend badges below each pattern grid are clickable too:
     - Clicking one hides that indicator in **that pattern only** (click again to restore)
 
