@@ -11,57 +11,60 @@ The Home page is your starting point for browsing and organizing your Octatrack 
 
 ## Finding Your Projects
 
-When you open Octatrack Manager, the first step is to locate your projects. You can do this in two ways:
+There are two ways to find your projects:
 
 ### 1. Automatic Scanning
-Click Scan for Projects to search your system. The app searches:
+Click Scan for Projects. The app looks in:
 
-- Drives: every mounted drive except the system one, so CF cards in a reader, USB sticks and external disks. System mount points (`/`, `/home`, `/boot`, `/usr`, `/var`, `/System`, `/Library`...) and, on Windows, the system drive (usually `C:`) are skipped
-- Home folders: `Documents`, `Music`, `Desktop` and `Downloads` in your home folder
-- Octatrack folders: a folder named `octatrack`, `Octatrack` or `OCTATRACK` directly in your home folder
+- Connected drives: CF cards, USB sticks and external disks
+- Your `Documents`, `Music`, `Desktop` and `Downloads` folders
+- An `Octatrack` folder in your home folder
 
-Each of these is searched up to three folder levels down: see [How Sets and Projects Are Recognized](#how-sets-and-projects-are-recognized).
+It looks up to three folders deep in each of them.
 
 ### 2. Manual Browsing
-If your projects are stored somewhere else (e.g. a backup folder or a cloud-synced folder):
+If your projects are stored somewhere else (e.g. a backup or cloud-synced folder):
 1. Click Browse...
-2. Select the folder you want to scan
-3. The app searches that folder up to three levels down and adds the Sets and projects it finds to the list. A location already in the list is kept as it is
+2. Select the folder
+3. The Sets and projects it holds are added to the list
 
 ### Refreshing the Results
-If you insert a CF card or move files while the app is open, click Scan for Projects again: a new scan replaces the list.
+Inserted a CF card or moved files while the app is open? Click Scan for Projects again.
 
-The Refresh (↻) button in the header clears the list, along with the sample usage the app had cached for each Audio Pool, but does not scan again by itself. Use it before Browse..., which adds to the list rather than replacing it. Bookmarked projects stay.
+The Refresh (↻) button only clears the list, which is handy before browsing to another folder.
 
 ---
 
 ## Navigating the Results
 
-Results come in two sections: Locations, holding your Sets and their projects, and Individual Projects, for projects that are not part of a Set.
-
 ### How Sets and Projects Are Recognized
+The app expects the same layout as on your Octatrack's CF card:
 
-The scan goes by folder and file names only: it never opens a project file.
+```
+MY SET
+├── AUDIO        the Set's Audio Pool
+├── PROJECT 1
+└── PROJECT 2
+```
 
-- Set: a folder holding a subfolder named exactly `AUDIO`, in capitals. `Audio` or `audio` does not count, even on macOS and Windows where the file system ignores case. A Set with no project yet (e.g. freshly created) is still listed
-- Project in a Set: a folder directly inside the Set, other than `AUDIO`, holding at least one `.work` file. A project inside a subfolder of the Set is not listed
-- Individual project: a folder holding at least one `.work` file that is not inside a Set
-- Location: the folder holding one or more Sets. Sets that share a parent folder are listed together under it, named after that folder. On a CF card whose Sets sit at the top level, the location is the card itself
-- Scan depth: a Set or project folder is found up to three levels below the folder searched, e.g. `Documents/Octatrack/2024/MY SET`. For anything deeper, use Browse... on a folder closer to it
-- Skipped folders: a folder named `backups` is never searched, as that is where the app keeps the restore points it saves before changing a project. Give your own backup folders another name (e.g. `OT Backups`)
+- A Set is a folder containing an `AUDIO` folder, written in capitals
+- Its projects are the folders next to `AUDIO`
+- Projects found outside any Set are listed as Individual Projects
+- Sets found in the same folder are grouped under it: that folder is a location
+
+Good to know:
+- Folders named `backups` are skipped, as the app uses that name for its own restore points
+- For a Set buried more than three folders deep, use Browse... on a folder closer to it
 
 ### Set Locations
-Each location card shows the folder name and path, the device type and how many Sets it holds:
-- Device type: CF Card for anything found on a scanned drive (CF card, USB stick, external disk), Local Copy for anything found in your home folders or through Browse...
-- Each Set under a location (its ▼/▶ arrow collapses or expands the list) shows:
-  - ✓ Audio Pool when its `AUDIO` folder holds at least one `.wav`, `.aif` or `.aiff` file, directly or in a subfolder one level down. ✗ Audio Pool when it holds none (deeper subfolders are not looked at for this marker)
-  - How many projects it holds
-- Expand a Set to see its Audio Pool card, which opens the [Audio Pool](./audio-pool.md), followed by its projects
+Each location shows its name, its path, how many Sets it holds and where it was found: CF Card for a connected drive, Local Copy for your home folders and Browse...
+
+Each Set shows how many projects it holds and whether its Audio Pool has samples (✓ Audio Pool) or not (✗ Audio Pool). Expand a Set to see its Audio Pool card, which opens the [Audio Pool](./audio-pool.md), followed by its projects.
 
 ### Individual Projects
-Projects that are not inside a Set are listed in the Individual Projects section. Projects sharing a parent folder are grouped under that folder's name, biggest group first; a project alone in its folder goes under Other Locations.
+Projects found outside a Set are listed here, grouped by the folder they are in.
 
-These projects can be opened and edited like any other, but because they are not part of a Set they have no Audio Pool, so features related to Audio Pool management are not available.
+They can be opened and edited like any other, but because they are not part of a Set they have no Audio Pool, so features related to Audio Pool management are not available.
 
 ---
 
@@ -94,7 +97,7 @@ Inside each project card, you will see two status markers:
 
 | Marker | What it means |
 |--------|----------------|
-| ✓ Project | The main project file, `project.work`, is in the project folder |
-| ✓ Banks | The first bank file, `bank01.work`, is in the project folder |
+| ✓ Project | The project file (`project.work`) was found |
+| ✓ Banks | The bank files (`bank01.work`...) were found |
 
-A ✗ means that file is missing, which can happen when a project is partially copied or moved manually in your computer's file manager. The markers only check that the files are there: they do not open them.
+A ✗ means the file is missing, which can happen when a project is partially copied or moved manually in your computer's file manager.
