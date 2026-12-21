@@ -1,0 +1,24 @@
+/* Font Awesome 7 draws every glyph from `:is(.fas, ...)::before { content: var(--fa) }`.
+   Safari < 14 (macOS 10.13/10.14 webview) rejects `:is()`, drops the rule, and every icon is
+   blank. This is FA's own fallback with plain selectors; an engine that supports alt text in
+   `content` skips it and keeps FA's rule, whose empty alt text hides the glyph from screen
+   readers. */
+@supports not (content: ""/"") {
+  .fas::before,
+  .far::before,
+  .fab::before,
+  .fa-solid::before,
+  .fa-regular::before,
+  .fa-brands::before,
+  .fa-classic::before,
+  .fa::before {
+    content: var(--fa);
+  }
+}
+
+/* Flex gap fallbacks the generated ones (src/flexGapFallback.ts) cannot reach.
+   The ▼/▶ section toggles hold one element followed by bare text: that element is its
+   row's `:last-child`, and a text node takes no margin. */
+.no-flex-gap .flex-row-sm > :only-child {
+  margin-right: 0.5rem;
+}

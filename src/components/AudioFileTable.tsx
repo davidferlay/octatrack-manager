@@ -805,7 +805,7 @@ export function AudioFileTable({
     >
       {/* Toolbar row */}
       <div className="filter-results-info">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+        <div className="flex-row-sm" style={{ flexWrap: 'wrap' }}>
           {headerPrefix}
           <span>{table.getRowModel().rows.length}/{baseFiles.length} files</span>
           {formatFilter !== 'all' && <span className="filter-badge">Format: {formatFilter}</span>}
@@ -814,7 +814,7 @@ export function AudioFileTable({
           {usageFilter !== 'all' && <span className="filter-badge">Usage: {usageFilter === 'used' ? 'Used' : usageFilter === 'referenced' ? 'Referenced' : 'Unused'}</span>}
           {compatFilter !== 'all' && <span className="filter-badge">Compat: {compatFilter}</span>}
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+        <div className="flex-row-md">
           {countSuffix}
           <div className="header-search-container">
             <input

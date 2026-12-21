@@ -71,8 +71,6 @@
   flex: 1;
   min-width: 0;
 }
-}
-}
 
 /* Override AudioFileTable styles within sidebar context to match samples-table */
 .audio-pool-sidebar .audio-file-table-container {

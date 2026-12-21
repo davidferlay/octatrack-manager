@@ -1632,7 +1632,7 @@ export function AudioPoolPage() {
   return (
     <main className="container audio-pool-page">
       <div className="project-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flex: '1' }}>
+        <div className="flex-row-lg" style={{ flex: '1' }}>
           {fromPath ? (
             <button
               onClick={() => navigate(`/project?path=${encodeURIComponent(fromPath)}&name=${encodeURIComponent(fromName)}&tab=${encodeURIComponent(fromTab)}`)}
@@ -1668,7 +1668,7 @@ export function AudioPoolPage() {
             </div>
           )}
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+        <div className="flex-row-sm">
           <div className="header-tabs">
             <button
               className={`header-tab ${activeTab === 'files' ? 'active' : ''}`}

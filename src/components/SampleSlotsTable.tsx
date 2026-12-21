@@ -2074,7 +2074,7 @@ export function SampleSlotsTable({ slots, slotPrefix, tableType, projectPath, pr
       )}
       <section className="samples-section">
         <div className="filter-results-info">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <div className="flex-row-sm" style={{ flexWrap: 'wrap' }}>
             {!showAudioPool && audioPoolPath && (
               <button
                 className="audio-pool-toggle-btn"
@@ -2111,7 +2111,7 @@ export function SampleSlotsTable({ slots, slotPrefix, tableType, projectPath, pr
               </button>
             )}
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div className="flex-row-lg">
             {isEditMode && (
               <button
                 className="copy-table-btn tidy-slots-btn"
