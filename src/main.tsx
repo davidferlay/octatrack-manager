@@ -10,7 +10,12 @@ import {
   installSelectWheelStepping, installRangeWheelStepping, installToggleWheelStepping,
 } from "./utils/wheelStep";
 import { installUiZoom } from "./utils/uiZoom";
+import { flagMissingFlexGap, installPointerEventsShim } from "./legacyWebKit";
 import '@fortawesome/fontawesome-free/css/all.min.css';
+
+// Old macOS webviews (Safari 11-13 engines): no-ops on current ones, see legacyWebKit.ts
+installPointerEventsShim();
+flagMissingFlexGap();
 
 // The browser's own history-based scroll restoration fights HomePage's manual
 // save/restore (sessionStorage-keyed, see HomePage.tsx) on route changes -

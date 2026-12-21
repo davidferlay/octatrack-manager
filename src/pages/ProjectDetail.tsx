@@ -1128,7 +1128,7 @@ export function ProjectDetail() {
   return (
     <main className="container">
       <div className="project-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flex: '1' }}>
+        <div className="flex-row-lg" style={{ flex: '1' }}>
           <button
             onClick={leaveToProjectList}
             className="back-button"
@@ -1203,7 +1203,7 @@ export function ProjectDetail() {
             )}
           </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+        <div className="flex-row-sm">
           {!isLoading && !error && metadata && (
             <div className="header-tabs">
               <button

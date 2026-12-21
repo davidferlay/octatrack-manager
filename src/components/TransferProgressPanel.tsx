@@ -86,7 +86,7 @@ export function TransferProgressPanel({
         />
       )}
       <div className="transfer-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+        <div className="flex-row-sm">
           <h3>Transfers</h3>
           {activeTransfersCount > 0 && (
             <span className="transfer-count-badge">{activeTransfersCount} active</span>

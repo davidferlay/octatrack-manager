@@ -622,11 +622,11 @@ export function HomePage() {
   return (
     <main className="container" ref={pageRef}>
       <div className="project-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flex: '1' }}>
+        <div className="flex-row-lg" style={{ flex: '1' }}>
           <h1>Octatrack Manager</h1>
           <span className="header-path-info">Discover and manage your Elektron Octatrack projects</span>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+        <div className="flex-row-sm">
           <div className="header-search-container">
             <input
               ref={searchInputRef}
@@ -879,9 +879,9 @@ export function HomePage() {
             return (
             <div style={{ marginBottom: '2rem' }}>
               <h2
-                className="clickable"
+                className="clickable flex-row-sm"
                 onClick={() => setIsIndividualProjectsOpen(!isIndividualProjectsOpen)}
-                style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}
+                style={{ cursor: 'pointer' }}
               >
                 <span>{isIndividualProjectsOpen ? '▼' : '▶'}</span>
                 {visibleStandaloneProjects.length} Individual Project{visibleStandaloneProjects.length > 1 ? 's' : ''}
@@ -964,9 +964,9 @@ export function HomePage() {
           {visibleLocations.length > 0 && (
             <>
               <h2
-                className="clickable"
+                className="clickable flex-row-sm"
                 onClick={() => setIsLocationsOpen(!isLocationsOpen)}
-                style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}
+                style={{ cursor: 'pointer' }}
               >
                 <span>{isLocationsOpen ? '▼' : '▶'}</span>
                 {visibleLocations.length} Location{visibleLocations.length > 1 ? 's' : ''}

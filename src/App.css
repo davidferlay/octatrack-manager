@@ -1008,6 +1008,26 @@ h1 {
   background: rgba(255, 255, 255, 0.35);
 }
 
+/* Centred rows spaced by flex gap. Classes, not inline styles: the flex-gap fallback for
+   old macOS webviews (src/flexGapFallback.ts) only reaches gaps declared in CSS. */
+.flex-row-sm {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.flex-row-md {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.flex-row-lg {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
 /* Project Detail Page */
 .project-header {
   height: 52px;

@@ -5585,6 +5585,51 @@ test.describe('Parts Editor - LFO design window', () => {
   })
 })
 
+// The macOS 10.14 webview (Safari 12 engine) has no Pointer Events: src/legacyWebKit.ts makes
+// them from mouse events. Own describe: the init script must run before the page loads.
+test.describe('Parts Editor - LFO design window without Pointer Events', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      // Native pointer events never reach the page; the shim's (untrusted) ones still do
+      delete (window as { PointerEvent?: unknown }).PointerEvent
+      for (const m of ['setPointerCapture', 'releasePointerCapture', 'hasPointerCapture'] as const) {
+        delete (Element.prototype as Partial<Element>)[m]
+      }
+      for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'pointerover', 'pointerout',
+        'pointerenter', 'pointerleave', 'gotpointercapture', 'lostpointercapture']) {
+        window.addEventListener(type, (e) => { if (e.isTrusted) e.stopImmediatePropagation() }, true)
+      }
+    })
+    await setupTauriMocks(page)
+    await openPartsTab(page)
+  })
+
+  test('draws with the mouse, past the edge', async ({ page }) => {
+    await enterEditMode(page)
+    await page
+      .locator('.parts-all-section')
+      .filter({ has: page.locator('.params-label', { hasText: 'LFO 3 / DESIGN' }) })
+      .locator('button.lfo-envelope-preview')
+      .first()
+      .click()
+    const dialog = page.getByRole('dialog', { name: /^LFO design - Part 1: .* - T1$/ })
+    const canvas = dialog.locator('.lfo-design-canvas')
+    // A trial click waits for the dialog's entrance animation to stop moving
+    await canvas.click({ trial: true })
+    const box = (await canvas.boundingBox())!
+    await page.mouse.move(box.x + 2, box.y + 2)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 2, box.y - 50)
+    await page.mouse.move(box.x + box.width + 100, box.y + box.height + 100)
+    await page.mouse.up()
+    await expect.poll(async () => (await getInvokeCalls(page, 'save_parts')).length).toBeGreaterThan(0)
+    const calls = await getInvokeCalls(page, 'save_parts')
+    const design = calls[calls.length - 1].args.partsData[0].lfos[0].custom_lfo_design
+    expect(design[0]).toBe(127)
+    expect(design[15]).toBe(128)
+  })
+})
+
 test.describe('Parts Editor - LFO design preview', () => {
   const designPreview = (page: Page) => page
     .locator('.parts-all-section')

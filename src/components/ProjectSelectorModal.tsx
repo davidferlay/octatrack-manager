@@ -290,9 +290,9 @@ export function ProjectSelectorModal({
               return (
               <div className="project-selector-section project-selector-manual">
                 <h4
-                  className="clickable"
+                  className="clickable flex-row-sm"
                   onClick={() => setIsManualBrowseOpen(!isManualBrowseOpen)}
-                  style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}
+                  style={{ cursor: 'pointer' }}
                 >
                   <span className="collapse-indicator">{isManualBrowseOpen ? '▼' : '▶'}</span>
                   Manual Browse - {browseCards.length} Project{browseCards.length !== 1 ? 's' : ''}
@@ -351,9 +351,9 @@ export function ProjectSelectorModal({
               return (
               <div className="project-selector-section">
                 <h4
-                  className="clickable"
+                  className="clickable flex-row-sm"
                   onClick={() => setIsIndividualProjectsOpenInModal(!isIndividualProjectsOpenInModal)}
-                  style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}
+                  style={{ cursor: 'pointer' }}
                 >
                   <span className="collapse-indicator">{isIndividualProjectsOpenInModal ? '▼' : '▶'}</span>
                   {filteredStandalone.length} Individual Project{filteredStandalone.length !== 1 ? 's' : ''}
@@ -396,9 +396,9 @@ export function ProjectSelectorModal({
             {shownLocations.filter(loc => loc.sets.some(set => set.projects.some(p => p.path !== currentProjectPath && p.has_project_file))).length > 0 && (
               <div className="project-selector-section">
                 <h4
-                  className="clickable"
+                  className="clickable flex-row-sm"
                   onClick={() => setIsLocationsOpenInModal(!isLocationsOpenInModal)}
-                  style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}
+                  style={{ cursor: 'pointer' }}
                 >
                   <span className="collapse-indicator">{isLocationsOpenInModal ? '▼' : '▶'}</span>
                   {shownLocations.filter(loc => loc.sets.some(set => set.projects.some(p => p.path !== currentProjectPath && p.has_project_file))).length} Location{shownLocations.filter(loc => loc.sets.some(set => set.projects.some(p => p.path !== currentProjectPath && p.has_project_file))).length !== 1 ? 's' : ''}
