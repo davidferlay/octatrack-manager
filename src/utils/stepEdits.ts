@@ -58,7 +58,7 @@ export function waitsOnDevice(track: TrackInfo, position: number): boolean {
 
 export interface AddableLock { page: DetailPage; label: string; position: number; value: number }
 
-/** What "Add p-lock" offers: parameters not locked on every target, each at the linked part's value */
+/** What "Add P-Lock" offers: parameters not locked on every target, each at the linked part's value */
 export function addableLocks(targets: TrigStep[], track: TrackInfo): AddableLock[] {
   const midi = track.track_type === 'MIDI'
   return lockSlots(track, targets)

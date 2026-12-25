@@ -174,7 +174,7 @@ const MICRO_OPTIONS = MICRO_OFFSETS.map((m) => ({ value: String(m), label: micro
 const DEFAULT_SLOT = 'default'
 
 /**
- * The header's "Add p-lock" (Edit mode): every parameter the targets do not all lock yet,
+ * The header's "Add P-Lock" (Edit mode): every parameter the targets do not all lock yet,
  * under its page, added at the part's value on every target.
  */
 export function StepAddLock({ steps, track, length, busy, onEdit }: StepProps) {
@@ -183,13 +183,13 @@ export function StepAddLock({ steps, track, length, busy, onEdit }: StepProps) {
   if (!targets.length || !locks.length) return null
   return (
     <PickerButton
-      label="Add p-lock" icon="fa-lock" subtitle={stepsText(targets)} className="step-add-plock" disabled={busy}
+      label="Add P-Lock" icon="fa-lock" subtitle={stepsText(targets)} className="step-add-plock" disabled={busy}
       options={locks.map((l) => ({ value: String(l.position), label: l.label, group: l.page }))} value={null}
       onPick={(v) => {
         const l = locks.find((l) => String(l.position) === v)!
         onEdit({ kind: 'lock', track: track.track_id, steps: targets.map((s) => s.step), position: l.position, value: l.value })
       }}
-    ><i className="fas fa-plus" aria-hidden="true"></i> Add p-lock</PickerButton>
+    ><i className="fas fa-plus" aria-hidden="true"></i> Add P-Lock</PickerButton>
   )
 }
 

@@ -982,23 +982,25 @@ test.describe('Patterns tab - step editing', () => {
     await expect.poll(() => edits(page)).toEqual([{ kind: 'lock', track: 0, steps: [0, 1, 3], position: 15, value: null }])
   })
 
-  test('Add p-lock offers every page, and adds the parameter at the part value', async ({ page }) => {
+  test('Add P-Lock offers every page, and adds the parameter at the part value', async ({ page }) => {
     await openEditor(page)
     await stepCell(page, 0).click()
-    // One button for every page, none beside a page's name; green, as it adds
+    // One button for every page, none beside a page's name; blue, the grid's p-lock colour
     await expect(panel(page).locator('.param-group-heading button')).toHaveCount(0)
-    await expect(panel(page).getByRole('button', { name: 'Add p-lock' })).toHaveCSS('color', 'rgb(76, 175, 80)')
-    await panel(page).getByRole('button', { name: 'Add p-lock' }).click()
-    const picker = page.getByRole('dialog', { name: 'Add p-lock' })
+    const add = panel(page).getByRole('button', { name: 'Add P-Lock', exact: true })
+    await expect(add).toHaveText('Add P-Lock')
+    await expect(add).toHaveCSS('color', 'rgb(74, 158, 255)')
+    await add.click()
+    const picker = page.getByRole('dialog', { name: 'Add P-Lock', exact: true })
     await expect(picker.locator('h4')).toHaveText(['SRC', 'AMP', 'LFO', 'FX1', 'FX2'])
     await picker.getByRole('button', { name: 'ATK (Attack)' }).click()
     await expect.poll(() => edits(page)).toEqual([{ kind: 'lock', track: 0, steps: [0], position: 12, value: 52 }])
   })
 
-  test('Add p-lock adds the first lock of a page', async ({ page }) => {
+  test('Add P-Lock adds the first lock of a page', async ({ page }) => {
     await openEditor(page)
     await stepCell(page, 1).click()
-    await pick(page, panel(page).getByRole('button', { name: 'Add p-lock' }), 'LFO1 Depth')
+    await pick(page, panel(page).getByRole('button', { name: 'Add P-Lock' }), 'LFO1 Depth')
     await expect.poll(() => edits(page)).toEqual([{ kind: 'lock', track: 0, steps: [1], position: 9, value: 49 }])
   })
 

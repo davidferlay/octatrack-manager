@@ -4996,16 +4996,16 @@ th.col-usage .header-content .sort-indicator {
   color: #ffffff;
 }
 
-/* "Add p-lock", in the panel's header: every page's parameters, from one picker; green,
-   as it adds */
+/* "Add P-Lock", in the panel's header: every page's parameters, from one picker; blue, the
+   grid's p-lock colour */
 .step-add-plock {
   margin-left: auto;
   margin-right: 1rem;
   padding: 0.35rem 0.8rem;
-  background-color: rgba(76, 175, 80, 0.08);
-  border: 1px solid rgba(76, 175, 80, 0.55);
+  background-color: rgba(74, 158, 255, 0.08);
+  border: 1px solid rgba(74, 158, 255, 0.55);
   border-radius: 4px;
-  color: #4caf50;
+  color: #4a9eff;
   font: inherit;
   font-size: 0.9rem;
   font-weight: 600;
@@ -5019,8 +5019,8 @@ th.col-usage .header-content .sort-indicator {
 
 .step-add-plock:hover:not(:disabled),
 .step-add-plock:focus-visible {
-  background-color: rgba(76, 175, 80, 0.16);
-  border-color: #4caf50;
+  background-color: rgba(74, 158, 255, 0.16);
+  border-color: #4a9eff;
   outline: none;
 }
 
