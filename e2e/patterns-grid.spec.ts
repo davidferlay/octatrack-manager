@@ -71,7 +71,7 @@ async function setupTauriMocks(page: Page) {
       fx1_type: k < 8 ? 4 : null,
       fx2_type: k < 8 ? 8 : null,
       pattern_settings: { trig_mode: 'ONE', trig_quant: 'DIRECT', start_silent: false, plays_free: false, oneshot_trk: false },
-      raw_settings: rawTrack,
+      raw_settings: k === 1 ? { ...rawTrack, swing: 12 } : rawTrack,
       trig_counts: emptyCounts,
     })
 
@@ -186,6 +186,22 @@ test.describe('Patterns tab - step grid indicators', () => {
   const stepCell = (page: Page, step: number) => page.locator('.track-grid .pattern-step:not(.rec-step)').nth(step - 1)
   const recCell = (page: Page, step: number) => page.locator('.rec-step').nth(step - 1)
   const option = (page: Page, label: string) => page.locator('.tri-toggle-option', { hasText: label })
+  // The Pattern settings toggle shows or hides the pattern-wide blocks
+  const hideSettings = (page: Page) => page.locator('label.toggle-switch', { hasText: /^Pattern settings$/ }).click()
+
+  test("a pattern header shows its track's own settings, the block the pattern-wide ones", async ({ page }) => {
+    const header = page.locator('.pattern-header').first()
+    const block = page.locator('.pattern-settings-block').first()
+    await expect(header.locator('.pattern-name')).toBeVisible()
+    await expect(header.locator('.pattern-part')).toBeVisible()
+    await expect(header.locator('.setting-label')).toHaveText(['Swing', 'Start silent', 'Plays free', '1-shot trk', 'Trig mode', 'Trig quant'])
+    await expect(block.locator('.setting-label')).toHaveText(['Part', 'Scale mode', 'Length', 'Speed', 'Tempo', 'Use prj set', 'Chain after'])
+    await expect(block.locator('table')).toHaveCount(0)
+    // Hiding the blocks leaves the headers as they are
+    await hideSettings(page)
+    await expect(page.locator('.pattern-settings-block')).toHaveCount(0)
+    await expect(header.locator('.setting-label')).toHaveCount(6)
+  })
 
   test('each pattern header names the Part it actually uses', async ({ page }) => {
     // A user reported a slot shown as untriggered because every pattern was
@@ -216,63 +232,6 @@ test.describe('Patterns tab - step grid indicators', () => {
     await expect(label).toHaveAttribute('title', 'This pattern uses Part 3: PART 3')
   })
 
-  test('the Chain after badge shows the value that actually applies', async ({ page }) => {
-    const patternsTab = page.locator('.header-tab', { hasText: 'Patterns' })
-    await patternsTab.click()
-    await expect(page.locator('.pattern-step').first()).toBeVisible({ timeout: 10000 })
-
-    // Pattern 1 unchecked USE PRJ SET and carries its own setting (4 in the mock)
-    const badge = page.locator('.pattern-tempo-indicator', { hasText: 'Chain after:' }).first()
-    await expect(badge).toHaveText('Chain after: 4/16 (pattern)')
-    await expect(badge).toHaveAttribute('title', /USE PRJ SET is off for this pattern/)
-    await expect(badge).toHaveAttribute('title', /sixteenth steps/)
-  })
-
-  test('a pattern following the project shows the project value, not a bare word', async ({ page }) => {
-    await page.addInitScript(() => {
-      const internals = (window as any).__TAURI_INTERNALS__
-      const orig = internals.invoke
-      internals.invoke = async (cmd: string, args?: any) => {
-        const res = await orig(cmd, args)
-        // Every pattern keeps USE PRJ SET on; the project chains after 16
-        if (cmd === 'load_single_bank') {
-          res.parts[0].patterns.forEach((p: any) => { p.chain_mode = 'Project'; p.chain_after = null })
-        }
-        if (cmd === 'load_project_metadata') res.pattern_chain_behavior = 16
-        return res
-      }
-    })
-    await page.reload()
-    await page.locator('.header-tab', { hasText: 'Patterns' }).click()
-    await expect(page.locator('.pattern-step').first()).toBeVisible({ timeout: 10000 })
-
-    const badge = page.locator('.pattern-tempo-indicator', { hasText: 'Chain after:' }).first()
-    // Setting 16 is the longest the device offers - 256 steps, not 16
-    await expect(badge).toHaveText('Chain after: 256/16 (project)')
-    await expect(badge).toHaveAttribute('title', /USE PRJ SET is on/)
-  })
-
-  test('the device default PAT.LEN is named, not shown as 0', async ({ page }) => {
-    await page.addInitScript(() => {
-      const internals = (window as any).__TAURI_INTERNALS__
-      const orig = internals.invoke
-      internals.invoke = async (cmd: string, args?: any) => {
-        const res = await orig(cmd, args)
-        if (cmd === 'load_single_bank') {
-          res.parts[0].patterns.forEach((p: any) => { p.chain_mode = 'Project'; p.chain_after = null })
-        }
-        if (cmd === 'load_project_metadata') res.pattern_chain_behavior = 0
-        return res
-      }
-    })
-    await page.reload()
-    await page.locator('.header-tab', { hasText: 'Patterns' }).click()
-    await expect(page.locator('.pattern-step').first()).toBeVisible({ timeout: 10000 })
-
-    await expect(page.locator('.pattern-tempo-indicator', { hasText: 'Chain after:' }).first())
-      .toHaveText('Chain after: PLEN (project)')
-  })
-
   test('trigger, one-shot, trigless and trigless lock render as circles', async ({ page }) => {
     await expect(stepCell(page, 1).locator('.indicator-trigger i.fas.fa-circle')).toBeVisible()
 
@@ -300,8 +259,9 @@ test.describe('Patterns tab - step grid indicators', () => {
   })
 
   test('trig view toggle switches between track, all and rec grids', async ({ page }) => {
-    // default "All" in Rows: one grid, a thin rec row above the 16 steps
+    // "All": one grid, a thin rec row above the 16 steps, and no other layout to pick
     await expect(page.locator('.track-grid')).toBeVisible()
+    await expect(page.locator('.rec-layout-toggle')).toHaveCount(0)
     await expect(page.locator('.track-grid .rec-step')).toHaveCount(16)
     await expect(page.locator('.rec-grid')).toHaveCount(0)
 
@@ -368,12 +328,6 @@ test.describe('Patterns tab - step grid indicators', () => {
     await stepCell(page, 1).click()
     await expect(panel).not.toContainText('Rec Sources:')
 
-    // Merged: the sources follow the R inside the step
-    await page.locator('.rec-layout-toggle .tri-toggle-option', { hasText: 'Merged' }).click()
-    await expect(stepCell(page, 6).locator('.indicator-rec-sources')).toHaveText('SRC3')
-    await expect(stepCell(page, 6)).toHaveAttribute('title', /from SRC3 only/)
-    await expect(stepCell(page, 5).locator('.indicator-rec-sources')).toHaveCount(0)
-
     // Rec: on the recorder grid and in its own panel
     await option(page, 'Rec').click()
     await expect(recCell(page, 6).locator('.indicator-rec-sources')).toHaveText('SRC3')
@@ -383,27 +337,6 @@ test.describe('Patterns tab - step grid indicators', () => {
     // hiding One-Shot Rec trigs hides their sources too
     await page.locator('.indicator-filter-chip', { hasText: 'One-Shot Rec' }).click()
     await expect(recCell(page, 6).locator('.indicator-rec-sources')).toHaveCount(0)
-  })
-
-  test('Merged puts the recorder trigs inside the steps', async ({ page }) => {
-    await page.locator('.rec-layout-toggle .tri-toggle-option', { hasText: 'Merged' }).click()
-    await expect(page.locator('.rec-step')).toHaveCount(0)
-    await expect(page.locator('.rec-grid')).toHaveCount(0)
-
-    await expect(stepCell(page, 5).locator('.indicator-recorder')).toHaveText('R')
-    await expect(stepCell(page, 5)).toHaveAttribute('title', /Recorder trig/)
-    await expect(stepCell(page, 6).locator('.indicator-recorder-oneshot')).toHaveText('R')
-    await expect(stepCell(page, 6)).toHaveAttribute('title', /One-shot recorder trig/)
-    // a step holding only a recorder trig is marked in red
-    await expect(stepCell(page, 5)).toHaveClass(/has-rec/)
-    await expect(stepCell(page, 5)).toHaveCSS('border-top-color', 'rgb(244, 67, 54)')
-    // steps without one are untouched
-    await expect(stepCell(page, 1).locator('.indicator-recorder, .indicator-recorder-oneshot')).toHaveCount(0)
-
-    // Rows again
-    await page.locator('.rec-layout-toggle .tri-toggle-option', { hasText: 'Rows' }).click()
-    await expect(page.locator('.track-grid .rec-step')).toHaveCount(16)
-    await expect(stepCell(page, 5).locator('.indicator-recorder')).toHaveCount(0)
   })
 
   test('empty grids follow the Hide empty toggle', async ({ page }) => {
@@ -485,12 +418,13 @@ test.describe('Patterns tab - step grid indicators', () => {
     await expect(select.locator('option[value="0"]')).toHaveText('Pattern 1 (Active)')
   })
 
-  test('pattern header shows the swing amount only when above 50', async ({ page }) => {
-    // track 1 has swing_amount 0 (device 50, off): no chip
-    await expect(page.locator('.pattern-tempo-indicator', { hasText: 'Swing:' })).toHaveCount(0)
-    // track 2 has swing_amount 12 (device 62)
+  test("the pattern header shows the track's swing as the device does", async ({ page }) => {
+    const swing = page.locator('.pattern-header').first().locator('.track-setting', { hasText: 'Swing' }).locator('.setting-value')
+    // track 1 stores 0: the device's 50, off
+    await expect(swing).toHaveText('50')
+    // track 2 stores 12: 62
     await page.locator('#patterns-track-select').selectOption('1')
-    await expect(page.locator('.pattern-tempo-indicator', { hasText: 'Swing: 62%' })).toBeVisible()
+    await expect(swing).toHaveText('62')
   })
 
   test('selected step on a rec row is highlighted in red', async ({ page }) => {

@@ -4,8 +4,7 @@ import { BankSelector, ALL_BANKS, formatBankName } from "./BankSelector";
 import { TrackSelector, ALL_AUDIO_TRACKS, ALL_MIDI_TRACKS } from "./TrackSelector";
 import { PatternSelector, ALL_PATTERNS } from "./PatternSelector";
 import { TrackBadge } from "./TrackBadge";
-import { PatternSettingsBlock } from "./PatternSettingsBlock";
-import { formatChainAfter } from "../utils/chainAfter";
+import { PatternSettingsBlock, TrackSettings } from "./PatternSettingsBlock";
 import { detailsHeader, getStepNotes, recDetailItems } from "../utils/stepDetails";
 import { StepAddLock, StepEditor } from "./StepEditor";
 import { isPatternEmpty, type PatternEdit } from "../utils/patternSettings";
@@ -16,14 +15,6 @@ import { isModalOpen } from "../hooks/useEscapeClose";
 import { NO_STEPS, arrowOrigin, clickSelection, rangeSelection, singleSelection, type StepSelection } from "../utils/stepSelection";
 
 // The Patterns tab: banks, patterns and tracks as step grids, with each pattern's settings.
-
-// Helper function to calculate the display denominator for length fraction
-function getLengthDenominator(length: number): number {
-  if (length <= 16) return 16;
-  if (length <= 32) return 32;
-  if (length <= 48) return 48;
-  return 64;
-}
 
 // Every step indicator shown in the pattern grid, in display order. Shared by the
 // global filter chips, the per-pattern legend, and the show/hide logic.
@@ -137,10 +128,9 @@ export function usePatternsView() {
   // Pattern display settings
   const [hideEmptyPatterns, setHideEmptyPatterns] = useState<boolean>(false); // Hide patterns with no trigs
   const [hideEmptyPatternsVisual, setHideEmptyPatternsVisual] = useState<boolean>(false); // Immediate visual state for toggle
-  const [showTrackSettings, setShowTrackSettings] = useState<boolean>(true); // Show the pattern settings block in patterns tab
-  const [showTrackSettingsVisual, setShowTrackSettingsVisual] = useState<boolean>(true); // Immediate visual state for toggle
+  const [showPatternSettings, setShowPatternSettings] = useState<boolean>(true); // Show the pattern settings block in patterns tab
+  const [showPatternSettingsVisual, setShowPatternSettingsVisual] = useState<boolean>(true); // Immediate visual state for toggle
   const [trigView, setTrigView] = useState<'track' | 'both' | 'rec'>('both'); // Which trig grids to display
-  const [recLayout, setRecLayout] = useState<'rows' | 'merged'>('rows'); // Where recorder trigs go in the All view
   return {
     selection,
     setSelection,
@@ -153,14 +143,12 @@ export function usePatternsView() {
     setHideEmptyPatterns,
     hideEmptyPatternsVisual,
     setHideEmptyPatternsVisual,
-    showTrackSettings,
-    setShowTrackSettings,
-    showTrackSettingsVisual,
-    setShowTrackSettingsVisual,
+    showPatternSettings,
+    setShowPatternSettings,
+    showPatternSettingsVisual,
+    setShowPatternSettingsVisual,
     trigView,
     setTrigView,
-    recLayout,
-    setRecLayout,
   };
 }
 
@@ -168,6 +156,8 @@ export type PatternsView = ReturnType<typeof usePatternsView>;
 
 export interface PatternsPanelProps {
   view: PatternsView;
+  /** Absolute project directory: the step panel's slot picker plays samples from it */
+  projectPath: string;
   banks: Bank[];
   loadedBankIndices: Set<number>;
   failedBankIndices: Map<number, string>;
@@ -190,6 +180,7 @@ export interface PatternsPanelProps {
 
 export function PatternsPanel({
   view,
+  projectPath,
   banks,
   loadedBankIndices,
   failedBankIndices,
@@ -220,14 +211,12 @@ export function PatternsPanel({
     setHideEmptyPatterns,
     hideEmptyPatternsVisual,
     setHideEmptyPatternsVisual,
-    showTrackSettings,
-    setShowTrackSettings,
-    showTrackSettingsVisual,
-    setShowTrackSettingsVisual,
+    showPatternSettings,
+    setShowPatternSettings,
+    showPatternSettingsVisual,
+    setShowPatternSettingsVisual,
     trigView,
     setTrigView,
-    recLayout,
-    setRecLayout,
   } = view;
 
   // The selected steps, in step order
@@ -310,6 +299,8 @@ export function PatternsPanel({
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      // A dialog's keys are its own: the slot picker's arrows walk its list
+      if (isModalOpen()) return;
       // A panel control (a knob is an SVG) keeps its own keys
       if ((e.target as Element | null)?.closest?.('.parameter-details-panel')) return;
       let delta: number;
@@ -417,39 +408,17 @@ export function PatternsPanel({
           </div>
         </div>
 
-        {trigView === 'both' && (
-          <div className="toggle-switch trig-view-toggle rec-layout-toggle">
-            <span className="toggle-label">Rec trigs</span>
-            <div className="tri-toggle">
-              {([
-                { value: 'rows', label: 'Rows', title: 'Recorder trigs on a thin row above each row of steps' },
-                { value: 'merged', label: 'Merged', title: 'Recorder trigs inside the steps, with the track trigs' },
-              ] as const).map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  className={`tri-toggle-option${recLayout === opt.value ? ' active' : ''}`}
-                  title={opt.title}
-                  onClick={() => setRecLayout(opt.value)}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
         <label className={`toggle-switch ${isPending ? 'pending' : ''}`}>
-          <span className="toggle-label">Settings</span>
+          <span className="toggle-label">Pattern settings</span>
           <div className="toggle-slider-container">
             <input
               type="checkbox"
-              checked={showTrackSettingsVisual}
+              checked={showPatternSettingsVisual}
               onChange={(e) => {
                 const newValue = e.target.checked;
-                setShowTrackSettingsVisual(newValue);
+                setShowPatternSettingsVisual(newValue);
                 startTransition(() => {
-                  setShowTrackSettings(newValue);
+                  setShowPatternSettings(newValue);
                 });
               }}
             />
@@ -566,8 +535,7 @@ export function PatternsPanel({
 
                         // All shows recorder trigs on the track grid, next to the steps
                         // that play what they record: a thin row above each row of
-                        // steps, or merged into the steps. Rec shows them on their own
-                        // grid. Hide empty drops the recorder trigs of a track without
+                        // steps. Rec shows them on their own grid. Hide empty drops the recorder trigs of a track without
                         // any, and the card once nothing is left.
                         const stepsInRange = trackData.steps.slice(0, pattern.length);
                         const hasTrackTrigs = stepsInRange.some(
@@ -579,8 +547,7 @@ export function PatternsPanel({
                         const showRecGrid = trigView !== 'track' && (!hideEmptyPatterns || hasRecTrigs || (recBrush && hasTrackTrigs));
                         const showTrackGrid = trigView !== 'rec'
                           && (!hideEmptyPatterns || hasTrackTrigs || (trigView === 'both' && hasRecTrigs));
-                        const recRows = trigView === 'both' && showRecGrid && recLayout === 'rows';
-                        const recMerged = trigView === 'both' && showRecGrid && recLayout === 'merged';
+                        const recRows = trigView === 'both' && showRecGrid;
 
                         // Skip the card entirely when nothing is left to display
                         if (!showTrackGrid && !showRecGrid) {
@@ -600,77 +567,11 @@ export function PatternsPanel({
                       })()
                     }>→ Part {pattern.part_assignment + 1}</span>
                     <TrackBadge trackId={trackData.track_id} />
-                    {/* A pattern's own tempo only plays in PATTERN tempo mode */}
-                    {metadata.pattern_tempo_enabled && pattern.tempo_info && <span className="pattern-tempo-indicator">{pattern.tempo_info}</span>}
-                    <span className="pattern-tempo-indicator">Scale Mode: {pattern.scale_mode === "Normal" ? "Pattern" : pattern.scale_mode}</span>
-                    {(() => {
-                      // CHAIN AFTER decides how long this pattern plays before a cued
-                      // one starts. A pattern either keeps USE PRJ SET on and follows
-                      // the project's value, or unchecks it and carries its own.
-                      const projectValue = metadata.pattern_chain_behavior;
-                      const own = pattern.chain_after;
-                      // The settings past the fourth do not match their stored
-                      // byte, so the label comes from the device's own list
-                      const asText = formatChainAfter;
-                      const scale = 'PLEN plays the pattern to its end; the other settings chain after a fixed number of sixteenth steps.';
-                      return (
-                        <span
-                          className="pattern-tempo-indicator"
-                          title={own != null
-                            ? `USE PRJ SET is off for this pattern: it chains on its own setting (${asText(own)}) instead of the project's (${asText(projectValue)}). ${scale}`
-                            : `USE PRJ SET is on: this pattern follows the project's CHAIN AFTER (${asText(projectValue)}). ${scale}`}
-                        >
-                          Chain after: {own != null
-                            ? `${asText(own)} (pattern)`
-                            : `${asText(projectValue)} (project)`}
-                        </span>
-                      );
-                    })()}
-                    {pattern.scale_mode === "Per Track" ? (
-                      <>
-                        <span className="pattern-tempo-indicator">
-                          Length: {trackData.per_track_len !== null
-                            ? `${trackData.per_track_len}/${getLengthDenominator(trackData.per_track_len)}`
-                            : `${pattern.length}/${getLengthDenominator(pattern.length)}`}
-                        </span>
-                        <span className="pattern-tempo-indicator">
-                          Speed: {trackData.per_track_scale || pattern.master_scale}
-                        </span>
-                        {pattern.per_track_settings && (
-                          <>
-                            <span
-                              className="pattern-tempo-indicator"
-                              style={{
-                                color: '#999999',
-                                backgroundColor: 'rgba(153, 153, 153, 0.15)',
-                                borderColor: 'rgba(153, 153, 153, 0.4)'
-                              }}
-                            >
-                              Master Len: {pattern.per_track_settings.master_len}
-                            </span>
-                            <span
-                              className="pattern-tempo-indicator"
-                              style={{
-                                color: '#999999',
-                                backgroundColor: 'rgba(153, 153, 153, 0.15)',
-                                borderColor: 'rgba(153, 153, 153, 0.4)'
-                              }}
-                            >
-                              Master Speed: {pattern.per_track_settings.master_scale}
-                            </span>
-                          </>
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        <span className="pattern-tempo-indicator">Length: {pattern.length}/{getLengthDenominator(pattern.length)}</span>
-                        <span className="pattern-tempo-indicator">Speed: {pattern.master_scale}</span>
-                      </>
-                    )}
-                    {/* Swing amount is per track per pattern; 50 means off, not shown */}
-                    {trackData.swing_amount > 0 && (
-                      <span className="pattern-tempo-indicator">Swing: {trackData.swing_amount + 50}%</span>
-                    )}
+                    {/* The track's own settings; the pattern-wide ones are in the block above the cards */}
+                    <TrackSettings
+                      pattern={pattern} track={trackIndex} isEditMode={isEditMode}
+                      onEdit={(edit) => { void editPattern(bankIndex, patternIndex, edit); }}
+                    />
                   </div>
                   {/* Pattern Grid Visualization */}
                   <div className="pattern-grid-section">
@@ -795,8 +696,6 @@ export function PatternsPanel({
                           if (step.velocity !== null) tooltipParts.push(`${trackData.track_type === "MIDI" ? "Velocity" : "Volume"}: ${step.velocity}`);
                           if (step.plock_count > 0) tooltipParts.push(`P-Locks: ${step.plock_count}`);
                           if (step.sample_slot !== null) tooltipParts.push(`Sample: ${step.sample_slot}`);
-                          const mergedRec = recMerged && step.recorder;
-                          if (mergedRec) tooltipParts.push(recTrigLabel(step));
                           const note = brushNote(trigBrush.brush, step);
                           if (note) tooltipParts.push(note);
 
@@ -808,9 +707,9 @@ export function PatternsPanel({
                           const hasData = hasTrig || step.plock_count > 0 || step.velocity !== null ||
                                           step.sample_slot !== null || (allNotes.length > 0 && (hasTrig || trackData.track_type !== "MIDI")) ||
                                           step.trig_condition || step.trig_repeats > 0 || step.micro_timing ||
-                                          swingShown || step.slide || step.oneshot || mergedRec;
+                                          swingShown || step.slide || step.oneshot;
 
-                          const brushProps = trigBrush.cellProps(brushGrid(recMerged ? 'merged' : 'track'), step, steps);
+                          const brushProps = trigBrush.cellProps(brushGrid('track'), step, steps);
                           // What a click places, among the step's indicators: a main trig in the place of
                           // the one it replaces (hidden meanwhile), a swing or slide trig beside the trig
                           const replaces = MAIN_BRUSHES.includes(trigBrush.brush);
@@ -820,7 +719,7 @@ export function PatternsPanel({
                             <div
                               key={step.step}
                               {...brushProps}
-                              className={`pattern-step ${hasTrig ? 'has-trig' : ''} ${mergedRec ? 'has-rec' : ''} ${trigTypes.join(' ')} ${selectedSteps.includes(step.step) ? 'selected' : ''}`}
+                              className={`pattern-step ${hasTrig ? 'has-trig' : ''} ${trigTypes.join(' ')} ${selectedSteps.includes(step.step) ? 'selected' : ''}${replaces && preview ? ' brush-replaces' : ''}`}
                               title={tooltipParts.join('\n')}
                               onClick={(e) => clickStep(e, step.step)}
                               // A row starts at the first column even after a short rec row
@@ -830,14 +729,12 @@ export function PatternsPanel({
                               {(hasData || preview) && (
                                 <div className="step-indicators">
                                   {replaces && preview}
-                                  {/* 0. Merged recorder trig, above the track trig as it records first */}
-                                  {mergedRec && recMark(step)}
 
                                   {/* 1. Trig indicators first */}
-                                  {show('trigger') && step.trigger && !(trackData.track_type === "MIDI" && allNotes.length > 0) && <span className="indicator-trigger"><i className="fas fa-circle"></i></span>}
-                                  {show('oneshot') && step.oneshot && <span className="indicator-oneshot"><i className="fas fa-circle"></i></span>}
-                                  {show('trigless') && step.trigless && <span className="indicator-trigless"><i className="fas fa-circle"></i></span>}
-                                  {show('lock') && step.plock && <span className="indicator-lock"><i className="far fa-circle"></i></span>}
+                                  {show('trigger') && step.trigger && !(trackData.track_type === "MIDI" && allNotes.length > 0) && <span className="indicator-trigger trig-mark"><i className="fas fa-circle"></i></span>}
+                                  {show('oneshot') && step.oneshot && <span className="indicator-oneshot trig-mark"><i className="fas fa-circle"></i></span>}
+                                  {show('trigless') && step.trigless && <span className="indicator-trigless trig-mark"><i className="fas fa-circle"></i></span>}
+                                  {show('lock') && step.plock && <span className="indicator-lock trig-mark"><i className="far fa-circle"></i></span>}
 
                                   {/* 2. MIDI Notes */}
                                   {show('note') && allNotes.length > 0 && (hasTrig || trackData.track_type !== "MIDI") && (
@@ -914,7 +811,7 @@ export function PatternsPanel({
                             <button onClick={clearSelection} className="close-button">×</button>
                           </div>
                           <div className="parameter-panel-content">
-                            <StepEditor {...stepProps} sampleSlots={metadata.sample_slots} editable={isEditMode} />
+                            <StepEditor {...stepProps} sampleSlots={metadata.sample_slots} projectPath={projectPath} editable={isEditMode} />
                           </div>
                         </div>
                         );
@@ -982,11 +879,10 @@ export function PatternsPanel({
                       if (!cards.some(Boolean)) return null;
                       return (
                         <Fragment key={`pattern-${patternIndex}`}>
-                          {showTrackSettings && (
+                          {showPatternSettings && (
                             <PatternSettingsBlock
                               pattern={pattern}
                               patternIndex={patternIndex}
-                              trackIndices={tracksToDisplay}
                               partNames={[0, 1, 2, 3].map((i) => bank.parts[i]?.name ?? '')}
                               isEditMode={isEditMode}
                               patternTempoEnabled={metadata.pattern_tempo_enabled}

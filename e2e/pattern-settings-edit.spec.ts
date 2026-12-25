@@ -1,4 +1,4 @@
-import { test, expect, Page } from '@playwright/test'
+import { test, expect, Page, Locator } from '@playwright/test'
 
 /**
  * Pattern settings in the Patterns tab: the settings block above each pattern's cards,
@@ -27,6 +27,8 @@ interface MockOptions {
    * with NOTE 72; step 2 note trig with LEN 9 and CTRL1 PB 63
    */
   lockedSteps?: boolean
+  /** Flex slot 1's file, instead of kick.wav */
+  slot1Name?: string
 }
 
 async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
@@ -126,7 +128,7 @@ async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
       metronome_settings: { enabled: false, main_volume: 64, cue_volume: 64, pitch: 64, tonal: false, preroll: 0, time_signature_numerator: 4, time_signature_denominator: 4 },
       sample_slots: {
         flex_slots: o.lockedSteps
-          ? [[1, '../AUDIO/kick.wav'], [2, '../AUDIO/snare.wav'], [3, null]].map(([slot_id, path]) => ({ slot_id, slot_type: 'Flex', path, gain: null, loop_mode: null, timestretch_mode: null, source_location: null, file_exists: !!path, compatibility: null, file_format: null, bit_depth: null, sample_rate: null }))
+          ? [[1, `../AUDIO/${o.slot1Name ?? 'kick.wav'}`], [2, '../AUDIO/snare.wav'], [3, null]].map(([slot_id, path]) => ({ slot_id, slot_type: 'Flex', path, gain: null, loop_mode: null, timestretch_mode: null, source_location: null, file_exists: !!path, compatibility: null, file_format: null, bit_depth: null, sample_rate: null }))
           : Array(128).fill(null).map((_, i) => ({ slot_id: i, slot_type: 'Flex', path: null, gain: null, loop_mode: null, timestretch_mode: null, source_location: null, file_exists: false, compatibility: null, file_format: null, bit_depth: null, sample_rate: null })),
         static_slots: Array(128).fill(null).map((_, i) => ({ slot_id: i, slot_type: 'Static', path: null, gain: null, loop_mode: null, timestretch_mode: null, source_location: null, file_exists: false, compatibility: null, file_format: null, bit_depth: null, sample_rate: null })),
       },
@@ -213,7 +215,17 @@ async function openPatterns(page: Page, opts: MockOptions = {}) {
 }
 
 const block = (page: Page) => page.locator('.pattern-settings-block[data-pattern="0"]')
+/** The first card's header: its track's own settings */
+const header = (page: Page) => page.locator('.pattern-header').first()
 const partSelect = (page: Page) => block(page).getByLabel('Part', { exact: true })
+const partText = (n: number) => new RegExp(`^Part ${n + 1}\\b`)
+/** Picks a list's value: its box opens the picker window, a card there picks */
+async function pick(page: Page, control: Locator, option: string | RegExp) {
+  await control.click()
+  await page.getByRole('dialog').getByRole('button', { name: option, exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+}
+const pickPart = (page: Page, n: number) => pick(page, partSelect(page), partText(n))
 const invokes = (page: Page) => page.evaluate(() => (window as any).__invokes as { cmd: string; args: any }[])
 const clearInvokes = (page: Page) => page.evaluate(() => { (window as any).__invokes = [] })
 
@@ -233,27 +245,31 @@ test.describe('Patterns tab - pattern settings', () => {
     await expect(block(page)).toContainText('120.0')
     await expect(block(page).locator('select, input')).toHaveCount(0)
     // T1 does not play free: its Trig quant does not apply
-    const t1 = block(page).locator('tbody tr').first()
-    await expect(t1.locator('td').last().locator('.setting-na')).toHaveText('-')
+    const quant = header(page).locator('.track-setting').last()
+    await expect(quant.locator('.setting-label')).toHaveText('Trig quant')
+    await expect(quant.locator('.setting-na')).toHaveText('-')
 
     await enterEditMode(page)
-    await expect(partSelect(page)).toHaveValue('0')
-    await expect(block(page).getByLabel('Scale mode', { exact: true })).toHaveValue('0')
+    await expect(partSelect(page)).toHaveText(partText(0))
+    await expect(block(page).getByLabel('Scale mode', { exact: true })).toHaveText('NORMAL')
     await expect(block(page).getByLabel('Length', { exact: true })).toHaveValue('16')
     await expect(block(page).getByLabel('Tempo', { exact: true })).toHaveValue('120.0')
-    await expect(block(page).getByLabel('Plays free T1')).not.toBeChecked()
-    await expect(block(page).getByLabel('Trig quant T1')).toHaveCount(0)
-    await expect(t1.locator('td').last().locator('.setting-na')).toHaveText('-')
+    await expect(header(page).getByLabel('Plays free T1')).not.toBeChecked()
+    await expect(header(page).getByLabel('Trig quant T1')).toHaveCount(0)
+    await expect(quant.locator('.setting-na')).toHaveText('-')
   })
 
   // 1280: the track table below the pattern fields; 2200: beside them
   for (const width of [1280, 2200]) for (const perTrackFree of [false, true]) test(`switching between View and Edit mode moves nothing, ${width} px${perTrackFree ? ', PER TRACK, playing free' : ''}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
     await openPatterns(page, { perTrackFree })
-    // Every label, cell and value box of the block, the tempo icon's box included, as the page lays them out
+    // Every label and value box of the block, the tempo icon's box included, and of the first
+    // card's header, as the page lays them out
     const layout = () => page.evaluate(() => {
       const block = document.querySelector('.pattern-settings-block[data-pattern="0"]') as HTMLElement
-      const parts = [block, ...block.querySelectorAll('.setting-label, th, td, .setting-value, .tempo-source')]
+      const header = document.querySelector('.pattern-header') as HTMLElement
+      const parts = [block, ...block.querySelectorAll('.setting-label, .setting-value, .tempo-source'),
+        header, ...header.querySelectorAll('.setting-label, .setting-value')]
       return parts.map((e) => {
         const r = e.getBoundingClientRect()
         return [r.left, r.top + window.scrollY, r.width, r.height].map((n) => Math.round(n * 10) / 10)
@@ -270,7 +286,7 @@ test.describe('Patterns tab - pattern settings', () => {
     await enterEditMode(page)
     await clearInvokes(page)
 
-    const swing = block(page).getByLabel('Swing T1')
+    const swing = header(page).getByLabel('Swing T1')
     await swing.hover()
     for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -100)
     await expect(swing).toHaveValue('53')
@@ -278,7 +294,7 @@ test.describe('Patterns tab - pattern settings', () => {
     // A list: the app-wide stepping must not write each notch on its own
     await partSelect(page).hover()
     for (let i = 0; i < 2; i++) await page.mouse.wheel(0, -100)
-    await expect(partSelect(page)).toHaveValue('2')
+    await expect(partSelect(page)).toHaveText(partText(2))
 
     // Up 8 px is two steps
     const length = block(page).getByLabel('Length', { exact: true })
@@ -293,14 +309,91 @@ test.describe('Patterns tab - pattern settings', () => {
       .toEqual([{ kind: 'swing', track: 0, amount: 3 }, { kind: 'part', part: 2 }, { kind: 'length', steps: 18 }])
   })
 
+  test('the Part picker draws the cross the device draws', async ({ page }) => {
+    await openPatterns(page)
+    await enterEditMode(page)
+    await partSelect(page).click()
+    // Measured in one go: the window is still opening
+    const [p1, p2, p3, p4] = await page.getByRole('dialog').locator('.picker-option').evaluateAll((es) => es
+      .map((e) => ({ part: e.textContent!.slice(5, 6), r: e.getBoundingClientRect() }))
+      .sort((a, b) => a.part.localeCompare(b.part))
+      .map(({ r }) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 })))
+    // 1 on top, 4 left and 2 right on the middle line, 3 below, 1 and 3 in the middle column
+    expect(p4.y).toBe(p2.y)
+    expect(p1.y).toBeLessThan(p4.y)
+    expect(p3.y).toBeGreaterThan(p4.y)
+    expect(p4.x).toBeLessThan(p1.x)
+    expect(p2.x).toBeGreaterThan(p1.x)
+    expect(Math.abs(p1.x - p3.x)).toBeLessThan(1)
+  })
+
+  test("a track's settings are badges in its header, their values centred, the same in both modes", async ({ page }) => {
+    await openPatterns(page, { perTrackFree: true })
+    const badges = header(page).locator('.track-setting')
+    await expect(badges.first()).toHaveCSS('background-color', 'rgba(255, 153, 102, 0.15)')
+    await expect(badges.first()).toHaveCSS('border-radius', '4px')
+    // Each value's box sits on its label's middle line, in View and Edit mode
+    const offsets = () => badges.evaluateAll((es) => es.map((e) => {
+      const mid = (r: DOMRect) => r.top + r.height / 2
+      return Math.round(mid(e.querySelector('.setting-value')!.getBoundingClientRect()) - mid(e.querySelector('.setting-label')!.getBoundingClientRect()))
+    }))
+    expect(await offsets()).toEqual(Array(8).fill(0))
+    await enterEditMode(page)
+    expect(await offsets()).toEqual(Array(8).fill(0))
+  })
+
+  test('a short list opens a window as wide as its cards, Speed on one line', async ({ page }) => {
+    await openPatterns(page)
+    await enterEditMode(page)
+    const dialog = page.getByRole('dialog')
+    const tops = () => dialog.locator('.picker-option').evaluateAll((es) => [...new Set(es.map((e) => Math.round(e.getBoundingClientRect().top)))].length)
+    await header(page).getByLabel('Start silent T1').click()
+    expect((await dialog.boundingBox())!.width).toBeLessThan(450)
+    expect(await tops()).toBe(1)
+    await page.keyboard.press('Escape')
+    await block(page).getByLabel('Speed', { exact: true }).click()
+    await expect(dialog.locator('.picker-option')).toHaveCount(7)
+    expect(await tops()).toBe(1)
+  })
+
+  test('Chain after: PLEN on its own, the steps 5 a line, no search box', async ({ page }) => {
+    await openPatterns(page, { perTrackFree: true })
+    await enterEditMode(page)
+    await block(page).getByLabel('Chain after', { exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByLabel('Search')).toHaveCount(0)
+    const rows = await dialog.locator('.picker-option').evaluateAll((es) => {
+      const lines = new Map<number, string[]>()
+      for (const e of es) {
+        const top = Math.round(e.getBoundingClientRect().top)
+        lines.set(top, [...(lines.get(top) ?? []), e.textContent!])
+      }
+      return [...lines.values()]
+    })
+    expect(rows).toEqual([['PLEN'], ['2/16', '3/16', '4/16', '6/16', '8/16'], ['12/16', '16/16', '24/16', '32/16', '48/16'], ['64/16', '96/16', '128/16', '192/16', '256/16']])
+  })
+
+  test('Scale mode, a list of two, switches at a click: no window, no caret', async ({ page }) => {
+    await openPatterns(page)
+    await enterEditMode(page)
+    await clearInvokes(page)
+    const scale = block(page).getByLabel('Scale mode', { exact: true })
+    await expect(scale).toHaveCSS('background-image', 'none')
+    await expect(scale).toHaveAttribute('title', 'Click to switch to PER TRACK')
+    await scale.click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect.poll(async () => (await invokes(page)).find((c) => c.cmd === 'edit_pattern')?.args)
+      .toEqual({ path: '/test/project', bankId: 'A', pattern: 0, edit: { kind: 'scale_mode', per_track: true } })
+  })
+
   test('changing Part writes edit_pattern, then reads the bank again', async ({ page }) => {
     await openPatterns(page)
     await enterEditMode(page)
     await clearInvokes(page)
 
-    await partSelect(page).selectOption('1')
+    await pickPart(page, 1)
     // The select follows what the bank holds once it is read again
-    await expect(partSelect(page)).toHaveValue('1')
+    await expect(partSelect(page)).toHaveText(partText(1))
 
     const calls = await invokes(page)
     const edit = calls.findIndex((c) => c.cmd === 'edit_pattern')
@@ -321,10 +414,10 @@ test.describe('Patterns tab - pattern settings', () => {
     await expect(page.locator('.bank-card-header h3')).toContainText('BANK B')
     await clearInvokes(page)
 
-    await partSelect(page).selectOption('1')
-    await expect(partSelect(page)).toHaveValue('1')
-    await partSelect(page).selectOption('2')
-    await expect(partSelect(page)).toHaveValue('2')
+    await pickPart(page, 1)
+    await expect(partSelect(page)).toHaveText(partText(1))
+    await pickPart(page, 2)
+    await expect(partSelect(page)).toHaveText(partText(2))
 
     const calls = await invokes(page)
     const backups = calls.filter((c) => c.cmd === 'backup_project_files')
@@ -340,8 +433,8 @@ test.describe('Patterns tab - pattern settings', () => {
     await page.locator('#patterns-bank-select').selectOption('0')
     await expect(page.locator('.bank-card-header h3')).toContainText('BANK A')
     await clearInvokes(page)
-    await partSelect(page).selectOption('3')
-    await expect(partSelect(page)).toHaveValue('3')
+    await pickPart(page, 3)
+    await expect(partSelect(page)).toHaveText(partText(3))
     const after = await invokes(page)
     expect(after.some((c) => c.cmd === 'edit_pattern' && c.args.bankId === 'A')).toBe(true)
     expect(after.filter((c) => c.cmd === 'backup_project_files')).toEqual([])
@@ -351,10 +444,10 @@ test.describe('Patterns tab - pattern settings', () => {
     await openPatterns(page, { editFails: true })
     await enterEditMode(page)
 
-    await partSelect(page).selectOption('1')
+    await pickPart(page, 1)
     await expect(page.locator('.save-status-indicator.error')).toBeVisible()
     await expect(page.locator('.save-status-indicator.error')).toContainText('no longer on the card')
-    await expect(partSelect(page)).toHaveValue('0')
+    await expect(partSelect(page)).toHaveText(partText(0))
 
     // A typed value the backend refuses gives way to what the file holds
     const length = block(page).getByLabel('Length', { exact: true })
@@ -370,12 +463,12 @@ test.describe('Patterns tab - pattern settings', () => {
     await openPatterns(page, { firstEditDelayMs: 300 })
     await enterEditMode(page)
 
-    await partSelect(page).selectOption('1')
-    await partSelect(page).selectOption('2')
+    await pickPart(page, 1)
+    await pickPart(page, 2)
 
     await expect.poll(() => page.evaluate(() => (window as any).__written)).toEqual([1, 2])
     // The file ends on Part 3
-    await expect(partSelect(page)).toHaveValue('2')
+    await expect(partSelect(page)).toHaveText(partText(2))
   })
 
   test('Undo pressed while a write is queued waits for it', async ({ page }) => {
@@ -384,22 +477,20 @@ test.describe('Patterns tab - pattern settings', () => {
     const undo = page.locator('.write-history-controls').getByRole('button', { name: 'Undo' })
     await expect(undo).toBeEnabled()
 
-    await partSelect(page).selectOption('1')
+    await pickPart(page, 1)
     await undo.click()
 
     // The edit lands first, then the undo takes it back
     await expect.poll(() => page.evaluate(() => (window as any).__written)).toEqual([1, 'undo'])
   })
 
-  test('the tempo icon switches the project tempo mode in Edit mode and shows pattern tempos', async ({ page }) => {
+  test('the tempo icon switches the project tempo mode in Edit mode', async ({ page }) => {
     await openPatterns(page)
     const tempoMode = block(page).getByRole('button', { name: 'Tempo mode' })
-    const tempoChip = page.locator('.pattern-header .pattern-tempo-indicator', { hasText: '120.0 BPM' })
 
-    // PROJECT tempo mode: no pattern tempo in the headers, and in View mode the icon is no button
+    // PROJECT tempo mode: in View mode the icon is no button
     await expect(tempoMode).toHaveCount(0)
     await expect(block(page).locator('.tempo-source-box')).toHaveAttribute('title', /^Project tempo in use\n/)
-    await expect(tempoChip).toHaveCount(0)
     await expect(block(page).locator('.tempo-source')).toHaveClass(/fa-folder/)
     await expect(block(page).locator('.setting-field', { has: page.locator('.tempo-source') }))
       .toHaveAttribute('title', 'Project tempo in use')
@@ -409,7 +500,6 @@ test.describe('Patterns tab - pattern settings', () => {
     await expect(tempoMode).toHaveAttribute('title', /\nClick to switch the whole project to pattern tempos$/)
     await tempoMode.click()
 
-    await expect(tempoChip.first()).toBeVisible()
     await expect(block(page).locator('.tempo-source')).toHaveClass(/fa-table-cells/)
     await expect(block(page).locator('.setting-field', { has: page.locator('.tempo-source') }))
       .toHaveAttribute('title', 'Pattern tempo in use')
@@ -423,6 +513,54 @@ test.describe('Patterns tab - pattern settings', () => {
     await page.locator('.mode-toggle').click()
     await expect(tempoMode).toHaveCount(0)
     await expect(block(page).locator('.tempo-source')).toHaveClass(/fa-table-cells/)
+  })
+})
+
+test.describe('Patterns tab - pattern settings, value text', () => {
+  // Two device pixels a CSS pixel, so a text half a pixel off shows
+  test.use({ deviceScaleFactor: 2 })
+
+  /** How far each value's text sits from its box's middle, in device pixels: its ink, read off a screenshot */
+  async function textOffsets(page: Page) {
+    const boxes = page.locator('.pattern-settings-block .setting-value, .pattern-header .setting-value')
+      // A dash sits low by design and the tempo icon is no text
+      .and(page.locator(':not(.setting-na):not(.tempo-source-box):not(:disabled)'))
+    const out: number[] = []
+    for (const box of await boxes.all()) {
+      const b = (await box.boundingBox())!
+      const top = Math.floor(b.y)
+      const png = await page.screenshot({ clip: { x: b.x, y: top, width: b.width, height: Math.ceil(b.y + b.height) - top } })
+      const [first, last] = await page.evaluate(async (src) => {
+        const img = new Image()
+        img.src = `data:image/png;base64,${src}`
+        await img.decode()
+        const c = document.createElement('canvas')
+        c.width = img.width
+        c.height = img.height
+        const g = c.getContext('2d')!
+        g.drawImage(img, 0, 0)
+        const { data } = g.getImageData(0, 0, c.width, c.height)
+        const rows: number[] = []
+        // Clear of the border, and of a list's caret on the right
+        for (let y = 4; y < c.height - 4; y++) for (let x = 6; x < c.width - 44; x++) {
+          const i = (y * c.width + x) * 4
+          if (Math.max(data[i], data[i + 1], data[i + 2]) > 90) { rows.push(y); break }
+        }
+        return [rows[0], rows[rows.length - 1]]
+      }, png.toString('base64'))
+      out.push(Math.abs((first + last + 1) / 2 - ((b.y - top) * 2 + b.height)))
+    }
+    return out
+  }
+
+  test('every value sits in the middle of its box, in View and Edit mode', async ({ page }) => {
+    await openPatterns(page, { perTrackFree: true })
+    const view = await textOffsets(page)
+    expect(view.length).toBeGreaterThan(12)
+    expect(view.every((o) => o <= 1.5), `View: ${view.join(' ')}`).toBe(true)
+    await enterEditMode(page)
+    const edit = await textOffsets(page)
+    expect(edit.every((o) => o <= 1.5), `Edit: ${edit.join(' ')}`).toBe(true)
   })
 })
 
@@ -716,30 +854,67 @@ test.describe('Patterns tab - step editing', () => {
     await openEditor(page)
     await stepCell(page, 0).click()
     await stepCell(page, 3).click({ modifiers: ['Shift'] })
-    await panel(page).getByLabel('Condition', { exact: true }).selectOption({ label: 'NotFill' })
+    await pick(page, panel(page).getByLabel('Condition', { exact: true }), 'NotFill')
     await expect.poll(() => edits(page)).toEqual([{ kind: 'condition', track: 0, steps: [0, 1, 3], condition: 2 }])
   })
 
   test('count and micro-timing lists write their edits', async ({ page }) => {
     await openEditor(page)
     await stepCell(page, 1).click()
-    await panel(page).getByLabel('Trig count', { exact: true }).selectOption({ label: '3x' })
+    await pick(page, panel(page).getByLabel('Trig count', { exact: true }), '3x')
     await expect.poll(() => edits(page)).toEqual([{ kind: 'trig_count', track: 0, steps: [1], count: 3 }])
     await expect(panel(page).getByLabel('Micro-timing', { exact: true })).toBeEnabled()
-    await panel(page).getByLabel('Micro-timing', { exact: true }).selectOption({ label: '+1/32' })
+    await pick(page, panel(page).getByLabel('Micro-timing', { exact: true }), '+1/32')
     await expect.poll(async () => (await edits(page))[1]).toEqual({ kind: 'micro_timing', track: 0, steps: [1], offset: 12 })
+  })
+
+  test('the Trig count picker shows its 8 counts 4 a line', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 1).click()
+    await panel(page).getByLabel('Trig count', { exact: true }).click()
+    const tops = await page.getByRole('dialog').locator('.picker-option')
+      .evaluateAll((es) => es.map((e) => Math.round(e.getBoundingClientRect().top)))
+    expect(tops).toEqual([...Array(4).fill(tops[0]), ...Array(4).fill(tops[4])])
+    expect(tops[4]).toBeGreaterThan(tops[0])
+  })
+
+  test('a long sample name stays on one line, cut short, the whole of it in the tooltip', async ({ page }) => {
+    const name = 'AmenBreak137Dx4_A_from_the_long_take_folder.wav'
+    await openEditor(page, { slot1Name: name })
+    await stepCell(page, 1).click()
+    const lock = panel(page).getByLabel('Sample lock', { exact: true })
+    await expect(lock).toHaveAttribute('title', `1 ${name}`)
+    const item = panel(page).locator('.param-item', { has: page.getByLabel('Sample lock', { exact: true }) })
+    const [l, i] = [(await lock.boundingBox())!, (await item.boundingBox())!]
+    expect(l.x + l.width).toBeLessThanOrEqual(i.x + i.width)
+    // One line, the label too: as tall as the Condition item
+    const cond = (await panel(page).locator('.param-item', { has: page.getByLabel('Condition', { exact: true }) }).boundingBox())!
+    expect(i.height).toBe(cond.height)
   })
 
   test('the sample lock lists the pool of the track machine', async ({ page }) => {
     await openEditor(page)
     await stepCell(page, 1).click()
     const lock = panel(page).getByLabel('Sample lock', { exact: true })
-    await expect(lock.locator('option')).toHaveText(['TRK DEFAULT', '1 kick.wav', '2 snare.wav', '3'])
-    await expect(lock).toHaveValue('1')
-    await lock.selectOption({ label: '2 snare.wav' })
+    // The Parts editor's slot picker: the Flex pool's samples, the locked slot assigned
+    await lock.click()
+    const picker = page.locator('.slot-picker-modal')
+    await expect(picker.locator('.slot-picker-row')).toHaveText([/^F001\s*kick\.wav\s*Assigned$/, /^F002\s*snare\.wav$/])
+    await expect(picker).toContainText('T1 - Step 2')
+    await expect(picker.getByRole('button', { name: 'Assign' })).toHaveCSS('color', 'rgb(76, 175, 80)')
+    // Its arrows walk the slots, not the steps behind it, once a row is clicked too
+    // The table's rows: once loaded, the player names the sample under the cursor too
+    await picker.getByRole('table').getByText('kick.wav').click()
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowRight')
+    await expect(picker.locator('.slot-picker-row.cursor')).toContainText('snare.wav')
+    await expect(panel(page).locator('h4')).toHaveText('Step 2 details')
+    await picker.getByRole('table').getByText('snare.wav').dblclick()
+    await expect(picker).toHaveCount(0)
     await expect.poll(() => edits(page)).toEqual([{ kind: 'sample_lock', track: 0, steps: [1], slot: 2 }])
     await expect(lock).toBeEnabled()
-    await lock.selectOption({ label: 'TRK DEFAULT' })
+    await lock.click()
+    await picker.getByRole('button', { name: 'TRK DEFAULT' }).click()
     await expect.poll(async () => (await edits(page))[1]).toEqual({ kind: 'sample_lock', track: 0, steps: [1], slot: null })
     // A MIDI track plays no sample
     await page.locator('#patterns-track-select').selectOption('8')
@@ -752,8 +927,9 @@ test.describe('Patterns tab - step editing', () => {
     await openEditor(page)
     await stepCell(page, 3).click()
     const lock = panel(page).getByLabel('Sample lock', { exact: true })
-    await expect(lock.locator('option:checked')).toHaveText('130')
-    await lock.selectOption({ label: 'TRK DEFAULT' })
+    await expect(lock).toHaveText('130')
+    await lock.click()
+    await page.locator('.slot-picker-modal').getByRole('button', { name: 'TRK DEFAULT' }).click()
     await expect.poll(() => edits(page)).toEqual([{ kind: 'sample_lock', track: 0, steps: [3], slot: null }])
   })
 
@@ -761,15 +937,15 @@ test.describe('Patterns tab - step editing', () => {
     await openEditor(page)
     await stepCell(page, 0).click()
     await stepCell(page, 1).click({ modifiers: ['Shift'] })
-    await expect(panel(page).getByLabel('Condition', { exact: true }).locator('option:checked')).toHaveText('mixed: Fill, NONE')
-    await expect(panel(page).getByLabel('Trig count', { exact: true }).locator('option:checked')).toHaveText('1x')
+    await expect(panel(page).getByLabel('Condition', { exact: true })).toHaveText('mixed: Fill, NONE')
+    await expect(panel(page).getByLabel('Trig count', { exact: true })).toHaveText('1x')
   })
 
   test('controls wait while the step is written', async ({ page }) => {
     await openEditor(page, { firstEditDelayMs: 1500 })
     await stepCell(page, 1).click()
     const condition = panel(page).getByLabel('Condition', { exact: true })
-    await condition.selectOption({ label: 'Fill' })
+    await pick(page, condition, 'Fill')
     await expect(condition).toBeDisabled()
     await expect(condition).toBeEnabled({ timeout: 5000 })
     expect(await edits(page)).toHaveLength(1)
@@ -806,19 +982,46 @@ test.describe('Patterns tab - step editing', () => {
     await expect.poll(() => edits(page)).toEqual([{ kind: 'lock', track: 0, steps: [0, 1, 3], position: 15, value: null }])
   })
 
-  test('+ lock on a page adds the parameter at the part value', async ({ page }) => {
+  test('Add p-lock offers every page, and adds the parameter at the part value', async ({ page }) => {
     await openEditor(page)
     await stepCell(page, 0).click()
-    await panel(page).getByLabel('Add AMP lock', { exact: true }).selectOption({ label: 'ATK (Attack)' })
+    // One button for every page, none beside a page's name; green, as it adds
+    await expect(panel(page).locator('.param-group-heading button')).toHaveCount(0)
+    await expect(panel(page).getByRole('button', { name: 'Add p-lock' })).toHaveCSS('color', 'rgb(76, 175, 80)')
+    await panel(page).getByRole('button', { name: 'Add p-lock' }).click()
+    const picker = page.getByRole('dialog', { name: 'Add p-lock' })
+    await expect(picker.locator('h4')).toHaveText(['SRC', 'AMP', 'LFO', 'FX1', 'FX2'])
+    await picker.getByRole('button', { name: 'ATK (Attack)' }).click()
     await expect.poll(() => edits(page)).toEqual([{ kind: 'lock', track: 0, steps: [0], position: 12, value: 52 }])
   })
 
-  test('the bottom + lock adds the first lock of a page', async ({ page }) => {
+  test('Add p-lock adds the first lock of a page', async ({ page }) => {
     await openEditor(page)
     await stepCell(page, 1).click()
-    await expect(panel(page).getByLabel('Add LFO lock', { exact: true })).toHaveCount(0)
-    await panel(page).getByLabel('Add a lock', { exact: true }).selectOption({ label: 'LFO1 Depth' })
+    await pick(page, panel(page).getByRole('button', { name: 'Add p-lock' }), 'LFO1 Depth')
     await expect.poll(() => edits(page)).toEqual([{ kind: 'lock', track: 0, steps: [1], position: 9, value: 49 }])
+  })
+
+  test("a long list's search box sits on the right, by the close button", async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 0).click()
+    await panel(page).getByLabel('Condition', { exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    const search = (await dialog.getByLabel('Search').boundingBox())!
+    const close = (await dialog.getByRole('button', { name: 'Close' }).boundingBox())!
+    expect(close.x - (search.x + search.width)).toBeLessThan(32)
+  })
+
+  test('a picker closes on Escape and writes nothing', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 1).click()
+    await panel(page).getByLabel('Condition', { exact: true }).click()
+    await expect(page.getByRole('dialog', { name: 'Condition' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    // The step stays selected: Escape closed the window only
+    await expect(panel(page).locator('h4')).toHaveText('Step 2 details')
+    expect(await edits(page)).toEqual([])
   })
 
   test('CTRL and LEN locks read as text', async ({ page }) => {

@@ -188,7 +188,7 @@ describe('useTrigBrush', () => {
     expect(onEdit).toHaveBeenLastCalledWith(A, expect.objectContaining({ brush: 'trig', steps: [1], place: true }))
     target.remove()
     act(() => hook.result.current.setBrush('erase'))
-    for (const row of ['track', 'rec', 'merged'] as const) {
+    for (const row of ['track', 'rec'] as const) {
       expect(hook.result.current.cellProps({ ...A, row }, step(0, { trigger: true })).onPointerDown, row).toBeDefined()
     }
   })

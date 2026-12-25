@@ -1,22 +1,25 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { SampleSlots, TrackInfo, TrigStep } from '../context/ProjectsContext'
 import { clampToSpec, formatSpecValue } from '../utils/partFieldSpecs'
 import type { PatternEdit } from '../utils/patternSettings'
 import { SLICE, lockByte, stepDetailGroups, type DetailItem } from '../utils/stepDetails'
 import {
   CONDITIONS, MICRO_OFFSETS, WAITS_ON_DEVICE, addableLocks, conditionCode, editTargets, isReadOnly,
-  microLabel, microOffset, sampleLockOptions, waitsOnDevice, type AddableLock,
+  microLabel, microOffset, sampleLockOptions, waitsOnDevice,
 } from '../utils/stepEdits'
+import { PickerButton, type PickerOption } from './PickerModal'
+import { SlotPickerModal } from './SlotPickerModal'
 
 // The step details panel: the selected trigs' data grouped by page, the same in View and
 // Edit mode. In Edit mode a value that can be written is edited where it stands: its text
-// stays, a list opens from it or it is dragged, so nothing moves when the mode changes.
+// stays, it opens a picker or it is dragged, so nothing moves when the mode changes.
 
 /** TRIG items the four lists below stand for */
 const CONTROLLED = new Set(['Condition', 'Repeats', 'Micro-timing', 'Sample Slot'])
 const MIXED = 'mixed'
 
-type Option = { value: string; label: string }
+type Option = PickerOption<string>
 
 interface StepProps {
   /** The track's selected steps */
@@ -29,12 +32,23 @@ interface StepProps {
   onEdit: (edit: PatternEdit) => void
 }
 
+/** The selected steps, as a picker's subtitle */
+const stepsText = (targets: TrigStep[]) =>
+  `${targets.length === 1 ? 'Step' : 'Steps'} ${targets.map((s) => s.step + 1).join(', ')}`
+
 /**
  * A list's value over the targets: its option's label (a stored value with no option as
- * itself, not as the first option), or "mixed" with the values it holds.
+ * itself), or "mixed" with the values it holds. In Edit mode it opens its picker.
  */
-function ListValue({ label, values, options, mixedText, editable, disabled, onPick }: {
+function ListValue({ label, title, icon, columns, subtitle, values, options, mixedText, editable, disabled, onPick, onOpen }: {
   label: string
+  /** The picker's title, when not the label */
+  title?: string
+  /** The picker's title icon */
+  icon: string
+  /** The picker's cards a line */
+  columns?: number
+  subtitle: string
   values: string[]
   options: Option[]
   /** Overrides "mixed: a, b" where the caller knows better (a lock some steps lack) */
@@ -42,25 +56,28 @@ function ListValue({ label, values, options, mixedText, editable, disabled, onPi
   editable: boolean
   disabled: boolean
   onPick: (value: string) => void
+  /** Opens a picker of the caller's own instead (the sample lock's slot picker) */
+  onOpen?: () => void
 }) {
   const name = (v: string) => options.find((o) => o.value === v)?.label ?? v
   const same = values.every((v) => v === values[0])
-  const value = same ? values[0] : MIXED
-  const text = same ? name(value) : mixedText ?? `${MIXED}: ${[...new Set(values.map(name))].join(', ')}`
-  const stray = same && !options.some((o) => o.value === value)
+  const text = same ? name(values[0]) : mixedText ?? `${MIXED}: ${[...new Set(values.map(name))].join(', ')}`
+  // A long value (a sample's name) is cut short: the hover shows all of it
+  if (!editable) return <span className="step-edit-text step-edit-list" title={text}>{text}</span>
+  if (onOpen) {
+    return (
+      <button
+        type="button" className="step-edit-text step-edit-list setting-editable" title={text} aria-label={label} aria-haspopup="dialog"
+        disabled={disabled} onClick={onOpen}
+      >{text}</button>
+    )
+  }
   return (
-    <span className={`step-edit-text step-edit-list${editable ? ' setting-editable' : ''}`}>
-      {text}
-      {editable && (
-        <select
-          className="step-edit-overlay" aria-label={label} value={value} disabled={disabled}
-          onChange={(e) => onPick(e.target.value)}
-        >
-          {(!same || stray) && <option value={value} disabled>{text}</option>}
-          {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
-      )}
-    </span>
+    <PickerButton
+      label={label} title={title} icon={icon} columns={columns} tooltip={text} subtitle={subtitle}
+      className="step-edit-text step-edit-list setting-editable"
+      options={options} value={same ? values[0] : null} disabled={disabled} onPick={onPick}
+    >{text}</PickerButton>
   )
 }
 
@@ -143,66 +160,46 @@ function DragValue({ label, text, value, min, max, format, busy, onCommit }: {
   )
 }
 
-/** A "+ lock" list: the parameters it can still lock, under their pages when several */
-function AddLock({ label, text, locks, byPage, disabled, onPick }: {
-  label: string
-  text: string
-  locks: AddableLock[]
-  byPage: boolean
-  disabled: boolean
-  onPick: (lock: AddableLock) => void
-}) {
-  if (!locks.length) return null
-  const option = (l: AddableLock) => <option key={l.position} value={l.position}>{l.label}</option>
-  const pages = [...new Set(locks.map((l) => l.page))]
-  return (
-    <span className="step-edit-add">
-      {text}
-      <select
-        className="step-edit-overlay" aria-label={label} value="" disabled={disabled}
-        onChange={(e) => onPick(locks.find((l) => l.position === Number(e.target.value))!)}
-      >
-        <option value="" disabled>{text}</option>
-        {byPage
-          ? pages.map((p) => <optgroup key={p} label={p}>{locks.filter((l) => l.page === p).map(option)}</optgroup>)
-          : locks.map(option)}
-      </select>
-    </span>
-  )
-}
-
 const Item = ({ label, title, group, children }: { label: string; title?: string; group?: boolean; children: React.ReactNode }) => (
   <div className="param-item" title={title} role={group ? 'group' : undefined} aria-label={group ? label : undefined}>
     <span>{label}:</span> {children}
   </div>
 )
 
-const CONDITION_OPTIONS = CONDITIONS.map((label, code) => ({ value: String(code), label }))
+const CONDITION_OPTIONS = CONDITIONS.map((label, code) => ({
+  value: String(code), label, group: label.endsWith('%') ? 'Probability' : label.includes(':') ? 'A:B' : undefined,
+}))
 const COUNT_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ value: String(n), label: `${n}x` }))
 const MICRO_OPTIONS = MICRO_OFFSETS.map((m) => ({ value: String(m), label: microLabel(m) }))
 const DEFAULT_SLOT = 'default'
 
-/** The edit a "+ lock" pick sends: the parameter at its part value, on every target */
-const addEdit = (track: TrackInfo, targets: TrigStep[], l: AddableLock): PatternEdit =>
-  ({ kind: 'lock', track: track.track_id, steps: targets.map((s) => s.step), position: l.position, value: l.value })
-
-/** The header's "+ lock": the pages the panel shows no lock of yet (Edit mode) */
-export function StepAddLock({ steps, track, length, showRec, busy, onEdit }: StepProps) {
+/**
+ * The header's "Add p-lock" (Edit mode): every parameter the targets do not all lock yet,
+ * under its page, added at the part's value on every target.
+ */
+export function StepAddLock({ steps, track, length, busy, onEdit }: StepProps) {
   const targets = editTargets(steps, length)
-  if (!targets.length) return null
-  const shown = new Set(stepDetailGroups(steps, track, { showRec, length }).map((g) => g.page))
+  const locks = addableLocks(targets, track)
+  if (!targets.length || !locks.length) return null
   return (
-    <AddLock
-      label="Add a lock" text="+ lock" byPage disabled={busy} onPick={(l) => onEdit(addEdit(track, targets, l))}
-      locks={addableLocks(targets, track).filter((l) => !shown.has(l.page))}
-    />
+    <PickerButton
+      label="Add p-lock" icon="fa-lock" subtitle={stepsText(targets)} className="step-add-plock" disabled={busy}
+      options={locks.map((l) => ({ value: String(l.position), label: l.label, group: l.page }))} value={null}
+      onPick={(v) => {
+        const l = locks.find((l) => String(l.position) === v)!
+        onEdit({ kind: 'lock', track: track.track_id, steps: targets.map((s) => s.step), position: l.position, value: l.value })
+      }}
+    ><i className="fas fa-plus" aria-hidden="true"></i> Add p-lock</PickerButton>
   )
 }
 
-export function StepEditor({ steps, track, length, showRec, sampleSlots, editable, busy, onEdit }: StepProps & {
+export function StepEditor({ steps, track, length, showRec, sampleSlots, projectPath, editable, busy, onEdit }: StepProps & {
   sampleSlots: SampleSlots
+  /** Where the slots' samples are played from in the slot picker */
+  projectPath: string
   editable: boolean
 }) {
+  const [slotPicker, setSlotPicker] = useState(false)
   const targets = editTargets(steps, length)
   const groups = stepDetailGroups(steps, track, { showRec, length })
   const on = { track: track.track_id, steps: targets.map((s) => s.step) }
@@ -210,7 +207,7 @@ export function StepEditor({ steps, track, length, showRec, sampleSlots, editabl
   const keyOf = (k: string | number) => `${on.steps.join(',')}:${k}`
   const slots = sampleLockOptions(track, sampleSlots)
   const midi = track.track_type === 'MIDI'
-  const addable = editable && targets.length ? addableLocks(targets, track) : []
+  const subtitle = stepsText(targets)
 
   const textItem = (item: DetailItem, title?: string) => (
     <Item key={keyOf(item.position ?? item.label)} label={item.label} title={title}>
@@ -236,7 +233,7 @@ export function StepEditor({ steps, track, length, showRec, sampleSlots, editabl
         .map((o) => ({ value: String(o.value), label: o.label }))
       control = (
         <ListValue
-          label={`${item.label} value`} options={options} mixedText={item.text} editable disabled={busy}
+          label={`${item.label} value`} title={item.label} icon="fa-sliders" subtitle={subtitle} options={options} mixedText={item.text} editable disabled={busy}
           values={bytes.map((b) => (b === null ? '' : String(b)))} onPick={(v) => write(Number(v))}
         />
       )
@@ -269,36 +266,37 @@ export function StepEditor({ steps, track, length, showRec, sampleSlots, editabl
     )
   }
 
-  const choice = (label: string, values: string[], options: Option[], onPick: (v: string) => void) => (
+  const choice = (label: string, icon: string, values: string[], options: Option[], onPick: (v: string) => void,
+    more?: { onOpen?: () => void; columns?: number }) => (
     <Item key={keyOf(label)} label={label}>
-      <ListValue label={label} values={values} options={options} editable={editable} disabled={busy} onPick={onPick} />
+      <ListValue
+        label={label} icon={icon} subtitle={subtitle} values={values} options={options} editable={editable} disabled={busy}
+        onPick={onPick} {...more}
+      />
     </Item>
   )
+  const locked = targets.map((s) => s.sample_slot)
+  const sameLock = locked.every((v) => v === locked[0]) ? locked[0] : undefined
 
   const trigControls = targets.length > 0 && [
-    choice('Condition', targets.map((s) => String(conditionCode(s.trig_condition))), CONDITION_OPTIONS,
+    choice('Condition', 'fa-code-branch', targets.map((s) => String(conditionCode(s.trig_condition))), CONDITION_OPTIONS,
       (v) => onEdit({ kind: 'condition', ...on, condition: Number(v) })),
-    choice('Trig count', targets.map((s) => String(s.trig_repeats + 1)), COUNT_OPTIONS,
-      (v) => onEdit({ kind: 'trig_count', ...on, count: Number(v) })),
-    choice('Micro-timing', targets.map((s) => String(microOffset(s.micro_timing))), MICRO_OPTIONS,
+    // 8 counts: two even lines
+    choice('Trig count', 'fa-repeat', targets.map((s) => String(s.trig_repeats + 1)), COUNT_OPTIONS,
+      (v) => onEdit({ kind: 'trig_count', ...on, count: Number(v) }), { columns: 4 }),
+    choice('Micro-timing', 'fa-stopwatch', targets.map((s) => String(microOffset(s.micro_timing))), MICRO_OPTIONS,
       (v) => onEdit({ kind: 'micro_timing', ...on, offset: Number(v) })),
-    slots && choice('Sample lock',
+    slots && choice('Sample lock', 'fa-list',
       targets.map((s) => (s.sample_slot === null ? DEFAULT_SLOT : String(s.sample_slot))),
       slots.map((o) => ({ value: o.value === null ? DEFAULT_SLOT : String(o.value), label: o.label })),
-      (v) => onEdit({ kind: 'sample_lock', ...on, slot: v === DEFAULT_SLOT ? null : Number(v) })),
+      () => {}, { onOpen: () => setSlotPicker(true) }),
   ]
 
   return (
     <div className="param-grid">
       {groups.map((group) => (
         <div className="param-group" key={group.page}>
-          <span className="param-group-heading">
-            {group.page}
-            <AddLock
-              label={`Add ${group.page} lock`} text="+" byPage={false} disabled={busy}
-              onPick={(l) => onEdit(addEdit(track, targets, l))} locks={addable.filter((l) => l.page === group.page)}
-            />
-          </span>
+          <span className="param-group-heading">{group.page}</span>
           <div className="param-grid">
             {group.items
               .filter((item) => !(trigControls && group.page === 'TRIG' && CONTROLLED.has(item.label)))
@@ -308,6 +306,21 @@ export function StepEditor({ steps, track, length, showRec, sampleSlots, editabl
         </div>
       ))}
       {editable && targets.length === 0 && <p className="step-edit-hint">Place a trig with a trig brush to edit this step</p>}
+      {/* The Parts editor's slot picker, so a sample is heard before it is locked; in the
+          page's body, clear of the panel's clipping */}
+      {slotPicker && slots && targets.length > 0 && createPortal(
+        <SlotPickerModal
+          pool={track.machine_type === 'Static' ? 'Static' : 'Flex'}
+          slots={track.machine_type === 'Static' ? sampleSlots.static_slots : sampleSlots.flex_slots}
+          currentSlotId={sameLock ? sameLock - 1 : null} projectPath={projectPath}
+          trackLabel={`T${track.track_id + 1}`} partLabel={subtitle}
+          onPick={(id) => onEdit({ kind: 'sample_lock', ...on, slot: id + 1 })}
+          // Already TRK DEFAULT on every step: no change, nothing written
+          onDefault={() => { if (sameLock !== null) onEdit({ kind: 'sample_lock', ...on, slot: null }) }}
+          onClose={() => setSlotPicker(false)}
+        />,
+        document.body,
+      )}
     </div>
   )
 }

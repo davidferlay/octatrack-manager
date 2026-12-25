@@ -14,14 +14,19 @@ interface Props {
   /** "Static" or "Flex" - decides the slot prefix and which pool is listed. */
   pool: 'Static' | 'Flex';
   slots: SlotChoice[];
-  /** Currently assigned slot, 0-based as the machine stores it. */
-  currentSlotId: number;
+  /**
+   * Currently assigned slot, 0-based as the machine stores it. Null for a sample lock
+   * that holds none (TRK DEFAULT), or steps that differ: no slot is marked assigned.
+   */
+  currentSlotId: number | null;
   /**
    * Empty the slot the track is on, for when the pool has no free slot to move it to.
    * The track keeps pointing at the slot, which now holds nothing - the state the
-   * device itself leaves behind.
+   * device itself leaves behind. Without it there is no Un-assign (a sample lock).
    */
-  onClearCurrentSlot: () => void;
+  onClearCurrentSlot?: () => void;
+  /** A sample lock's TRK DEFAULT: removes the lock, so the step plays the track's slot */
+  onDefault?: () => void;
   /** Absolute project directory, used to resolve a slot's relative path for playback. */
   projectPath: string;
   trackLabel: string;
@@ -53,8 +58,10 @@ function basename(path: string): string {
  */
 export function SlotPickerModal({
   pool, slots, currentSlotId, projectPath, trackLabel, partLabel, onPick, onClearCurrentSlot,
-  onClose,
+  onDefault, onClose,
 }: Props) {
+  // -1 when nothing is assigned: no slot is numbered 0
+  const current = currentSlotId ?? -1;
   const [searchText, setSearchText] = useState('');
   const [cursor, setCursor] = useState(0);
   const [sortColumn, setSortColumn] = useState<'slot' | 'sample'>('slot');
@@ -81,21 +88,21 @@ export function SlotPickerModal({
         label: `${prefix}${String(s.slot_id).padStart(3, '0')}`,
         filename: basename(s.path as string),
         path: s.path,
-        isAssigned: s.slot_id === currentSlotId + 1,
+        isAssigned: s.slot_id === current + 1,
       }));
     // The assigned slot is always offered, even when its sample was cleared - the
     // picker has to be able to show what the track actually points at.
-    if (!loaded.some(r => r.isAssigned)) {
+    if (current >= 0 && !loaded.some(r => r.isAssigned)) {
       loaded.unshift({
-        slotId: currentSlotId + 1,
-        label: `${prefix}${String(currentSlotId + 1).padStart(3, '0')}`,
+        slotId: current + 1,
+        label: `${prefix}${String(current + 1).padStart(3, '0')}`,
         filename: '(empty)',
         path: null,
         isAssigned: true,
       });
     }
     return loaded;
-  }, [slots, prefix, currentSlotId]);
+  }, [slots, prefix, current]);
 
   const visible = useMemo(() => {
     const needle = searchText.trim().toLowerCase();
@@ -157,9 +164,9 @@ export function SlotPickerModal({
     }
     : {
       title: `Every slot in this pool holds a sample, so this empties ${prefix}`
-        + `${String(currentSlotId + 1).padStart(3, '0')} instead. Any other track playing`
+        + `${String(current + 1).padStart(3, '0')} instead. Any other track playing`
         + ' that slot loses its sample too.',
-      run: onClearCurrentSlot,
+      run: () => onClearCurrentSlot?.(),
     };
 
   const resolve = (path: string | null) => {
@@ -358,7 +365,7 @@ export function SlotPickerModal({
                 >
                   <i className="fas fa-play"></i> Play
                 </button>
-                {rowMenu.row.isAssigned && rowMenu.row.path && (
+                {rowMenu.row.isAssigned && rowMenu.row.path && onClearCurrentSlot && (
                   <>
                     <div className="context-menu-separator" />
                     <button
@@ -398,8 +405,17 @@ export function SlotPickerModal({
           <div className="fix-confirm-actions slot-picker-actions">
             <button className="fix-cancel-btn" onClick={onClose}>Cancel</button>
             <div style={{ flex: 1 }} />
+            {onDefault && (
+              <button
+                className="fix-cancel-btn"
+                title="Removes the sample lock: the step plays the track's own slot"
+                onClick={() => { onClose(); onDefault(); }}
+              >
+                TRK DEFAULT
+              </button>
+            )}
             <button
-              className="tools-execute-btn"
+              className="tools-execute-btn tools-execute-btn-confirm"
               disabled={!visible[cursor]}
               onClick={() => commit(visible[cursor])}
             >

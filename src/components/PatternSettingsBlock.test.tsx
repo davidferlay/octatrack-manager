@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { PatternSettingsBlock } from './PatternSettingsBlock'
+import { PatternSettingsBlock, TrackSettings } from './PatternSettingsBlock'
 import type { Pattern, TrackInfo, PatternSettingsRaw, TrackSettingsRaw } from '../context/ProjectsContext'
 
 function makePattern(
@@ -26,12 +26,24 @@ function makePattern(
   } as unknown as Pattern
 }
 
+/** The block, then each track's own settings as its card header shows them */
+function Settings({ trackIndices, ...props }: React.ComponentProps<typeof PatternSettingsBlock> & { trackIndices: number[] }) {
+  return (
+    <>
+      <PatternSettingsBlock {...props} />
+      {trackIndices.map((t) => (
+        <TrackSettings key={t} pattern={props.pattern} track={t} isEditMode={props.isEditMode} onEdit={props.onEdit} />
+      ))}
+    </>
+  )
+}
+
 function setup(pattern: Pattern, opts: { edit?: boolean; tempo?: boolean; tracks?: number[] } = {}) {
   const onEdit = vi.fn()
   const onTempoModeChange = vi.fn()
   const user = userEvent.setup()
   const view = render(
-    <PatternSettingsBlock
+    <Settings
       pattern={pattern}
       patternIndex={3}
       trackIndices={opts.tracks ?? [0]}
@@ -45,7 +57,29 @@ function setup(pattern: Pattern, opts: { edit?: boolean; tempo?: boolean; tracks
   return { onEdit, onTempoModeChange, user, view }
 }
 
+/** A list's box opens the picker window; a card there picks and closes it */
+async function pick(user: ReturnType<typeof userEvent.setup>, label: string, option: string) {
+  await user.click(screen.getByLabelText(label))
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: option }))
+}
+
 describe('PatternSettingsBlock', () => {
+  it('the block holds the pattern-wide settings, a track header its own', () => {
+    const onEdit = vi.fn()
+    const { container } = render(
+      <PatternSettingsBlock pattern={makePattern()} patternIndex={0} partNames={['', '', '', '']} isEditMode
+        patternTempoEnabled onEdit={onEdit} onTempoModeChange={vi.fn()} />
+    )
+    expect(screen.getByLabelText('Part')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Swing T1')).toBeNull()
+    expect(container.querySelector('table')).toBeNull()
+    render(<TrackSettings pattern={makePattern()} track={0} isEditMode onEdit={onEdit} />)
+    expect(screen.getAllByLabelText('Part')).toHaveLength(1)
+    for (const label of ['Swing T1', 'Start silent T1', 'Plays free T1', '1-shot trk T1', 'Trig mode T1', 'Trig quant T1']) {
+      expect(screen.getByLabelText(label)).toBeInTheDocument()
+    }
+  })
+
   it('View mode shows text and no controls', () => {
     const { view } = setup(makePattern(), { edit: false })
     expect(screen.queryAllByRole('combobox')).toHaveLength(0)
@@ -92,7 +126,7 @@ describe('PatternSettingsBlock', () => {
     const rest = () => act(() => { vi.advanceTimersByTime(500) })
     const draw = (pattern = makePattern()) => {
       const onEdit = vi.fn()
-      const view = render(<PatternSettingsBlock pattern={pattern} isEditMode onEdit={onEdit} {...props} />)
+      const view = render(<Settings pattern={pattern} isEditMode onEdit={onEdit} {...props} />)
       return { onEdit, view }
     }
     beforeEach(() => { vi.useFakeTimers() })
@@ -129,7 +163,7 @@ describe('PatternSettingsBlock', () => {
       const { onEdit } = draw()
       const part = screen.getByLabelText('Part')
       up(part, 2)
-      expect(part).toHaveValue('2')
+      expect(part).toHaveTextContent(/^Part 3$/)
       rest()
       expect(onEdit).toHaveBeenCalledTimes(1)
       expect(onEdit).toHaveBeenCalledWith({ kind: 'part', part: 2 })
@@ -139,7 +173,8 @@ describe('PatternSettingsBlock', () => {
       const { onEdit } = draw()
       const speed = screen.getByLabelText('Speed')
       up(speed)
-      fireEvent.change(speed, { target: { value: '5' } })
+      fireEvent.click(speed)
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '1/4x' }))
       expect(onEdit).toHaveBeenCalledWith({ kind: 'speed', scale: 5 })
       rest()
       expect(onEdit).toHaveBeenCalledTimes(1)
@@ -160,18 +195,59 @@ describe('PatternSettingsBlock', () => {
     it('leaving Edit mode writes the steps still waiting', () => {
       const { onEdit, view } = draw()
       up(screen.getByLabelText('Length'))
-      view.rerender(<PatternSettingsBlock pattern={makePattern()} isEditMode={false} onEdit={onEdit} {...props} />)
+      view.rerender(<Settings pattern={makePattern()} isEditMode={false} onEdit={onEdit} {...props} />)
       expect(onEdit).toHaveBeenCalledWith({ kind: 'length', steps: 17 })
     })
   })
 
   it('sends a part edit', async () => {
     const { onEdit, user } = setup(makePattern())
-    const select = screen.getByLabelText('Part')
-    expect(screen.getByRole('option', { name: 'Part 1: Intro' })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: 'Part 3' })).toBeInTheDocument()
-    await user.selectOptions(select, '2')
+    await user.click(screen.getByLabelText('Part'))
+    const picker = within(screen.getByRole('dialog', { name: 'Part' }))
+    // The cross the device draws: 1 on top, 4 and 2 on the middle line, 3 below
+    expect(picker.getAllByRole('button', { name: /^Part/ }).map((b) => b.textContent)).toEqual(['Part 1: Intro', 'Part 4', 'Part 2', 'Part 3'])
+    expect(picker.getAllByRole('button', { pressed: false }).map((b) => b.textContent)).toEqual(['Part 4', 'Part 2', 'Part 3'])
+    expect(picker.getByRole('button', { pressed: true })).toHaveTextContent('Part 1: Intro')
+    // The value held is no change: nothing is written, the window closes
+    await user.click(picker.getByRole('button', { pressed: true }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(onEdit).not.toHaveBeenCalled()
+    await pick(user, 'Part', 'Part 3')
     expect(onEdit).toHaveBeenCalledWith({ kind: 'part', part: 2 })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('a picker shows its icon by its title, and the icons of options that have one', async () => {
+    const { user } = setup(makePattern())
+    await user.click(screen.getByLabelText('Start silent T1'))
+    const dialog = screen.getByRole('dialog', { name: 'Start silent T1' })
+    expect(dialog.querySelector('h3 i.fa-volume-xmark')).not.toBeNull()
+    expect([...dialog.querySelectorAll('.picker-option i')].map((i) => i.className))
+      .toEqual(['fas fa-wand-magic-sparkles', 'fas fa-volume-high', 'fas fa-volume-xmark'])
+  })
+
+  it('a list of two switches at a click, with no window', async () => {
+    const { onEdit, user } = setup(makePattern())
+    const box = screen.getByLabelText('Scale mode')
+    expect(box).not.toHaveAttribute('aria-haspopup')
+    expect(box).toHaveAttribute('title', 'Click to switch to PER TRACK')
+    await user.click(box)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(onEdit).toHaveBeenCalledWith({ kind: 'scale_mode', per_track: true })
+  })
+
+  it('Chain after and Trig quant set their steps apart, with no search box', async () => {
+    const { user } = setup(makePattern({ chain: 0 }))
+    await user.click(screen.getByLabelText('Chain after'))
+    let dialog = within(screen.getByRole('dialog'))
+    expect(dialog.queryByLabelText('Search')).toBeNull()
+    expect(dialog.getAllByRole('heading', { level: 4 }).map((h) => h.textContent)).toEqual(['Steps'])
+    expect(dialog.getAllByRole('button', { name: /./ }).slice(1, 3).map((b) => b.textContent)).toEqual(['PLEN', '2/16'])
+    await user.click(dialog.getByRole('button', { name: 'Close' }))
+    await user.click(screen.getByLabelText('Trig quant T1'))
+    dialog = within(screen.getByRole('dialog'))
+    expect(dialog.queryByLabelText('Search')).toBeNull()
+    expect(dialog.getAllByRole('heading', { level: 4 }).map((h) => h.textContent)).toEqual(['Steps'])
   })
 
   it('commits a length on Enter and refuses one out of range', async () => {
@@ -243,7 +319,7 @@ describe('PatternSettingsBlock', () => {
     expect(screen.getByLabelText('Speed T1')).toBeInTheDocument()
     await user.click(screen.getByLabelText('Master length INF'))
     expect(onEdit).toHaveBeenCalledWith({ kind: 'master_length', steps: null })
-    await user.selectOptions(screen.getByLabelText('Speed T1'), '4')
+    await pick(user, 'Speed T1', '1/2x')
     expect(onEdit).toHaveBeenCalledWith({ kind: 'track_speed', track: 0, scale: 4 })
   })
 
@@ -251,13 +327,13 @@ describe('PatternSettingsBlock', () => {
     const onEdit = vi.fn()
     const user = userEvent.setup()
     const props = { patternIndex: 0, trackIndices: [0], partNames: ['', '', '', ''], isEditMode: true, patternTempoEnabled: true, onEdit, onTempoModeChange: vi.fn() }
-    const { rerender } = render(<PatternSettingsBlock pattern={makePattern()} {...props} />)
+    const { rerender } = render(<Settings pattern={makePattern()} {...props} />)
     const input = screen.getByLabelText('Length')
     await user.clear(input)
     await user.type(input, '24{Enter}')
     expect(onEdit).toHaveBeenCalledWith({ kind: 'length', steps: 24 })
     expect(input).toHaveValue('24')
-    rerender(<PatternSettingsBlock pattern={makePattern()} {...props} />)
+    rerender(<Settings pattern={makePattern()} {...props} />)
     expect(screen.getByLabelText('Length')).toHaveValue('16')
   })
 
@@ -268,7 +344,7 @@ describe('PatternSettingsBlock', () => {
       const onEdit = vi.fn()
       const user = userEvent.setup()
       const { rerender } = render(
-        <PatternSettingsBlock pattern={makePattern({}, {}, 2)} trackIndices={[0, 1]} onEdit={onEdit} {...props} />
+        <Settings pattern={makePattern({}, {}, 2)} trackIndices={[0, 1]} onEdit={onEdit} {...props} />
       )
       const t1 = screen.getByLabelText('Swing T1')
       const t2 = screen.getByLabelText('Swing T2')
@@ -280,7 +356,7 @@ describe('PatternSettingsBlock', () => {
       // T1's write is read again while T2 is being typed in
       const fresh = makePattern({}, {}, 2)
       fresh.tracks[0] = { ...fresh.tracks[0], raw_settings: { ...fresh.tracks[0].raw_settings, swing: 10 } }
-      rerender(<PatternSettingsBlock pattern={fresh} trackIndices={[0, 1]} onEdit={onEdit} {...props} />)
+      rerender(<Settings pattern={fresh} trackIndices={[0, 1]} onEdit={onEdit} {...props} />)
       await user.type(t2, '0')
       expect(t2).toHaveValue('70')
       expect(t1).toHaveValue('60')
@@ -292,7 +368,7 @@ describe('PatternSettingsBlock', () => {
       const onEdit = vi.fn()
       const user = userEvent.setup()
       const { rerender } = render(
-        <PatternSettingsBlock pattern={makePattern({ master_len: 4 })} trackIndices={[0]} onEdit={onEdit} {...props} />
+        <Settings pattern={makePattern({ master_len: 4 })} trackIndices={[0]} onEdit={onEdit} {...props} />
       )
       const tempo = screen.getByLabelText('Tempo')
       const length = screen.getByLabelText('Length')
@@ -301,7 +377,7 @@ describe('PatternSettingsBlock', () => {
       await user.clear(length)
       expect(onEdit).toHaveBeenCalledWith({ kind: 'tempo', tenths: 1250 })
       await user.type(length, '1')
-      rerender(<PatternSettingsBlock pattern={makePattern({ master_len: 4, tempo_tenths: 1250 })} trackIndices={[0]} onEdit={onEdit} {...props} />)
+      rerender(<Settings pattern={makePattern({ master_len: 4, tempo_tenths: 1250 })} trackIndices={[0]} onEdit={onEdit} {...props} />)
       await user.type(length, '6{Enter}')
       expect(onEdit).toHaveBeenLastCalledWith({ kind: 'length', steps: 16 })
       expect(onEdit).not.toHaveBeenCalledWith({ kind: 'length', steps: 46 })
@@ -311,14 +387,14 @@ describe('PatternSettingsBlock', () => {
       const onEdit = vi.fn()
       const user = userEvent.setup()
       const { rerender } = render(
-        <PatternSettingsBlock pattern={makePattern()} trackIndices={[0]} onEdit={onEdit} {...props} />
+        <Settings pattern={makePattern()} trackIndices={[0]} onEdit={onEdit} {...props} />
       )
       const input = screen.getByLabelText('Length')
       await user.clear(input)
       await user.type(input, '24{Enter}')
       expect(onEdit).toHaveBeenCalledWith({ kind: 'length', steps: 24 })
       await user.click(input)
-      rerender(<PatternSettingsBlock pattern={makePattern()} trackIndices={[0]} onEdit={onEdit} {...props} />)
+      rerender(<Settings pattern={makePattern()} trackIndices={[0]} onEdit={onEdit} {...props} />)
       expect(input).toHaveValue('16')
     })
   })
@@ -336,8 +412,17 @@ describe('PatternSettingsBlock', () => {
     expect(off.view.container.querySelector('.setting-na')).toHaveTextContent('-')
     off.view.unmount()
     const on = setup(makePattern({}, { plays_free: true }))
-    await on.user.selectOptions(screen.getByLabelText('Trig quant T1'), '255')
+    await pick(on.user, 'Trig quant T1', 'DIRECT')
     expect(on.onEdit).toHaveBeenCalledWith({ kind: 'trig_quant', track: 0, quant: 255 })
+  })
+
+  it('switching Plays free on brings its three settings at once, not once the bank is read again', async () => {
+    const { onEdit, user } = setup(makePattern({}, { plays_free: false }))
+    await user.click(screen.getByLabelText('Plays free T1'))
+    expect(onEdit).toHaveBeenCalledWith({ kind: 'plays_free', track: 0, on: true })
+    // The bank is not read again here: the box reads YES, and so the three are controls already
+    expect(screen.getByLabelText('1-shot trk T1')).toBeInTheDocument()
+    expect(screen.getByLabelText('Trig quant T1')).toBeInTheDocument()
   })
 
   it('MIDI rows send their own track index', async () => {
@@ -359,7 +444,7 @@ describe('PatternSettingsBlock', () => {
     used.view.unmount()
     const own = setup(makePattern({ chain: 0 }))
     expect(screen.getByLabelText('Use project chain')).not.toBeChecked()
-    await own.user.selectOptions(screen.getByLabelText('Chain after'), '8')
+    await pick(own.user, 'Chain after', '16/16')
     expect(own.onEdit).toHaveBeenCalledWith({ kind: 'chain', value: 8 })
     await own.user.click(screen.getByLabelText('Use project chain'))
     expect(own.onEdit).toHaveBeenCalledWith({ kind: 'chain', value: 255 })

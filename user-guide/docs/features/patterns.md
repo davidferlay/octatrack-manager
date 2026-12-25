@@ -34,14 +34,9 @@ The **Trigs** control next to the bank selector picks which trigs are displayed:
 
 ![Patterns - Rec trigs only](/img/screenshots/patterns-trigs-rec.png)
 
-In **All**, the **Rec trigs** control picks where the recorder trigs go:
-
-- **Rows:** A thin row above each row of steps, so the two kinds of trig stay apart but line up step by step.
-- **Merged:** Inside the steps, above the track trig indicators. A step holding only a recorder trig gets a red border.
+In All, the recorder trigs sit on a thin row above each row of steps, so the two kinds of trig stay apart but line up step by step.
 
 ![Patterns - Rec trigs in rows](/img/screenshots/patterns-rec-rows.png)
-
-![Patterns - Rec trigs merged](/img/screenshots/patterns-rec-merged.png)
 
 With **Hide empty** off, the selected trigs are always displayed, even when there are none. With **Hide empty** on, the recorder trigs of a track that has none are left out (the rec rows of **All** and the grid of **Rec**), and a pattern vanishes entirely when nothing is left to display. A track holding only recorder trigs still shows in **All**.
 
@@ -52,7 +47,7 @@ With **Hide empty** off, the selected trigs are always displayed, even when ther
 - **µ:** Micro-timing offset
 - **V:** Volume lock
 - **S:** Sample Slot lock
-- **Swing:** A green wave icon indicates that a swing trig is active on that step. Swing trigs are hidden when the track's swing amount is 50 (the default), since they have no effect. The swing amount is set per track and per pattern on the Octatrack, so when it is above 50 the pattern header shows it as a **Swing: N%** chip next to Length and Speed.
+- **Swing:** A green wave icon indicates that a swing trig is active on that step. Swing trigs are hidden when the track's swing amount is 50 (the default), since they have no effect. The swing amount is set per track and per pattern on the Octatrack: each pattern header shows its track's (see "Pattern Settings").
 
 ---
 
@@ -132,9 +127,9 @@ When viewing a single pattern, moving past its last step continues into the next
 
 ## Pattern Settings
 
-Above each pattern's tracks, a settings block lists the pattern's own settings and, per track, the settings of the PATTERN SETTINGS and SCALE SETUP menus of the Octatrack. The Settings toggle in the header shows or hides these blocks; it is on by default.
+The settings of the PATTERN SETTINGS and SCALE SETUP menus of the Octatrack show where they apply: the pattern-wide ones in a settings block above the pattern's cards, each track's own in its card's header. The Pattern settings toggle in the header shows or hides the blocks; it is on by default. The card headers always show their track's settings.
 
-The pattern row shows:
+The block shows:
 
 - Part: The part the pattern is linked to, with its name when it has one
 - Scale mode: NORMAL or PER TRACK
@@ -142,19 +137,19 @@ The pattern row shows:
 - Tempo: The pattern's own tempo, shown cut to one decimal as the device shows it. The icon next to it shows which tempo plays: a folder while the project is in PROJECT tempo mode, where the pattern keeps its tempo but plays at the project's, and a step grid in PATTERN tempo mode. Hovering the tempo or the icon says which one is in use
 - Use prj set and Chain after: YES when the pattern follows the project's CHAIN AFTER setting, its own Chain after value then reads a dimmed "-"; NO with the pattern's own Chain after value
 
-The track table sits beside the pattern row when the window is wide enough and below it otherwise. It has one row per displayed track, following the Track selector (T1 to T8, M1 to M8, or a single track):
+Each card's header shows, after the pattern's name, its Part and the track, that track's own settings, each in an orange badge; with T1 to T8 or M1 to M8 selected, every track's card shows its own:
 
 - Len and Speed: PER TRACK scale mode only
 - Swing: 50 to 80
 - Start silent: AUTO, NO or YES
 - Plays free: YES or NO
-- 1-shot trk, Trig mode and Trig quant: Only apply while Plays free is on; otherwise their cells show a dimmed "-". The stored values are kept when Plays free is switched off
+- 1-shot trk, Trig mode and Trig quant: Only apply while Plays free is on; otherwise they read a dimmed "-". They come up as soon as Plays free is switched on, and the stored values are kept when it is switched off
 
 On/off values read YES or NO, YES lit in orange. Settings are stored per pattern, so each pattern shows its own.
 
 ### Editing patterns
 
-In Edit mode, every value of the block becomes a control in the same place and at the same size, so nothing moves when switching between View and Edit mode. The controls get an amber border: a list for choices, a YES/NO box that switches with a click for on/off values, and a number field for lengths, swing and tempo (the tempo takes at most one decimal). A number field writes when Enter is pressed or when the field is left; a value that is out of range or cannot be read is dropped and the stored value is shown again.
+In Edit mode, every value of the block and of the card headers becomes a control in the same place and at the same size, so nothing moves when switching between View and Edit mode. The controls get an amber border: a box that opens a picker for choices (see "Pickers" below), a box that switches with a click for on/off values (YES/NO) and for Scale mode, which has only two, and a number field for lengths, swing and tempo (the tempo takes at most one decimal). A number field writes when Enter is pressed or when the field is left; a value that is out of range or cannot be read is dropped and the stored value is shown again.
 
 As in the Parts editor, the scroll wheel over a control steps its value, up for more, and so does a drag up or down on a number field or a YES/NO box. The tempo steps a whole BPM at a time and keeps its tenth. Each step shows at once; only the last value is written, once the wheel or the drag has rested for half a second, so a burst of steps is one write and one Undo step.
 
@@ -217,18 +212,22 @@ Parameter locks, trig conditions, micro-timing, trig counts and notes are edited
 
 In Edit mode, the values of the step details panel can be changed where they stand: the panel looks as in View mode, and a value that can be written gets the amber border every edit field has. Select a step that holds a trig (a sample or note trig, a lock trig, a trigless trig or a one-shot trig): the Octatrack needs a trig on a step before it takes anything else, so a step without one shows "Place a trig with a trig brush to edit this step".
 
-Under TRIG, a click on a value opens its list:
+#### Pickers
 
-- Condition: NONE, then the 64 conditions in the Octatrack's order: Fill, NotFill, Pre, NotPre, Nei, NotNei, 1st, Not1st, the percentages from 1% to 99%, then 1:2 to 8:8
-- Trig count: 1x to 8x
+A value with a set of choices, in the step details panel or in a pattern's settings block, opens a picker window when clicked: every choice is a card, grouped under a heading where the choices fall in groups (Condition, Add p-lock), and the value held is lit. A click on a card sets it and closes the window; the lit card, Esc, the × or a click outside close it without writing anything. A long list (Condition, Micro-timing, Add p-lock) takes the window's full width and has a search box on the right of its title: type to keep only the matching cards, Esc there clears the search, then closes. A short list's window is only as wide as its cards: Speed's seven on one line, Start silent's and Trig mode's three. Chain after and Trig quant show their named values first (PLEN; DIRECT and TR.LEN), then the lengths under Steps: Chain after's 15 on three lines of 5, Trig quant's 16 on four lines of 4, each line twice the one above. When the selected steps hold different values, no card is lit. Each picker has an icon by its title, as do the cards of short lists whose choices differ in kind (Start silent). The Part picker lays the four Parts out as the cross the Octatrack draws: Part 1 on top, Parts 4 and 2 on the middle line, Part 3 below.
+
+Under TRIG, a click on a value opens its picker:
+
+- Condition: NONE, then the 64 conditions in the Octatrack's order: Fill, NotFill, Pre, NotPre, Nei, NotNei, 1st, Not1st, the percentages from 1% to 99% (under Probability), then 1:2 to 8:8 (under A:B)
+- Trig count: 1x to 8x, on two lines of 4
 - Micro-timing: from -23/384 to +23/384 of a step, 0 in the middle
-- Sample lock: TRK DEFAULT, then the slots of the pool the track's machine plays (Flex or Static), numbered and named as in the Samples tab. Thru, Neighbor and Pickup tracks and MIDI tracks have no sample lock
+- Sample lock: opens the slot picker of the Parts editor on the pool the track's machine plays (Flex or Static), with its search, its player and its keys, so a sample can be heard before it is locked. The locked slot is marked Assigned; Assign or a double-click locks the slot under the cursor, TRK DEFAULT removes the lock. Thru, Neighbor and Pickup tracks and MIDI tracks have no sample lock. A sample name too long for its box is cut short; hovering it shows the whole name
 
-A parameter lock is named after the machine and effects of the Part the pattern plays. Drag its value up or down, or focus it (Tab) and use the arrow keys, Shift for steps of 10: the value writes when the drag is released, or a moment after the last key, so a whole drag is one write. A parameter the Parts editor shows as a list (an effect's type of filter, say) opens a list instead. With slices on, STRT moves a slice at a time. A lock is removed with the × in its corner, shown under the pointer.
+A parameter lock is named after the machine and effects of the Part the pattern plays. Drag its value up or down, or focus it (Tab) and use the arrow keys, Shift for steps of 10: the value writes when the drag is released, or a moment after the last key, so a whole drag is one write. A parameter the Parts editor shows as a list (an effect's type of filter, say) opens a picker instead. With slices on, STRT moves a slice at a time. A lock is removed with the × in its corner, shown under the pointer.
 
-To lock another parameter, pick it in the "+" list beside a page's name. A page without any lock yet is offered in the "+ lock" list in the panel's header. A new lock starts from the value the pattern's Part has for that parameter on the track, as on the Octatrack. On a MIDI track NOTE is edited the same way, locked or not: dragging the default note locks NOTE.
+To lock another parameter, click Add p-lock in the panel's header: its picker offers every parameter not locked yet, under its page (SRC, AMP, LFO, FX1, FX2 on an audio track). A new lock starts from the value the pattern's Part has for that parameter on the track, as on the Octatrack. On a MIDI track NOTE is edited the same way, locked or not: dragging the default note locks NOTE.
 
-Several steps at once: select them (Ctrl-click, Shift-click or a drag with the Select brush, see "Selecting several steps") and change a value. It is set on every selected step that holds a trig, the same value on all of them; the steps without a trig are left alone. A value the steps do not share reads "mixed" with what they hold; a drag starts from the first selected step's value. Removing a lock removes it from all of them, and "+ lock" offers what is not yet locked on all of them.
+Several steps at once: select them (Ctrl-click, Shift-click or a drag with the Select brush, see "Selecting several steps") and change a value. It is set on every selected step that holds a trig, the same value on all of them; the steps without a trig are left alone. A value the steps do not share reads "mixed" with what they hold; a drag starts from the first selected step's value. Removing a lock removes it from all of them, and Add p-lock offers what is not yet locked on all of them.
 
 Every change is one write and one Undo step, for example "Lock AMP 4 on T1 steps 1-4 of pattern 3". While it is written, the values wait; then they show what the bank holds.
 
@@ -248,18 +247,15 @@ Some locks are shown as text and not edited:
 Each pattern displays its assigned part as a **"→ Part N"** label. Hovering over this label shows a tooltip with the part's name, making it easy to identify parts at a glance.
 
 ### Scale & Length
-The app displays the **Length** (in steps) and **Master Scale** (speed) for every pattern. If you are using **Per Track** scale mode, the individual track length and speed are shown instead.
+The settings block shows the pattern's Length (in steps) and Speed. In PER TRACK scale mode they become Master length and Master speed, and each track's own length and speed show in its card's header (Len, Speed).
 
 ### Chain Behavior
-The **Chain after** indicator shows how long this pattern plays before a cued pattern starts.
+Use prj set and Chain after, in the settings block, say how long the pattern plays before a cued pattern starts. Every pattern either follows the project's CHAIN AFTER setting or carries its own, which on the device is the USE PRJ SET / USE PAT SET pair in the PATTERN SETTINGS menu:
 
-Every pattern either follows the project's CHAIN AFTER setting or carries its own, which on the device is the USE PRJ SET / USE PAT SET pair in the PATTERN SETTINGS menu. The badge shows the value that actually applies and where it comes from:
+- Use prj set YES: the pattern follows the project's CHAIN AFTER; its own Chain after reads a dimmed "-"
+- Use prj set NO: the pattern chains on its own Chain after value
 
-- `Chain after: PLEN (project)` - the pattern keeps USE PRJ SET on, and the project is set to play each pattern to its end (the device's PAT.LEN default).
-- `Chain after: 16 (project)` - same, but the project chains after a set number of steps.
-- `Chain after: 8 (pattern)` - this pattern has USE PRJ SET off and chains on its own value instead of the project's.
-
-Values other than PLEN are counted in pattern steps. Hovering the badge spells out which setting is in force and what the other one holds.
+PLEN plays the pattern to its end; the other values are sixteenth steps, as the device shows them (2/16 to 256/16).
 
 ---
 

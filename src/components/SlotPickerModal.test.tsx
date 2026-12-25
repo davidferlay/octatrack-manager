@@ -271,3 +271,34 @@ describe('Un-assign', () => {
     expect(onClearCurrentSlot).not.toHaveBeenCalled()
   })
 })
+
+describe('as a sample lock picker', () => {
+  const lock = { currentSlotId: null, onClearCurrentSlot: undefined, partLabel: 'Steps 1, 2' }
+
+  it('marks no slot assigned when the steps hold no lock, and opens on the first', async () => {
+    await renderPicker(lock)
+    expect(within(table()).queryByText('Assigned')).not.toBeInTheDocument()
+    expect(within(table()).queryByText('(empty)')).not.toBeInTheDocument()
+    expect(row('kick.wav')).toHaveClass('cursor')
+    expect(screen.getByText(/T1 - Steps 1, 2 - showing 3 of 3 slots/)).toBeInTheDocument()
+  })
+
+  it('TRK DEFAULT removes the lock and closes', async () => {
+    const onDefault = vi.fn()
+    const { onPick, onClose } = await renderPicker({ ...lock, onDefault })
+    await userEvent.click(screen.getByRole('button', { name: 'TRK DEFAULT' }))
+    expect(onDefault).toHaveBeenCalledTimes(1)
+    expect(onPick).not.toHaveBeenCalled()
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('offers no Un-assign: TRK DEFAULT is how a lock goes', async () => {
+    await renderPicker({ ...lock, currentSlotId: 1, onDefault: vi.fn() })
+    expect(within(await menuOn('snare.wav')).queryByText('Un-assign')).not.toBeInTheDocument()
+  })
+
+  it('a Part picker has no TRK DEFAULT', async () => {
+    await renderPicker()
+    expect(screen.queryByRole('button', { name: 'TRK DEFAULT' })).not.toBeInTheDocument()
+  })
+})

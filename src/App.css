@@ -1966,7 +1966,7 @@ h1 {
 }
 
 .pattern-part {
-  font-size: 1rem;
+  font-size: 1.15rem;
   color: var(--elektron-orange);
   font-weight: 600;
   white-space: nowrap;
@@ -1979,17 +1979,6 @@ h1 {
   padding: 0.35rem 0.75rem;
   background-color: rgba(74, 158, 255, 0.15);
   border: 1px solid rgba(74, 158, 255, 0.4);
-  border-radius: 4px;
-  white-space: nowrap;
-}
-
-.pattern-tempo-indicator {
-  font-size: 0.9rem;
-  color: #ff9966;
-  font-weight: 600;
-  padding: 0.35rem 0.75rem;
-  background-color: rgba(255, 153, 102, 0.15);
-  border: 1px solid rgba(255, 153, 102, 0.4);
   border-radius: 4px;
   white-space: nowrap;
 }
@@ -2029,12 +2018,11 @@ h1 {
   border-radius: 4px;
 }
 
-/* Pattern settings block: global fields on one wrapping row, per-track settings as a compact table.
-   Every value sits in a .setting-value box whose size is the same in View and Edit mode
-   (width set inline per field, height and padding here), so switching modes moves nothing:
-   Edit mode only adds the amber edit border and a list's caret. */
-/* The pattern fields and the track table side by side when the width allows, one above
-   the other otherwise; both stretch to the full width */
+/* Pattern settings: the pattern-wide fields in a block above the cards, on one wrapping row;
+   each track's own in its card's header (.track-setting). Every value sits in a .setting-value
+   box whose size is the same in View and Edit mode (width set inline per field, height and
+   padding here), so switching modes moves nothing: Edit mode only adds the amber edit border
+   and a list's caret. */
 .pattern-settings-block {
   display: flex;
   flex-wrap: wrap;
@@ -2046,7 +2034,6 @@ h1 {
   padding: 0.75rem 1rem;
   margin-bottom: 0.75rem;
   color: var(--elektron-text-primary);
-  overflow: hidden; /* clips the divider below once the table wraps to its own line */
 }
 
 .pattern-settings-global {
@@ -2055,21 +2042,6 @@ h1 {
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 0.75rem 1.5rem;
-}
-
-.pattern-settings-tracks {
-  flex: 1 1 auto;
-  position: relative;
-}
-
-/* Divider in the middle of the 3rem gap; past the block's 1rem padding when the table starts a line */
-.pattern-settings-tracks::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -1.5rem;
-  border-left: 1px solid var(--elektron-border-gray);
 }
 
 .setting-field {
@@ -2085,8 +2057,7 @@ h1 {
   gap: 0.4rem;
 }
 
-.setting-label,
-.pattern-settings-table th {
+.setting-label {
   font-size: 0.68rem;
   font-weight: 600;
   color: var(--elektron-text-secondary);
@@ -2102,7 +2073,9 @@ h1 {
   height: 1.75rem;
   vertical-align: middle;
   margin: 0;
-  padding: 0 1.5rem 0 0.5rem;
+  /* ponytail: the top padding centres the capitals of Courier New's metrics (Liberation Mono,
+     Cousine), which have far more room above them than below; another monospace sits ~1px low */
+  padding: 0.25em 1.5rem 0 0.5rem;
   border: 1px solid transparent;
   border-radius: 3px;
   background-color: var(--elektron-black);
@@ -2117,7 +2090,13 @@ h1 {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-select.setting-value {
+/* A field places its own text, already lower */
+input.setting-value {
+  padding-top: 0.17em;
+}
+
+select.setting-value,
+button.setting-value {
   -webkit-appearance: none;
   appearance: none;
 }
@@ -2149,6 +2128,11 @@ select.setting-value {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0l4 5 4-5z' fill='%23f59e0b'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 0.45rem center;
+}
+
+/* A list of two switches at a click, as a YES/NO box: no caret promising a list */
+.setting-select.picker-switch {
+  background-image: none;
 }
 
 .setting-select option {
@@ -2201,21 +2185,20 @@ button.tempo-source-box {
   cursor: pointer;
 }
 
-.pattern-settings-table {
-  width: 100%;
-  border-collapse: collapse;
+/* A track's own setting in its pattern header: a badge, as the header's chips were, the
+   name beside its box */
+.track-setting {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.15rem 0.3rem 0.15rem 0.6rem;
+  background-color: rgba(255, 153, 102, 0.15);
+  border: 1px solid rgba(255, 153, 102, 0.4);
+  border-radius: 4px;
 }
 
-.pattern-settings-table th,
-.pattern-settings-table td {
-  text-align: left;
-  vertical-align: middle;
-  padding: 0.2rem 1.5rem 0.2rem 0;
-}
-
-.pattern-settings-table th {
-  padding-top: 0;
-  padding-bottom: 0.1rem;
+.track-setting .setting-label {
+  color: #ff9966;
 }
 
 .trig-stats-row {
@@ -4495,11 +4478,6 @@ button.tempo-source-box {
   vertical-align: 0.15rem;
 }
 
-/* Merged layout: a step holding only a recorder trig */
-.track-grid .pattern-step.has-rec:not(.has-trig) {
-  border-color: #f44336;
-}
-
 /* Grid legend */
 .pattern-grid-legend {
   display: flex;
@@ -4940,37 +4918,45 @@ th.col-usage .header-content .sort-indicator {
 }
 
 /* Every value in the same box in both modes; one that can be edited takes the amber
-   border of every edit field (.setting-editable, which this rule must not outweigh) */
-:where(.parameter-panel-content .step-edit-text) {
-  border: 1px solid transparent;
+   border of every edit field (.setting-editable gives the color) */
+.parameter-panel-content .step-edit-text {
+  border-width: 1px;
+  border-style: solid;
   border-radius: 3px;
   padding: 0 0.35rem;
 }
 
-.parameter-panel-content .step-edit-list,
-.step-edit-add {
-  position: relative;
+.parameter-panel-content .step-edit-text:not(.setting-editable) {
+  border-color: transparent;
 }
 
-/* The list a value opens: the size of the value, invisible, opened from it */
-.step-edit-overlay {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
+/* A long value (a sample's name) keeps to one line, cut short; its hover has all of it.
+   The label never wraps. */
+.parameter-panel-content .param-item > span:first-child {
+  white-space: nowrap;
+}
+
+.parameter-panel-content .param-item .step-edit-list {
+  min-width: 0;
+  margin-left: 0.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A list's value is a button that opens its picker, drawn as the text it shows */
+.parameter-panel-content button.step-edit-text {
+  margin: 0;
+  background: none;
   font: inherit;
-}
-
-.step-edit-overlay:disabled {
-  cursor: progress;
-}
-
-.step-edit-overlay option,
-.step-edit-overlay optgroup {
-  background-color: var(--elektron-dark-gray);
+  font-weight: 400;
+  line-height: inherit;
   color: #ffffff;
+  cursor: pointer;
+}
+
+.parameter-panel-content button.step-edit-text:disabled {
+  cursor: progress;
 }
 
 .parameter-panel-content .step-edit-drag {
@@ -4995,7 +4981,7 @@ th.col-usage .header-content .sort-indicator {
   border: none;
   padding: 0;
   line-height: 1;
-  font-size: 0.95rem;
+  font-size: 1.2rem;
   color: var(--elektron-text-secondary);
   cursor: pointer;
   opacity: 0;
@@ -5010,25 +4996,149 @@ th.col-usage .header-content .sort-indicator {
   color: #ffffff;
 }
 
-/* "+ lock": beside a page's name, and in the panel's header for a page not shown yet */
-.step-edit-add {
-  display: inline-block;
-  color: #f59e0b;
-  font-size: 0.9rem;
-}
-
-.param-group-heading .step-edit-add {
-  margin-left: 0.35rem;
-}
-
-.parameter-panel-header .step-edit-add {
+/* "Add p-lock", in the panel's header: every page's parameters, from one picker; green,
+   as it adds */
+.step-add-plock {
   margin-left: auto;
+  margin-right: 1rem;
+  padding: 0.35rem 0.8rem;
+  background-color: rgba(76, 175, 80, 0.08);
+  border: 1px solid rgba(76, 175, 80, 0.55);
+  border-radius: 4px;
+  color: #4caf50;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.step-add-plock i {
+  margin-right: 0.35rem;
+  font-size: 0.8rem;
+}
+
+.step-add-plock:hover:not(:disabled),
+.step-add-plock:focus-visible {
+  background-color: rgba(76, 175, 80, 0.16);
+  border-color: #4caf50;
+  outline: none;
+}
+
+.step-add-plock:disabled {
+  opacity: 0.5;
+  cursor: progress;
+}
+
+/* The picker a list value opens: every option a card, as in Tidy slots. A short list's window
+   is as wide as its cards; a long one, with its search box, takes the full width */
+.modal-content.picker-modal {
+  width: auto;
+  max-width: 760px;
+  display: flex;
+  flex-direction: column;
+}
+
+.modal-content.picker-modal.searchable {
+  width: 90%;
+}
+
+.picker-modal .modal-body {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.picker-modal h3 i {
+  margin-right: 0.5rem;
+  color: var(--elektron-orange);
+}
+
+.picker-option i {
+  margin-right: 0.5rem;
+  color: var(--elektron-text-secondary);
+}
+
+.picker-option.selected i {
+  color: inherit;
+}
+
+/* The Part picker: the cross the device draws, 1 on top, 4 and 2 in the middle, 3 below */
+.picker-cross {
+  display: grid;
+  grid-template-columns: repeat(3, 11rem);
+  justify-content: center;
+  gap: 0.4rem;
+}
+
+.picker-cross > :nth-child(1) { grid-area: 1 / 2; }
+.picker-cross > :nth-child(2) { grid-area: 2 / 1; }
+.picker-cross > :nth-child(3) { grid-area: 2 / 3; }
+.picker-cross > :nth-child(4) { grid-area: 3 / 2; }
+
+.picker-modal .header-search-input {
   margin-right: 1rem;
 }
 
-.step-edit-add:hover,
-.step-edit-add:focus-within {
-  text-decoration: underline;
+/* With no subtitle to push it, the search box goes right, by the close button */
+.picker-modal h3 + .header-search-input {
+  margin-left: auto;
+}
+
+.picker-group + .picker-group {
+  margin-top: 1rem;
+}
+
+.picker-group h4 {
+  margin: 0 0 0.4rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--elektron-text-secondary);
+}
+
+.picker-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+  gap: 0.4rem;
+}
+
+.picker-option {
+  padding: 0.45rem 0.65rem;
+  background-color: transparent;
+  border: 1px dashed var(--elektron-border-gray);
+  border-radius: 4px;
+  color: var(--elektron-text-primary);
+  font: inherit;
+  font-size: 0.9rem;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.picker-option:hover,
+.picker-option:focus-visible {
+  background-color: rgba(255, 138, 0, 0.1);
+  outline: none;
+}
+
+.picker-option:focus-visible {
+  border-color: #fbbf24;
+}
+
+.picker-option.selected {
+  background-color: rgba(255, 138, 0, 0.1);
+  border-style: solid;
+  border-color: var(--elektron-orange);
+  color: var(--elektron-orange);
+}
+
+.picker-modal .picker-empty {
+  margin: 0;
+  font-size: 0.9rem;
+  font-style: italic;
+  color: var(--elektron-text-secondary);
 }
 
 /* Loading Section */
@@ -6401,6 +6511,18 @@ th.col-usage .header-content .sort-indicator {
 
 .tools-execute-btn i {
   font-size: 1rem;
+}
+
+/* Confirming variant (the slot picker's Assign): green, as it adds */
+.tools-execute-btn.tools-execute-btn-confirm:not(:disabled) {
+  border-color: #4caf50;
+  color: #4caf50;
+}
+
+.tools-execute-btn.tools-execute-btn-confirm:hover:not(:disabled) {
+  background-color: #4caf50;
+  color: #000;
+  box-shadow: 0 4px 12px rgba(76, 175, 80, 0.3);
 }
 
 /* Destructive variant (Purge "delete" mode's Apply Changes button) - same
@@ -8094,14 +8216,16 @@ th.col-drag-over {
 }
 
 /* [data-hover]: the pointer is on the step's other cell, which passes the press on here */
-.pattern-step[data-brush="place"]:is(:hover, [data-hover]),
+.pattern-step[data-brush="place"]:hover,
+.pattern-step[data-brush="place"][data-hover],
 .pattern-step[data-painted="place"],
 .pattern-step[data-pending="place"] {
   outline: 2px dashed #f59e0b;
   outline-offset: -2px;
 }
 
-.pattern-step[data-brush="remove"]:is(:hover, [data-hover]),
+.pattern-step[data-brush="remove"]:hover,
+.pattern-step[data-brush="remove"][data-hover],
 .pattern-step[data-painted="remove"],
 .pattern-step[data-pending="remove"] {
   outline: 2px dashed rgba(245, 158, 11, 0.5);
@@ -8121,7 +8245,8 @@ th.col-drag-over {
   pointer-events: none;
 }
 
-.pattern-step:is(:hover, [data-hover]) .brush-preview {
+.pattern-step:hover .brush-preview,
+.pattern-step[data-hover] .brush-preview {
   display: inline-flex;
   opacity: 0.35;
 }
@@ -8132,10 +8257,12 @@ th.col-drag-over {
   opacity: 1;
 }
 
-/* A main trig previewed takes the place of the one it replaces */
-.pattern-step:is(:hover, [data-hover]):has(.brush-preview.replaces) .step-indicators > :is(.indicator-trigger, .indicator-oneshot, .indicator-trigless, .indicator-lock),
-.pattern-step[data-painted]:has(.brush-preview.replaces) .step-indicators > :is(.indicator-trigger, .indicator-oneshot, .indicator-trigless, .indicator-lock),
-.pattern-step[data-pending]:has(.brush-preview.replaces) .step-indicators > :is(.indicator-trigger, .indicator-oneshot, .indicator-trigless, .indicator-lock) {
+/* A main trig previewed takes the place of the one it replaces (.brush-replaces: the
+   cell's preview is a main trig; .trig-mark: the step's own main trig) */
+.pattern-step.brush-replaces:hover .trig-mark,
+.pattern-step.brush-replaces[data-hover] .trig-mark,
+.pattern-step.brush-replaces[data-painted] .trig-mark,
+.pattern-step.brush-replaces[data-pending] .trig-mark {
   display: none;
 }
 

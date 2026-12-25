@@ -12,14 +12,12 @@ import {
   type PatternEdit,
 } from '../utils/patternSettings'
 import { formatChainAfter } from '../utils/chainAfter'
-import { TrackBadge } from './TrackBadge'
+import { PickerButton } from './PickerModal'
 import { direction, useWheelStep } from '../utils/wheelStep'
 
 interface PatternSettingsBlockProps {
   pattern: Pattern
   patternIndex: number
-  /** As the Track selector shows them: 0-7 audio, 8-15 MIDI */
-  trackIndices: number[]
   /** 4 entries, '' when a part has no name */
   partNames: string[]
   isEditMode: boolean
@@ -232,11 +230,17 @@ function NumberField({ label, chars, value, format, parse, step = 1, onCommit, d
   )
 }
 
-function Select({ label, chars, value, options, onChange }: {
+function Select({ label, icon, chars, value, options, cross, columns, onChange }: {
   label: string
+  /** The picker's title icon */
+  icon: string
   chars: number
   value: number
-  options: { value: number; text: string }[]
+  options: { value: number; text: string; icon?: string; group?: string }[]
+  /** The four Parts, in the device's cross */
+  cross?: boolean
+  /** The picker's cards a line */
+  columns?: number
   onChange: (n: number) => void
 }) {
   const v = useStepped(value, onChange)
@@ -244,7 +248,7 @@ function Select({ label, chars, value, options, onChange }: {
   latest.current = { v, options }
   // The wheel walks the list as it does everywhere in the app, but a burst is written once
   // rather than once per notch: here every write is a bank write and an Undo step
-  const wheelRef = useCallback((node: HTMLSelectElement | null) => {
+  const wheelRef = useCallback((node: HTMLButtonElement | null) => {
     if (!node) return
     const onWheel = (e: WheelEvent) => {
       const { v, options } = latest.current
@@ -261,16 +265,12 @@ function Select({ label, chars, value, options, onChange }: {
   }, [])
 
   return (
-    <select
-      ref={wheelRef}
-      className="setting-value setting-editable setting-select"
-      style={boxWidth(chars)}
-      aria-label={label}
-      value={v.shown}
-      onChange={(e) => v.pick(parseInt(e.target.value, 10))}
+    <PickerButton
+      ref={wheelRef} label={label} icon={icon} cross={cross} columns={columns} className="setting-value setting-editable setting-select" style={boxWidth(chars)}
+      options={options.map((o) => ({ value: o.value, label: o.text, icon: o.icon, group: o.group }))} value={v.shown} onPick={v.pick}
     >
-      {options.map((o) => <option key={o.value} value={o.value}>{o.text}</option>)}
-    </select>
+      {options.find((o) => o.value === v.shown)?.text ?? String(v.shown)}
+    </PickerButton>
   )
 }
 
@@ -305,13 +305,89 @@ function Toggle({ label, on, text, isEditMode, onChange }: {
 }
 
 const speedOptions = SPEED_LABELS.map((text, i) => ({ value: i, text }))
+/** AUTO, NO (plays from the start), YES (silent until triggered) */
+const START_SILENT_ICONS: Record<number, string> = { 255: 'fa-wand-magic-sparkles', 0: 'fa-volume-high', 1: 'fa-volume-xmark' }
 const lengthParse = (text: string) => parseSteps(text, 2, 64)
 const masterParse = (text: string) => parseSteps(text, 2, 1024)
 const swingParse = (text: string) => parseSteps(text, 50, 80)
 const asText = (n: number) => String(n)
 
+/**
+ * One track's own settings, in its card's header: the boxes the block draws, each beside its
+ * name. The block above the cards holds the pattern-wide ones.
+ */
+export function TrackSettings({ pattern, track: t, isEditMode, onEdit }: {
+  pattern: Pattern
+  /** 0-7 audio, 8-15 MIDI */
+  track: number
+  isEditMode: boolean
+  onEdit: (edit: PatternEdit) => void
+}) {
+  // Plays free as clicked: its three settings follow at once, not once the bank is read again
+  const [free, setFree] = useState<boolean | null>(null)
+  useEffect(() => setFree(null), [pattern])
+  const track = pattern.tracks[t]
+  if (!track) return null
+  const s = track.raw_settings
+  const name = t < 8 ? `T${t + 1}` : `M${t - 7}`
+  const on = free ?? s.plays_free
+  const field = (label: string, control: ReactNode) => (
+    <div className="track-setting">
+      <span className="setting-label">{label}</span>
+      {control}
+    </div>
+  )
+  return (
+    <Fresh.Provider value={pattern}>
+      {pattern.raw_settings.scale_mode === 1 && (
+        <>
+          {field('Len', isEditMode
+            ? <NumberField label={`Len ${name}`} chars={CHARS.steps} value={s.per_track_len}
+                format={asText} parse={lengthParse} onCommit={(steps) => onEdit({ kind: 'track_length', track: t, steps })} />
+            : <Value chars={CHARS.steps}>{s.per_track_len}</Value>)}
+          {field('Speed', isEditMode
+            ? <Select label={`Speed ${name}`} icon="fa-gauge-high" chars={CHARS.speed} value={s.per_track_scale} options={speedOptions}
+                onChange={(scale) => onEdit({ kind: 'track_speed', track: t, scale })} />
+            : <Value chars={CHARS.speed}>{SPEED_LABELS[s.per_track_scale] ?? s.per_track_scale}</Value>)}
+        </>
+      )}
+      {field('Swing', isEditMode
+        ? <NumberField label={`Swing ${name}`} chars={CHARS.steps} value={s.swing + 50}
+            format={asText} parse={swingParse} onCommit={(n) => onEdit({ kind: 'swing', track: t, amount: n - 50 })} />
+        : <Value chars={CHARS.steps}>{s.swing + 50}</Value>)}
+      {field('Start silent', isEditMode
+        ? <Select label={`Start silent ${name}`} icon="fa-volume-xmark" chars={CHARS.startSilent} value={s.start_silent}
+            options={START_SILENT_OPTIONS.map((o) => ({ value: o.code, text: o.label, icon: START_SILENT_ICONS[o.code] }))}
+            onChange={(value) => onEdit({ kind: 'start_silent', track: t, value })} />
+        : <Value chars={CHARS.startSilent}>
+            {START_SILENT_OPTIONS.find((o) => o.code === s.start_silent)?.label ?? s.start_silent}
+          </Value>)}
+      {field('Plays free', <Toggle label={`Plays free ${name}`} on={on} isEditMode={isEditMode}
+        onChange={(v) => { setFree(v); onEdit({ kind: 'plays_free', track: t, on: v }) }} />)}
+      {field('1-shot trk', !on ? na(CHARS.yesNo) : (
+        <Toggle label={`1-shot trk ${name}`} on={s.oneshot_trk} isEditMode={isEditMode}
+          onChange={(v) => onEdit({ kind: 'oneshot_track', track: t, on: v })} />
+      ))}
+      {field('Trig mode', !on ? na(CHARS.trigMode) : isEditMode
+        ? <Select label={`Trig mode ${name}`} icon="fa-bolt" chars={CHARS.trigMode} value={s.trig_mode}
+            options={TRIG_MODE_LABELS.map((text, i) => ({ value: i, text }))}
+            onChange={(mode) => onEdit({ kind: 'trig_mode', track: t, mode })} />
+        : <Value chars={CHARS.trigMode}>{TRIG_MODE_LABELS[s.trig_mode] ?? s.trig_mode}</Value>)}
+      {field('Trig quant', !on ? na(CHARS.trigQuant) : isEditMode
+        ? <Select label={`Trig quant ${name}`} icon="fa-magnet" chars={CHARS.trigQuant} value={s.trig_quant}
+            options={TRIG_QUANT_OPTIONS.map((o) => ({ value: o.code, text: o.label, group: o.code <= 16 && o.code > 0 ? 'Steps' : undefined }))}
+            columns={4}
+            onChange={(quant) => onEdit({ kind: 'trig_quant', track: t, quant })} />
+        : <Value chars={CHARS.trigQuant}>
+            {TRIG_QUANT_OPTIONS.find((o) => o.code === s.trig_quant)?.label ?? s.trig_quant}
+          </Value>)}
+    </Fresh.Provider>
+  )
+}
+
+/** The pattern-wide settings, in a block above the pattern's cards */
 export function PatternSettingsBlock({
-  pattern, patternIndex, trackIndices, partNames, isEditMode, patternTempoEnabled, onEdit,
+  pattern, patternIndex, partNames, isEditMode, patternTempoEnabled, onEdit,
   onTempoModeChange,
 }: PatternSettingsBlockProps) {
   const raw = pattern.raw_settings
@@ -365,17 +441,17 @@ export function PatternSettingsBlock({
       <div className="pattern-settings-block" data-pattern={patternIndex}>
         <div className="pattern-settings-global">
           {field('Part', isEditMode
-            ? <Select label="Part" chars={CHARS.part} value={raw.part} options={partOptions}
+            ? <Select label="Part" icon="fa-layer-group" cross chars={CHARS.part} value={raw.part} options={partOptions}
                 onChange={(part) => onEdit({ kind: 'part', part })} />
             : <Value chars={CHARS.part}>{partText}</Value>)}
           {field('Scale mode', isEditMode
-            ? <Select label="Scale mode" chars={CHARS.scaleMode} value={raw.scale_mode}
+            ? <Select label="Scale mode" icon="fa-ruler-horizontal" chars={CHARS.scaleMode} value={raw.scale_mode}
                 options={[{ value: 0, text: 'NORMAL' }, { value: 1, text: 'PER TRACK' }]}
                 onChange={(m) => onEdit({ kind: 'scale_mode', per_track: m === 1 })} />
             : <Value chars={CHARS.scaleMode}>{perTrack ? 'PER TRACK' : 'NORMAL'}</Value>)}
           {field(lengthLabel, lengthControl)}
           {field(speedLabel, isEditMode
-            ? <Select label={speedLabel} chars={CHARS.speed} value={speedCode} options={speedOptions} onChange={speedEdit} />
+            ? <Select label={speedLabel} icon="fa-gauge-high" chars={CHARS.speed} value={speedCode} options={speedOptions} onChange={speedEdit} />
             : <Value chars={CHARS.speed}>{SPEED_LABELS[speedCode] ?? String(speedCode)}</Value>)}
           {field('Tempo', (
             <>
@@ -403,80 +479,11 @@ export function PatternSettingsBlock({
           ))}
           {field('Chain after', useProjectChain ? na(CHARS.chainAfter) : isEditMode
             ? (
-              <Select label="Chain after" chars={CHARS.chainAfter} value={raw.chain}
-                options={CHAIN_VALUES.map((v) => ({ value: v, text: formatChainAfter(v) }))}
+              <Select label="Chain after" icon="fa-link" chars={CHARS.chainAfter} value={raw.chain}
+                options={CHAIN_VALUES.map((v) => ({ value: v, text: formatChainAfter(v), group: v ? 'Steps' : undefined }))}
                 onChange={(value) => onEdit({ kind: 'chain', value })} />
             )
             : <Value chars={CHARS.chainAfter}>{formatChainAfter(raw.chain)}</Value>)}
-        </div>
-
-        <div className="pattern-settings-tracks">
-          <table className="pattern-settings-table">
-            <thead>
-              <tr>
-                <th>Track</th>
-                {perTrack && <th>Len</th>}
-                {perTrack && <th>Speed</th>}
-                <th>Swing</th>
-                <th>Start silent</th>
-                <th>Plays free</th>
-                <th>1-shot trk</th>
-                <th>Trig mode</th>
-                <th>Trig quant</th>
-              </tr>
-            </thead>
-            <tbody>
-              {trackIndices.map((t) => {
-                const track = pattern.tracks[t]
-                if (!track) return null
-                const s = track.raw_settings
-                const name = t < 8 ? `T${t + 1}` : `M${t - 7}`
-                const on = s.plays_free
-                return (
-                  <tr key={t}>
-                    <td><TrackBadge trackId={t} /></td>
-                    {perTrack && <td>{isEditMode
-                      ? <NumberField label={`Len ${name}`} chars={CHARS.steps} value={s.per_track_len}
-                          format={asText} parse={lengthParse} onCommit={(steps) => onEdit({ kind: 'track_length', track: t, steps })} />
-                      : <Value chars={CHARS.steps}>{s.per_track_len}</Value>}</td>}
-                    {perTrack && <td>{isEditMode
-                      ? <Select label={`Speed ${name}`} chars={CHARS.speed} value={s.per_track_scale} options={speedOptions}
-                          onChange={(scale) => onEdit({ kind: 'track_speed', track: t, scale })} />
-                      : <Value chars={CHARS.speed}>{SPEED_LABELS[s.per_track_scale] ?? s.per_track_scale}</Value>}</td>}
-                    <td>{isEditMode
-                      ? <NumberField label={`Swing ${name}`} chars={CHARS.steps} value={s.swing + 50}
-                          format={asText} parse={swingParse} onCommit={(n) => onEdit({ kind: 'swing', track: t, amount: n - 50 })} />
-                      : <Value chars={CHARS.steps}>{s.swing + 50}</Value>}</td>
-                    <td>{isEditMode
-                      ? <Select label={`Start silent ${name}`} chars={CHARS.startSilent} value={s.start_silent}
-                          options={START_SILENT_OPTIONS.map((o) => ({ value: o.code, text: o.label }))}
-                          onChange={(value) => onEdit({ kind: 'start_silent', track: t, value })} />
-                      : <Value chars={CHARS.startSilent}>
-                          {START_SILENT_OPTIONS.find((o) => o.code === s.start_silent)?.label ?? s.start_silent}
-                        </Value>}</td>
-                    <td><Toggle label={`Plays free ${name}`} on={on} isEditMode={isEditMode}
-                      onChange={(v) => onEdit({ kind: 'plays_free', track: t, on: v })} /></td>
-                    <td>{!on ? na(CHARS.yesNo) : (
-                      <Toggle label={`1-shot trk ${name}`} on={s.oneshot_trk} isEditMode={isEditMode}
-                        onChange={(v) => onEdit({ kind: 'oneshot_track', track: t, on: v })} />
-                    )}</td>
-                    <td>{!on ? na(CHARS.trigMode) : isEditMode
-                      ? <Select label={`Trig mode ${name}`} chars={CHARS.trigMode} value={s.trig_mode}
-                          options={TRIG_MODE_LABELS.map((text, i) => ({ value: i, text }))}
-                          onChange={(mode) => onEdit({ kind: 'trig_mode', track: t, mode })} />
-                      : <Value chars={CHARS.trigMode}>{TRIG_MODE_LABELS[s.trig_mode] ?? s.trig_mode}</Value>}</td>
-                    <td>{!on ? na(CHARS.trigQuant) : isEditMode
-                      ? <Select label={`Trig quant ${name}`} chars={CHARS.trigQuant} value={s.trig_quant}
-                          options={TRIG_QUANT_OPTIONS.map((o) => ({ value: o.code, text: o.label }))}
-                          onChange={(quant) => onEdit({ kind: 'trig_quant', track: t, quant })} />
-                      : <Value chars={CHARS.trigQuant}>
-                          {TRIG_QUANT_OPTIONS.find((o) => o.code === s.trig_quant)?.label ?? s.trig_quant}
-                        </Value>}</td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
         </div>
       </div>
     </Fresh.Provider>

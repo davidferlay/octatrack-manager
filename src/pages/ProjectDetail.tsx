@@ -1636,6 +1636,7 @@ export function ProjectDetail() {
             {activeTab === "patterns" && (
               <PatternsPanel
                 view={patternsView}
+                projectPath={projectPath || ''}
                 banks={banks}
                 loadedBankIndices={loadedBankIndices}
                 failedBankIndices={failedBankIndices}

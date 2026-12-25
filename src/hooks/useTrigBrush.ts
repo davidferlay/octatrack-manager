@@ -4,13 +4,13 @@ import type { TrigStep } from '../context/ProjectsContext'
 import type { PatternEdit } from '../utils/patternSettings'
 import { PINNED, stepAction, trigsEdit, type Brush, type BrushAction, type Sources } from '../utils/trigBrushes'
 
-/** One grid a drag stays in. `row`: track cells, rec cells, or track cells that also show rec trigs (Merged). */
+/** One grid a drag stays in. `row`: track cells or rec cells. */
 export interface BrushGrid {
   bank: number
   pattern: number
   track: number
   midi: boolean
-  row: 'track' | 'rec' | 'merged'
+  row: 'track' | 'rec'
 }
 
 interface CellProps {
@@ -39,10 +39,10 @@ const REC_BRUSHES: Brush[] = ['rec', 'rec_oneshot']
 
 /**
  * The row whose cells show a brush's trigs: rec cells for the Rec brushes, track cells for
- * the others. Erase acts on both, and a Merged cell holds both.
+ * the others. Erase acts on both.
  */
 function ownRow(brush: Brush, row: BrushGrid['row']): BrushGrid['row'] {
-  if (brush === 'erase' || row === 'merged') return row
+  if (brush === 'erase') return row
   return REC_BRUSHES.includes(brush) ? 'rec' : 'track'
 }
 

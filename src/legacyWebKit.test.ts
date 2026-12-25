@@ -86,3 +86,13 @@ describe('flexGapFallback', () => {
     });
   });
 });
+
+describe('App.css on Safari < 14', () => {
+  it('uses no :is() or :where(), which drop the whole rule there', async () => {
+    // Read from disk: vitest hands a CSS import over empty. Untyped: the app has no Node types
+    const fs = 'node:fs';
+    const { readFileSync } = await import(/* @vite-ignore */ fs);
+    const css = (readFileSync('src/App.css', 'utf8') as string).replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css.match(/[^\n]*:(is|where)\([^\n]*/g)).toBeNull();
+  });
+});

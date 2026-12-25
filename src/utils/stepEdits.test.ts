@@ -49,7 +49,7 @@ describe('lockByte', () => {
 })
 
 describe('addableLocks', () => {
-  it('+ lock offers what is not locked on every target, at the part value', () => {
+  it('Add p-lock offers what is not locked on every target, at the part value', () => {
     const a = step(0, { trigger: true, audio_plocks: audioLocks({ machine: { param1: 4 }, amp: { vol: 100 } }) })
     const b = step(1, { trigger: true, audio_plocks: audioLocks({ amp: { vol: 50 } }) })
     const add = addableLocks([a, b], track())
@@ -58,7 +58,7 @@ describe('addableLocks', () => {
     expect(add.map((l) => l.position)).not.toContain(15)
   })
 
-  it('+ lock leaves out read-only and missing parameters', () => {
+  it('Add p-lock leaves out read-only and missing parameters', () => {
     const s = step(0, { trigger: true })
     const audio = addableLocks([s], track({ fx1_type: 0 })).map((l) => l.position)
     expect(audio.filter((p) => p >= 18 && p < 24)).toEqual([])
