@@ -396,7 +396,7 @@ pub fn sort_entries(project_path: &str, pool: Pool) -> Result<Vec<SortEntry>, St
 fn duration_secs(project_dir: &Path, path: &str) -> Option<f64> {
     let file = normalize_path_lexically(&project_dir.join(path.replace('\\', "/")));
     let (frames, rate) = audio_frames_and_rate(&file)?;
-    (rate > 0).then(|| frames as f64 / rate as f64)
+    (rate > 0).then_some(frames as f64 / rate as f64)
 }
 
 /// Refuses moves the files cannot carry: a number outside 1 to 128 (the recorder buffers
