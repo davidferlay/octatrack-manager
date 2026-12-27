@@ -4,6 +4,7 @@ import type { TrackInfo, TrigStep } from '../context/ProjectsContext'
 import { useEscapeClose } from '../hooks/useEscapeClose'
 import { noteName } from '../utils/partFieldSpecs'
 import { lockByte } from '../utils/stepDetails'
+import { KeyboardSwitch, NotesKeyboard, along, keptKeyboard } from './NotesKeyboard'
 
 /** The notes of a MIDI trig, by position in its lock record */
 const NOTES = [{ position: 0, label: 'NOTE' }, { position: 3, label: 'NOT2' }, { position: 4, label: 'NOT3' }, { position: 5, label: 'NOT4' }]
@@ -15,13 +16,6 @@ const NO_NOTE = 64
 const CHORD: Record<number, [number, number]> = { 3: [4, -5], 4: [7, -8], 5: [12, -12] }
 
 const clamp = (n: number) => Math.max(0, Math.min(127, n))
-const isBlack = (n: number) => [1, 3, 6, 8, 10].includes(n % 12)
-/** A key's place, in semitones: a black one on its own, a white one down to the middle of the black ones beside it */
-const keyStyle = (n: number) => (isBlack(n) ? { left: `${(n / 128) * 100}%` }
-  : { flexGrow: 1 + (n > 0 && isBlack(n - 1) ? 0.5 : 0) + (n < 127 && isBlack(n + 1) ? 0.5 : 0) })
-// Where note n sits along a slider, as in Move to slot: the thumb's centre travels from half a
-// thumb in from each end. The keys are as wide as its steps, so every thumb is under its key.
-const along = (n: number) => `calc(11px + (100% - 22px) * ${n / 127})`
 
 /** The locks to write, by position: null takes one away */
 export type NoteLocks = [position: number, value: number | null][]
@@ -47,6 +41,7 @@ export function NotesModal({ steps, track, focus, onApply, onClose }: {
   const [pitches, setPitches] = useState<Record<number, number | null>>({})
   /** What a note had when switched off, for when it is switched on again */
   const kept = useRef<Record<number, number>>({})
+  const [keyboard, setKeyboard] = useState(keptKeyboard)
   useEscapeClose(onClose)
 
   const [root, ...extras] = NOTES.map(({ position, label }) => {
@@ -159,24 +154,14 @@ export function NotesModal({ steps, track, focus, onApply, onClose }: {
           <h3><i className="fas fa-music" aria-hidden="true"></i>Notes</h3>
           {/* No step number: "Step 3" would read as the third note */}
           {steps.length > 1 && <span className="modal-header-subtitle">{steps.length} steps selected</span>}
+          <KeyboardSwitch value={keyboard} onChange={setKeyboard} />
           <button type="button" className="modal-close" aria-label="Close" onClick={onClose}>&times;</button>
         </div>
         <div className="modal-body">
-          <div className="notes-keyboard" aria-hidden="true">
-            {/* The slider that has the focus keeps it */}
-            <div className="notes-keys" onMouseDown={(e) => e.preventDefault()}>
-              {Array.from({ length: 128 }, (_, n) => (
-                <span
-                  key={n} data-note={noteName(n)} title={`${noteName(n)}: click to set ${current.label}`}
-                  className={`notes-key${isBlack(n) ? ' black' : ''}${lit.has(n) ? ' lit' : ''}`} style={keyStyle(n)}
-                  onClick={() => setNote(current, n)}
-                />
-              ))}
-            </div>
-            {Array.from({ length: 11 }, (_, o) => (
-              <span key={o} className="notes-octave" style={{ left: along(o * 12) }}>{noteName(o * 12)}</span>
-            ))}
-          </div>
+          <NotesKeyboard
+            keyboard={keyboard} lit={lit} note={clamp(noteOf(current))} label={current.label}
+            onNote={(n) => setNote(current, n)}
+          />
           {rows.map((r) => {
             const { note, offset, own } = textOf(r)
             const link = linkOf(r)

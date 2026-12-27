@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { beforeEach, describe, it, expect, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NotesModal } from './NotesModal'
@@ -27,7 +27,12 @@ const apply = () => screen.getByRole('button', { name: 'Apply' })
 const link = (name: string) => screen.getByRole('button', { name: name === 'NOTE' ? 'Extra notes follow NOTE' : `${name} follows NOTE` })
 const links = () => ['NOTE', 'NOT2', 'NOT3', 'NOT4'].map((n) => link(n).getAttribute('aria-pressed'))
 
+const KEPT = 'otm.patterns.notesKeyboard'
+
 describe('NotesModal', () => {
+  // The keyboard that shows all 128 keys
+  beforeEach(() => localStorage.setItem(KEPT, 'outline'))
+
   it('shows the four notes, each at its place on one keyboard of 128 keys', () => {
     setup()
     expect(screen.getByRole('dialog', { name: 'Notes' })).toBeInTheDocument()
@@ -267,5 +272,110 @@ describe('NotesModal', () => {
     leave()
     expect(onClose).toHaveBeenCalledOnce()
     expect(onApply).not.toHaveBeenCalled()
+  })
+})
+
+describe('NotesModal keyboards', () => {
+  beforeEach(() => localStorage.clear())
+
+  const display = (name: string) => screen.getByRole('button', { name })
+  const shown = () => ['Outline', 'LEDs', 'Piano', 'Pads'].filter((n) => display(n).getAttribute('aria-pressed') === 'true')
+  /** The first and last key drawn, and how many */
+  const view = () => {
+    const keys = [...document.querySelectorAll('.notes-key')].map((k) => k.getAttribute('data-note'))
+    return [keys[0], keys[keys.length - 1], keys.length]
+  }
+
+  it('starts on the pads: 3 octaves around the notes', () => {
+    setup()
+    expect(shown()).toEqual(['Pads'])
+    expect(view()).toEqual(['C3', 'B5', 36])
+    expect(lit()).toEqual(['C4', 'E4', 'G4'])
+  })
+
+  it('every pad is named, black keys too: with its octave on a C and on the notes that sound', () => {
+    setup([trig(0, { note: 61, not2: 68 })])
+    const names = [...document.querySelectorAll('.notes-key')].map((k) => k.textContent)
+    expect(names.slice(0, 12)).toEqual(['C3', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'])
+    expect(names.slice(12, 18)).toEqual(['C4', 'C#4', 'D', 'D#', 'E', 'F4'])
+  })
+
+  it.each([
+    ['Outline', ['C-1', 'G9', 128]], ['LEDs', ['C-1', 'G9', 128]], ['Piano', ['C3', 'B5', 36]], ['Pads', ['C3', 'B5', 36]],
+  ])('%s shows its keys with the same notes lit, and is what the window opens on next', async (name, keys) => {
+    const { user, unmount, onApply } = setup()
+    await user.click(display(name))
+    expect(shown()).toEqual([name])
+    expect(view()).toEqual(keys)
+    expect(lit()).toEqual(['C4', 'E4', 'G4'])
+    // A display is no edit
+    expect(apply()).toBeDisabled()
+    expect(onApply).not.toHaveBeenCalled()
+    unmount()
+    setup()
+    expect(shown()).toEqual([name])
+    expect(view()).toEqual(keys)
+  })
+
+  it('switching keeps the notes set so far and the note being set', async () => {
+    const { user } = setup(undefined, undefined, 3)
+    slide('NOT2', 63)
+    await user.click(display('Piano'))
+    expect(read()).toEqual(['on C4', 'on D#4+3', 'on G4+7', 'off off'])
+    fireEvent.click(document.querySelector('.notes-key[data-note="F4"]')!)
+    expect(read()[1]).toBe('on F4+5')
+  })
+
+  it('a kept choice it does not know falls back to the pads', () => {
+    localStorage.setItem(KEPT, 'harp')
+    setup()
+    expect(shown()).toEqual(['Pads'])
+  })
+
+  it('the 3 octaves hold the note being set, and as many of the others as they can', () => {
+    // NOT2 two octaves under NOTE
+    const { unmount } = setup([trig(0, { note: 60, not2: 40 })])
+    expect(view()).toEqual(['C2', 'B4', 36])
+    expect(lit()).toEqual(['C2', 'C4'])
+    unmount()
+    // Too far apart for one view: the note clicked wins
+    const wide = setup([trig(0, { note: 60, not2: 104 })])
+    expect(lit()).toEqual(['C4'])
+    wide.unmount()
+    setup([trig(0, { note: 60, not2: 104 })], part(), 3)
+    expect(lit()).toEqual(['E7'])
+  })
+
+  it('they stay put while the note moves inside them, and follow it out', () => {
+    setup([trig(0, { note: 60 })])
+    slide('NOTE', 83)
+    expect(view()).toEqual(['C3', 'B5', 36])
+    slide('NOTE', 84)
+    expect(view()).toEqual(['C5', 'B7', 36])
+    // The ends of the range: MIDI stops at G9
+    slide('NOTE', 127)
+    expect(view()).toEqual(['C7', 'G9', 32])
+    slide('NOTE', 0)
+    expect(view()).toEqual(['C-1', 'B1', 36])
+  })
+
+  it('the strip above shows every note of the range, and moves the 3 octaves', () => {
+    setup([trig(0, { note: 60, not2: 104 })])
+    const strip = document.querySelector('.notes-range')!
+    vi.spyOn(strip, 'getBoundingClientRect').mockReturnValue({ left: 100, width: 1280 } as DOMRect)
+    expect([...strip.querySelectorAll('.notes-mark')].map((m) => m.getAttribute('data-note'))).toEqual(['C4', 'E7'])
+    // Note 100 is 1000 px along: the octaves around it
+    fireEvent.mouseDown(strip, { clientX: 1100, buttons: 1 })
+    expect(view()).toEqual(['C6', 'B8', 36])
+    expect(lit()).toEqual(['E7'])
+    // Dragged past the left end, then a plain move
+    fireEvent.mouseMove(strip, { clientX: 90, buttons: 1 })
+    expect(view()).toEqual(['C-1', 'B1', 36])
+    fireEvent.mouseMove(strip, { clientX: 1100, buttons: 0 })
+    expect(view()).toEqual(['C-1', 'B1', 36])
+    // No note moved, and the next one that does brings the view back to it
+    expect(read()[0]).toBe('on C4')
+    slide('NOTE', 61)
+    expect(lit()).toContain('C#4')
   })
 })

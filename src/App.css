@@ -3350,55 +3350,42 @@ button.tempo-source-box {
   color: var(--elektron-orange);
 }
 
-/* The keyboard lines up with the rows' middle column */
-.notes-keyboard {
-  position: relative;
-  height: 62px;
-  margin: 0 8.75rem 0.5rem 7.5rem;
+/* Between the title and the close button */
+.notes-switch {
+  margin-left: auto;
+  margin-right: 1.25rem;
 }
 
-/* Black keys, and white ones between them, centred under their note's thumb: they overhang its
-   travel by half a step each side */
-.notes-keys {
+/* One height for every keyboard: switching moves nothing else */
+.notes-keyboard {
+  height: 122px;
+  margin-bottom: 0.75rem;
+  cursor: pointer;
+}
+
+/* What shows the whole range lines up with the rows' middle column */
+.notes-scale {
+  position: relative;
+  margin: 0 8.75rem 0 7.5rem;
+}
+
+.notes-keyboard.outline .notes-scale,
+.notes-keyboard.leds .notes-scale {
+  height: 100%;
+}
+
+/* Each note centred under its thumb: the first and last overhang its travel by half a step */
+.notes-scale .notes-keys,
+.notes-range {
   position: absolute;
   top: 0;
   left: calc(11px - (100% - 22px) / 254);
   right: calc(11px - (100% - 22px) / 254);
-  height: 44px;
+}
+
+.notes-scale .notes-keys {
+  height: 102px;
   display: flex;
-  cursor: pointer;
-}
-
-/* A white key at its full width: the black ones lie over it, so what is left is its shape */
-.notes-key {
-  flex: 1 1 0;
-  box-sizing: border-box;
-  min-width: 0;
-  border-right: 1px solid var(--elektron-dark-gray);
-  border-radius: 0 0 3px 3px;
-  background-color: #5c5c5c;
-  background-clip: padding-box;
-  transition: background-color 0.12s;
-}
-
-.notes-key.black {
-  position: absolute;
-  top: 0;
-  width: calc(100% / 128);
-  height: 60%;
-  border: 0;
-  border-radius: 0 0 2px 2px;
-  background-color: #0f0f0f;
-  /* The gap the white keys have between them */
-  box-shadow: 0 0 0 1px var(--elektron-dark-gray);
-}
-
-.notes-key:hover {
-  background-color: #ffb066;
-}
-
-.notes-key.lit {
-  background-color: var(--elektron-orange);
 }
 
 .notes-octave {
@@ -3408,6 +3395,192 @@ button.tempo-source-box {
   font-family: 'Courier New', monospace;
   font-size: 0.7rem;
   color: var(--elektron-text-secondary);
+}
+
+.notes-key {
+  box-sizing: border-box;
+  min-width: 0;
+  font-family: 'Courier New', monospace;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--elektron-text-secondary);
+  transition: background-color 0.12s;
+}
+
+/* Outline and Piano: a white key at its full width, the black ones lie over it, so what is
+   left is its shape. The left line of the first key is the keyboard's own */
+.outline .notes-keys,
+.piano .notes-keys {
+  box-shadow: inset 1px 0 0 #6a6a6a;
+}
+
+.outline .notes-key,
+.piano .notes-key {
+  border: 1px solid #6a6a6a;
+  border-left-width: 0;
+}
+
+/* Shorter than the others, in the middle of the same height */
+.outline .notes-scale .notes-keys {
+  top: 12px;
+  height: 78px;
+}
+
+.outline .notes-octave {
+  bottom: 12px;
+}
+
+.outline .notes-key {
+  flex: 1 1 0;
+}
+
+.outline .notes-key.black,
+.piano .notes-key.black {
+  position: absolute;
+  top: 0;
+  height: 60%;
+  border-left-width: 1px;
+  background-color: var(--elektron-dark-gray);
+}
+
+.outline .notes-key.black {
+  width: calc(100% / 128);
+}
+
+/* LEDs: the whole column takes the click, black notes above white ones */
+.leds .notes-key {
+  flex: 1 1 0;
+  position: relative;
+}
+
+.leds .notes-key::before {
+  content: '';
+  position: absolute;
+  top: 68px;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background-color: #5a5a5a;
+  transform: translate(-50%, -50%);
+}
+
+.leds .notes-key.black::before {
+  top: 34px;
+  background-color: #383838;
+}
+
+/* C keys are yellow on the device too, in its CHROMATIC mode */
+.leds .notes-key.c::before {
+  background-color: #b8a23a;
+}
+
+/* The whole range over the 3 octaves shown, one octave repeated: black keys darker, a line at each C */
+.notes-range {
+  height: 16px;
+  border-radius: 3px;
+  background-image: repeating-linear-gradient(to right,
+    #555 0, #555 1px, #2a2a2a 1px, #2a2a2a 0.78125%, #161616 0.78125%, #161616 1.5625%,
+    #2a2a2a 1.5625%, #2a2a2a 2.34375%, #161616 2.34375%, #161616 3.125%, #2a2a2a 3.125%,
+    #2a2a2a 4.6875%, #161616 4.6875%, #161616 5.46875%, #2a2a2a 5.46875%, #2a2a2a 6.25%,
+    #161616 6.25%, #161616 7.03125%, #2a2a2a 7.03125%, #2a2a2a 7.8125%, #161616 7.8125%,
+    #161616 8.59375%, #2a2a2a 8.59375%, #2a2a2a 9.375%);
+}
+
+.notes-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: calc(100% / 128);
+  background-color: var(--elektron-orange);
+}
+
+.notes-view {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  box-sizing: border-box;
+  border: 2px solid #bbb;
+  border-radius: 4px;
+}
+
+/* Piano and Pads: as wide as the window, placed by zoomedKey */
+.piano .notes-keys,
+.pads .notes-keys {
+  position: relative;
+  top: 30px;
+  height: 92px;
+}
+
+.piano .notes-key,
+.pads .notes-key {
+  position: absolute;
+  display: flex;
+  justify-content: center;
+}
+
+.piano .notes-key {
+  top: 0;
+  width: calc(100% / 21);
+  height: 100%;
+  align-items: flex-end;
+  padding-bottom: 6px;
+  border-radius: 0 0 6px 6px;
+}
+
+.piano .notes-key.black {
+  width: calc(100% / 21 * 0.62);
+  border-radius: 0 0 5px 5px;
+  transform: translateX(-50%);
+  z-index: 1;
+}
+
+.pads .notes-key {
+  bottom: 0;
+  width: calc(100% / 21 - 5px);
+  height: 43px;
+  margin-left: 2.5px;
+  align-items: center;
+  border: 1px solid #474747;
+  border-radius: 6px;
+  background-color: #303030;
+}
+
+.pads .notes-key.c {
+  border-bottom: 2px solid #b8a23a;
+}
+
+.pads .notes-key.black {
+  top: 0;
+  margin-left: 0;
+  transform: translateX(-50%);
+}
+
+.outline .notes-key:hover,
+.piano .notes-key:hover,
+.pads .notes-key:hover,
+.leds .notes-key:hover::before {
+  background-color: #ffb066;
+}
+
+.outline .notes-key.lit,
+.piano .notes-key.lit,
+.pads .notes-key.lit {
+  border-color: var(--elektron-orange);
+  background-color: var(--elektron-orange);
+  color: var(--elektron-black);
+}
+
+.pads .notes-key.lit {
+  box-shadow: 0 0 12px rgba(255, 102, 0, 0.55);
+}
+
+.leds .notes-key.lit::before {
+  z-index: 1;
+  width: 10px;
+  height: 10px;
+  background-color: #ff8a3d;
+  box-shadow: 0 0 0 1px var(--elektron-orange), 0 0 12px 3px rgba(255, 102, 0, 0.75);
 }
 
 .notes-row {
