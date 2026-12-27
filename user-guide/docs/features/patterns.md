@@ -235,10 +235,11 @@ To lock another parameter, click Add P-Lock in the panel's header: its picker of
 The notes of a MIDI trig can be dragged as the other locks, and a click on any of them (or Enter, once focused) opens the Notes window, where the whole chord is set at once: a keyboard from C-1 to G9, and under it a switch and a slider for each of NOTE, NOT2, NOT3 and NOT4, each slider's handle right under its key.
 
 - Slide a note to change it, or click a key: it sets the note last touched, the highlighted one. The arrow keys move a semitone, Page Up and Page Down an octave
-- NOT2 to NOT4 are extra notes, held as a distance from NOTE (-64 to +63 semitones), so they follow when NOTE moves. Their switch adds or removes the note; it starts at +4, +7 and +12, a major chord, or below NOTE when NOTE is too high for that. On NOTE itself they are off
+- NOT2 to NOT4 are extra notes, held as a distance from NOTE (-64 to +63 semitones), so they follow when NOTE moves, unless unlinked (see below). Their switch adds or removes the note; it starts at +4, +7 and +12, a major chord, or below NOTE when NOTE is too high for that. On NOTE itself they are off
+- The link at the end of a row says what an extra note does when NOTE moves: linked, it follows and keeps its distance; unlinked, it keeps its pitch and its distance changes, as far as -64 to +63 allows. The link on NOTE's row does it for the three at once. The links act in the window only: they write nothing and are all on when it opens
 - NOTE's switch off gives the step the track's own note back, marked "default". An extra note the track itself plays is marked so too; switching it off silences it on the step
 - Apply (or Enter) writes the notes that changed, as one write and one Undo step; Cancel, Esc, the × or a click outside write nothing
-- Over several steps, a note they do not share reads "mixed"; only the notes changed are written, the same on every step
+- Over several steps, the title says how many, and a note they do not share reads "mixed"; only the notes changed are written, the same on every step. Notes that differ from step to step cannot be unlinked
 
 Several steps at once: select them (Ctrl-click, Shift-click or a drag with the Select brush, see "Selecting several steps") and change a value. It is set on every selected step that holds a trig, the same value on all of them; the steps without a trig are left alone. A value the steps do not share reads "mixed" with what they hold; a drag starts from the first selected step's value. Removing a lock removes it from all of them, and Add P-Lock offers what is not yet locked on all of them.
 

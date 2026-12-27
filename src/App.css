@@ -2176,21 +2176,14 @@ button.setting-value {
   color: var(--elektron-text-primary);
 }
 
-/* YES lit, NO dimmed; in Edit mode an invisible check box covers the box */
+/* YES and NO read as the other values; only INF, the same word on or off, is dimmed when off.
+   In Edit mode an invisible check box covers the box */
 .setting-toggle {
   position: relative;
+}
+
+.setting-toggle.one-word:not(.on) {
   color: var(--elektron-text-dim);
-}
-
-.setting-toggle.on {
-  color: var(--elektron-orange);
-}
-
-/* In the settings block they read as the other values; only INF, the same word on or off, is
-   dimmed when off */
-.setting-field .setting-toggle.on,
-.setting-field .setting-toggle:not(.one-word) {
-  color: var(--elektron-text-primary);
 }
 
 .setting-toggle input {
@@ -3349,7 +3342,7 @@ button.tempo-source-box {
 /* The notes of a MIDI trig: a keyboard over a slider a note, on one scale (see NotesModal) */
 .modal-content.notes-modal {
   width: 92%;
-  max-width: 860px;
+  max-width: 900px;
 }
 
 .notes-modal h3 i {
@@ -3361,7 +3354,7 @@ button.tempo-source-box {
 .notes-keyboard {
   position: relative;
   height: 62px;
-  margin: 0 9.5rem 0.5rem 7.5rem;
+  margin: 0 8.75rem 0.5rem 7.5rem;
 }
 
 /* Each key centred under its note's thumb: they overhang its travel by half a step each side */
@@ -3424,7 +3417,7 @@ button.tempo-source-box {
 
 .notes-row {
   display: grid;
-  grid-template-columns: 7rem minmax(0, 1fr) 9rem;
+  grid-template-columns: 7rem minmax(0, 1fr) 5.75rem 2rem;
   grid-column-gap: 0.5rem;
   align-items: center;
   padding: 0.35rem 0;
@@ -3461,15 +3454,49 @@ button.tempo-source-box {
   padding-left: 0.25rem;
   font-family: 'Courier New', monospace;
   font-weight: 700;
+  line-height: 1;
   white-space: nowrap;
   color: var(--elektron-text-primary);
 }
 
+.notes-value span,
 .notes-value small {
   margin-left: 0.5rem;
-  font-size: 0.8rem;
-  font-weight: 400;
   color: var(--elektron-text-secondary);
+}
+
+/* Under the note, so the link stays close to the values */
+.notes-value small {
+  display: block;
+  margin: 0;
+  font-size: 0.7rem;
+  font-weight: 400;
+}
+
+/* Whether an extra note follows NOTE; on NOTE's row, whether they all do */
+.notes-link {
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--elektron-text-secondary);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.notes-link.linked {
+  color: var(--elektron-orange);
+}
+
+.notes-link:hover:not(:disabled) {
+  border-color: currentColor;
+}
+
+.notes-link:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .notes-row.off .notes-value {

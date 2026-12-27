@@ -378,7 +378,7 @@ export function StepEditor({ steps, track, length, showRec, sampleSlots, project
       ))}
       {notesFrom !== null && targets.length > 0 && (
         <NotesModal
-          steps={targets} track={track} focus={notesFrom} subtitle={subtitle}
+          steps={targets} track={track} focus={notesFrom}
           onApply={(locks) => onEdit({ kind: 'notes', ...on, locks })} onClose={() => setNotesFrom(null)}
         />
       )}

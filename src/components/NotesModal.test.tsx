@@ -12,7 +12,7 @@ const trig = (n: number, midi: Parameters<typeof midiLocks>[0]['midi'] = {}) => 
 function setup(steps = [trig(0, { note: 60, not2: 68, not3: 71 })], track = part(), focus = 0) {
   const onApply = vi.fn()
   const onClose = vi.fn()
-  const { unmount } = render(<NotesModal steps={steps} track={track} focus={focus} subtitle="Step 1" onApply={onApply} onClose={onClose} />)
+  const { unmount } = render(<NotesModal steps={steps} track={track} focus={focus} onApply={onApply} onClose={onClose} />)
   return { onApply, onClose, unmount, user: userEvent.setup() }
 }
 const slider = (name: string) => screen.getByRole<HTMLInputElement>('slider', { name })
@@ -23,11 +23,14 @@ const read = () => [...document.querySelectorAll('.notes-row')].map((r) =>
   `${r.querySelector('input')!.checked ? 'on' : 'off'} ${r.querySelector('.notes-value')!.textContent}`)
 const lit = () => [...document.querySelectorAll('.notes-key.lit')].map((k) => k.getAttribute('data-note'))
 const apply = () => screen.getByRole('button', { name: 'Apply' })
+/** An extra note's link to NOTE, or NOTE's own: all of them */
+const link = (name: string) => screen.getByRole('button', { name: name === 'NOTE' ? 'Extra notes follow NOTE' : `${name} follows NOTE` })
+const links = () => ['NOTE', 'NOT2', 'NOT3', 'NOT4'].map((n) => link(n).getAttribute('aria-pressed'))
 
 describe('NotesModal', () => {
   it('shows the four notes, each at its place on one keyboard of 128 keys', () => {
     setup()
-    expect(screen.getByRole('dialog', { name: 'Notes' })).toHaveTextContent('Step 1')
+    expect(screen.getByRole('dialog', { name: 'Notes' })).toBeInTheDocument()
     expect(read()).toEqual(['on C4', 'on E4+4', 'on G4+7', 'off off'])
     expect(document.querySelectorAll('.notes-key')).toHaveLength(128)
     expect(lit()).toEqual(['C4', 'E4', 'G4'])
@@ -35,6 +38,14 @@ describe('NotesModal', () => {
     expect(['NOTE', 'NOT2', 'NOT3', 'NOT4'].map((n) => slider(n).value)).toEqual(['60', '64', '67', '60'])
     expect(slider('NOT2')).toHaveAttribute('aria-valuetext', 'E4 +4')
     expect(apply()).toBeDisabled()
+  })
+
+  it('names no step, which would read as one of the notes; over several steps it says how many', () => {
+    const { unmount } = setup()
+    expect(document.querySelector('.modal-header')).not.toHaveTextContent(/step/i)
+    unmount()
+    setup([trig(0), trig(2)])
+    expect(document.querySelector('.modal-header')).toHaveTextContent('2 steps selected')
   })
 
   it.each([[0, 'NOTE'], [3, 'NOT2'], [4, 'NOT3'], [5, 'NOT4']])('opened from position %i, it starts on %s', (focus, label) => {
@@ -61,6 +72,77 @@ describe('NotesModal', () => {
     expect(slider('NOT2').value).toBe('66')
     await user.click(apply())
     expect(onApply).toHaveBeenCalledExactlyOnceWith([[0, 62]])
+  })
+
+  it('unlinked, an extra note keeps its pitch while NOTE moves; the others follow', async () => {
+    const { onApply, user } = setup()
+    expect(links()).toEqual(['true', 'true', 'true', 'true'])
+    await user.click(link('NOT3'))
+    expect(links()).toEqual(['mixed', 'true', 'false', 'true'])
+    // The link alone changes no note
+    expect(apply()).toBeDisabled()
+    slide('NOTE', 62)
+    expect(read()).toEqual(['on D4', 'on F#4+4', 'on G4+5', 'off off'])
+    await user.click(apply())
+    expect(onApply).toHaveBeenCalledExactlyOnceWith([[0, 62], [4, 69]])
+  })
+
+  it("NOTE's link sets them all at once", async () => {
+    const { user } = setup()
+    await user.click(link('NOTE'))
+    expect(links()).toEqual(['false', 'false', 'false', 'false'])
+    slide('NOTE', 58)
+    expect(read()).toEqual(['on A#3', 'on E4+6', 'on G4+9', 'off off'])
+    // One of them linked: a click links or unlinks the rest with it
+    await user.click(link('NOT2'))
+    await user.click(link('NOTE'))
+    expect(links()).toEqual(['false', 'false', 'false', 'false'])
+    await user.click(link('NOTE'))
+    expect(links()).toEqual(['true', 'true', 'true', 'true'])
+    slide('NOTE', 60)
+    expect(read()).toEqual(['on C4', 'on F#4+6', 'on A4+9', 'off off'])
+  })
+
+  it('a kept pitch comes back after NOTE crosses it or goes too far', async () => {
+    const { user } = setup([trig(0, { note: 60, not2: 68 })])
+    await user.click(link('NOT2'))
+    // A distance of 0 is no extra note
+    slide('NOTE', 64)
+    expect(read()[1]).toBe('off off')
+    slide('NOTE', 65)
+    expect(read()[1]).toBe('on E4-1')
+    // 64 semitones up at most: as near as it gets
+    slide('NOTE', 0)
+    expect(read()[1]).toBe('on D#4+63')
+    slide('NOTE', 60)
+    expect(read()[1]).toBe('on E4+4')
+    expect(apply()).toBeDisabled()
+  })
+
+  it('an unlinked note keeps the pitch last given to it, or stays off', async () => {
+    const { user } = setup()
+    await user.click(link('NOTE'))
+    slide('NOT2', 63)
+    await user.click(toggle('NOT3'))
+    await user.click(toggle('NOT4'))
+    slide('NOTE', 55)
+    expect(read()).toEqual(['on G3', 'on D#4+8', 'off off', 'on C5+17'])
+    // NOTE given back to the track moves as well
+    await user.click(toggle('NOTE'))
+    expect(read()).toEqual(['off C3default', 'on D#4+15', 'off off', 'on C5+24'])
+  })
+
+  it('steps with different notes keep no pitch: the links wait for one NOTE', async () => {
+    const { user } = setup([trig(0, { note: 60, not2: 68, not3: 71 }), trig(1, { note: 64, not2: 68, not3: 72 })])
+    for (const n of ['NOTE', 'NOT2', 'NOT3', 'NOT4']) expect(link(n)).toBeDisabled()
+    slide('NOTE', 62)
+    expect(link('NOT2')).toBeEnabled()
+    // Not a distance they share
+    expect(link('NOT3')).toBeDisabled()
+    await user.click(link('NOTE'))
+    expect(links()).toEqual(['mixed', 'false', 'true', 'false'])
+    slide('NOTE', 60)
+    expect(read()).toEqual(['on C4', 'on F#4+6', 'on mixed', 'off off'])
   })
 
   it('a toggle takes an extra note out and brings it back where it was', async () => {
@@ -100,7 +182,7 @@ describe('NotesModal', () => {
 
   it("an extra note of the track's own shows, and is silenced by a lock at 0", async () => {
     const { onApply, user } = setup([trig(0, { note: 60 })], part({ 3: 67 }))
-    expect(read()[1]).toBe('on D#4+3 default')
+    expect(read()[1]).toBe('on D#4+3default')
     await user.click(toggle('NOT2'))
     expect(read()[1]).toBe('off off')
     await user.click(apply())

@@ -25,21 +25,23 @@ export type NoteLocks = [position: number, value: number | null][]
 
 /**
  * The four notes of MIDI trigs in one window: a keyboard, and under it a switch and a slider a
- * note on the same scale. Nothing is written before Apply, so a chord is one edit; over
- * several steps, the notes left alone keep what each step has.
+ * note on the same scale. An extra note follows NOTE, as its distance is what the device
+ * stores, or once unlinked keeps its pitch. Nothing is written before Apply, so a chord is one
+ * edit; over several steps, the notes left alone keep what each step has.
  */
-export function NotesModal({ steps, track, focus, subtitle, onApply, onClose }: {
+export function NotesModal({ steps, track, focus, onApply, onClose }: {
   steps: TrigStep[]
   track: TrackInfo
   /** The position of the note it opens on */
   focus: number
-  subtitle: string
   onApply: (locks: NoteLocks) => void
   onClose: () => void
 }) {
   const [draft, setDraft] = useState<Record<number, number | null>>({})
   /** The note a click on a key sets: the last one touched */
   const [active, setActive] = useState(focus)
+  /** The extra notes unlinked from NOTE, by position: the pitch each keeps, null while off */
+  const [pitches, setPitches] = useState<Record<number, number | null>>({})
   /** What a note had when switched off, for when it is switched on again */
   const kept = useRef<Record<number, number>>({})
   useEscapeClose(onClose)
@@ -66,10 +68,34 @@ export function NotesModal({ steps, track, focus, subtitle, onApply, onClose }: 
   const lit = new Set(rows.filter((r) => r === root || r.on).map(noteOf))
   const current = rows.find((r) => r.position === active) ?? root
 
+  /** The pitch an extra note at `byte` has, none at 0 */
+  const pitchOf = (byte: number) => (byte === NO_NOTE ? null : root.byte + byte - NO_NOTE)
+  // An extra note at 0 needs a lock only to silence one of the track's own
+  const lockOf = (r: Row, byte: number | null) => (r !== root && byte === NO_NOTE && r.part === NO_NOTE ? null : byte)
   const setByte = (r: Row, byte: number | null) => {
     setActive(r.position)
-    // An extra note at 0 needs a lock only to silence one of the track's own
-    setDraft((d) => ({ ...d, [r.position]: r !== root && byte === NO_NOTE && r.part === NO_NOTE ? null : byte }))
+    const next = { ...draft, [r.position]: lockOf(r, byte) }
+    if (r === root) {
+      for (const x of extras) {
+        const pitch = pitches[x.position] ?? null
+        if (pitch !== null) next[x.position] = lockOf(x, clamp(pitch - (byte ?? r.part) + NO_NOTE))
+      }
+    } else if (r.position in pitches) setPitches({ ...pitches, [r.position]: pitchOf(byte ?? r.part) })
+    setDraft(next)
+  }
+  // Steps that differ share no pitch to keep
+  const linkable = extras.filter((x) => !root.mixed && !x.mixed)
+  const linked = extras.filter((x) => !(x.position in pitches))
+  /** Links an extra note to NOTE, or all of them from NOTE's own row: any still linked, they come off */
+  const toggleLink = (r: Row) => {
+    const of = r === root ? linkable : [r]
+    const off = of.some((x) => linked.includes(x))
+    const next = { ...pitches }
+    for (const x of of) {
+      if (!off) delete next[x.position]
+      else if (!(x.position in next)) next[x.position] = pitchOf(x.byte)
+    }
+    setPitches(next)
   }
   const setNote = (r: Row, n: number) => setByte(r, clamp(r === root ? n : n - root.byte + NO_NOTE))
   const toggle = (r: Row) => {
@@ -92,14 +118,27 @@ export function NotesModal({ steps, track, focus, subtitle, onApply, onClose }: 
     const n = noteOf(r)
     return n > 127 ? '> G9' : n < 0 ? '< C-1' : noteName(n)
   }
-  /** What a row reads: its note, and how far from NOTE or where it comes from */
-  const textOf = (r: Row): [note: string, more?: string] => {
-    if (r.mixed) return ['mixed']
-    if (r === root) return [nameOf(r), r.byDefault ? 'default' : undefined]
-    if (!r.on) return ['off']
+  /** What a row reads: its note, how far from NOTE, and whether it is the track's own */
+  const textOf = (r: Row): { note: string; offset?: string; own?: boolean } => {
+    if (r.mixed) return { note: 'mixed' }
+    if (r === root) return { note: nameOf(r), own: r.byDefault }
+    if (!r.on) return { note: 'off' }
     const offset = `${r.byte > NO_NOTE ? '+' : ''}${r.byte - NO_NOTE}`
     // From a NOTE the steps do not share, only the distance is true of them all
-    return root.mixed ? [offset] : [nameOf(r), r.byDefault ? `${offset} default` : offset]
+    return root.mixed ? { note: offset } : { note: nameOf(r), offset, own: r.byDefault }
+  }
+  const linkOf = (r: Row) => {
+    const [all, some] = r === root ? [linked.length === extras.length, linked.length > 0] : [linked.includes(r), linked.includes(r)]
+    const disabled = r === root ? !linkable.length : !linkable.includes(r)
+    const [who, its] = r === root ? ['The extra notes', 'their'] : [r.label, 'its']
+    const follow = r === root ? 'follow' : 'follows'
+    return {
+      disabled, linked: some, pressed: all ? true : some ? 'mixed' as const : false,
+      name: `${r === root ? 'Extra notes' : r.label} ${follow} NOTE`,
+      title: disabled ? 'The selected steps hold different notes: each keeps its distance from NOTE'
+        : some ? `${who} ${follow} NOTE when it moves: click to keep ${its} pitch instead`
+        : `${who} ${r === root ? 'keep their' : 'keeps its'} pitch when NOTE moves: click to follow it instead`,
+    }
   }
 
   return createPortal(
@@ -115,7 +154,8 @@ export function NotesModal({ steps, track, focus, subtitle, onApply, onClose }: 
       >
         <div className="modal-header">
           <h3><i className="fas fa-music" aria-hidden="true"></i>Notes</h3>
-          <span className="modal-header-subtitle">{subtitle}</span>
+          {/* No step number: "Step 3" would read as the third note */}
+          {steps.length > 1 && <span className="modal-header-subtitle">{steps.length} steps selected</span>}
           <button type="button" className="modal-close" aria-label="Close" onClick={onClose}>&times;</button>
         </div>
         <div className="modal-body">
@@ -135,7 +175,8 @@ export function NotesModal({ steps, track, focus, subtitle, onApply, onClose }: 
             ))}
           </div>
           {rows.map((r) => {
-            const [note, more] = textOf(r)
+            const { note, offset, own } = textOf(r)
+            const link = linkOf(r)
             const n = clamp(noteOf(r))
             const from = clamp(root.byte)
             return (
@@ -161,7 +202,7 @@ export function NotesModal({ steps, track, focus, subtitle, onApply, onClose }: 
                   {r !== root && <span className="notes-reach" style={{ left: along(Math.min(n, from)), width: `calc((100% - 22px) * ${Math.abs(n - from) / 127})` }} />}
                   <input
                     type="range" className="tools-dual-range-input" min="0" max="127" value={n} aria-label={r.label}
-                    aria-valuetext={[note, more].filter(Boolean).join(' ')} autoFocus={r.position === focus}
+                    aria-valuetext={[note, offset, own && 'default'].filter(Boolean).join(' ')} autoFocus={r.position === focus}
                     onChange={(e) => setNote(r, Number(e.target.value))}
                     onKeyDown={(e) => {
                       const by = ({ PageUp: 12, PageDown: -12 } as Record<string, number>)[e.key]
@@ -171,7 +212,11 @@ export function NotesModal({ steps, track, focus, subtitle, onApply, onClose }: 
                     }}
                   />
                 </div>
-                <span className="notes-value">{note}{more && <small>{more}</small>}</span>
+                <span className="notes-value">{note}{offset && <span>{offset}</span>}{own && <small>default</small>}</span>
+                <button
+                  type="button" className={`notes-link${link.linked ? ' linked' : ''}`} aria-label={link.name} aria-pressed={link.pressed}
+                  title={link.title} disabled={link.disabled} onClick={() => toggleLink(r)}
+                ><i className={`fas ${link.linked ? 'fa-link' : 'fa-link-slash'}`} aria-hidden="true"></i></button>
               </div>
             )
           })}

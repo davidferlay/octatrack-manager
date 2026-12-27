@@ -321,6 +321,22 @@ test.describe('Patterns tab - pattern settings', () => {
     expect(await color('NO')).toBe(value)
   })
 
+  test('Plays free and 1-shot trk read in the colour of the other header values, YES or NO', async ({ page }) => {
+    await openPatterns(page, { perTrackFree: true, firstEditDelayMs: 1500 })
+    const colors = () => header(page).locator('.setting-toggle').evaluateAll((es) => es.map((e) => [e.textContent, getComputedStyle(e).color]))
+    const value = await header(page).locator('.setting-value').first().evaluate((e) => getComputedStyle(e).color)
+    const viewed = await colors()
+    expect(viewed).toHaveLength(2)
+    expect(viewed.map(([, color]) => color)).toEqual([value, value])
+    await enterEditMode(page)
+    expect(await colors()).toEqual(viewed)
+    // The other word, shown as soon as it is clicked
+    await header(page).getByLabel('1-shot trk').click({ force: true })
+    const other = viewed.map(([text]) => text)
+    other[1] = other[1] === 'YES' ? 'NO' : 'YES'
+    expect(await colors()).toEqual(other.map((text) => [text, value]))
+  })
+
   test('INF held in PER TRACK reads in the colour of the other values, and in grey once switched off', async ({ page }) => {
     const inf = () => block(page).getByText('INF', { exact: true })
     await openPatterns(page, { perTrackFree: true, firstEditDelayMs: 1500 })
@@ -1244,6 +1260,24 @@ test.describe('Patterns tab - step editing', () => {
     expect((await edits(page))[0]).toMatchObject({ kind: 'lock', track: 8, steps: [0], position: 0 })
     expect((await edits(page))[0].value).toBeGreaterThan(72)
     await expect(dialog).toHaveCount(0)
+  })
+
+  test('an extra note unlinked from NOTE keeps its pitch, a linked one its distance', async ({ page }) => {
+    await openEditor(page)
+    await page.locator('#patterns-track-select').selectOption('8')
+    await stepCell(page, 0).click()
+    await panel(page).getByRole('slider', { name: 'NOTE', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Notes' })
+    const slider = (name: string) => dialog.getByRole('slider', { name })
+    // NOTE C5; the mocked part plays NOT2 at -21 and NOT3 at -20
+    await dialog.getByRole('button', { name: 'NOT2 follows NOTE' }).click()
+    await slider('NOTE').focus()
+    await page.keyboard.press('ArrowUp')
+    await expect(slider('NOT2')).toHaveAttribute('aria-valuetext', 'D#3 -22')
+    await expect(slider('NOT3')).toHaveAttribute('aria-valuetext', 'F3 -20 default')
+    await page.keyboard.press('Enter')
+    await expect(dialog).toHaveCount(0)
+    await expect.poll(() => edits(page)).toEqual([{ kind: 'notes', track: 8, steps: [0], locks: [[0, 73], [3, 42]] }])
   })
 
   test('the condition list writes one edit with every selected trig step', async ({ page }) => {

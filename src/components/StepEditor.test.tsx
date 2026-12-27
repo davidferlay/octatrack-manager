@@ -307,7 +307,7 @@ describe('StepEditor: the notes of a MIDI trig', () => {
   it.each(['NOTE', 'NOT2', 'NOT3', 'NOT4'])('a click on %s opens the one notes window, on that note', async (label) => {
     const { onEdit, user } = setup([note(0, { note: 72, not2: 68, not3: 71, not4: 76 }), step(1), note(2, { note: 72, not2: 68, not3: 71, not4: 76 })], { on })
     await user.click(value(label))
-    expect(dialog()).toHaveTextContent('Steps 1, 3')
+    expect(dialog()).toHaveTextContent('2 steps selected')
     expect(within(dialog()).getByRole('slider', { name: label })).toHaveFocus()
     // Two notes changed, one edit
     fireEvent.change(within(dialog()).getByRole('slider', { name: 'NOTE' }), { target: { value: '60' } })
