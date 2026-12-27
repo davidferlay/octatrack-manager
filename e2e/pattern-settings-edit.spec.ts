@@ -835,11 +835,13 @@ test.describe('Patterns tab - trig brushes', () => {
   })
 
   /** What a cell looks like: its border, its tint, its own opacity and its frame */
-  const look = (cell: Locator) => cell.evaluate((e) => {
-    const s = getComputedStyle(e)
-    const frame = s.outlineStyle === 'none' ? 'none' : `${s.outlineStyle} ${s.outlineColor} ${s.outlineWidth} ${s.outlineOffset}`
-    return { border: s.borderTopColor, tint: s.backgroundColor, opacity: s.opacity, frame }
-  })
+  const look = async (cell: Locator) => {
+    const { shadow, ...rest } = await cell.evaluate((e) => {
+      const s = getComputedStyle(e)
+      return { border: s.borderTopColor, tint: s.backgroundColor, opacity: s.opacity, shadow: s.boxShadow }
+    })
+    return { ...rest, frame: [RED, ORANGE].find((color) => shadow.includes(color)) ?? 'none' }
+  }
   const opacity = (mark: Locator) => mark.evaluate((e) => getComputedStyle(e).opacity)
   const ORANGE = 'rgb(255, 102, 0)'
   const RED = 'rgb(244, 67, 54)'
@@ -923,7 +925,7 @@ test.describe('Patterns tab - trig brushes', () => {
     await paint(page, stepCell(page, 0), trigEdit({ place: false }))
     // The write has landed under the pointer (the mocked card still holds the trig): no word of the next click yet
     await expect(stepCell(page, 0)).toHaveAttribute('data-brush', 'remove')
-    const frames = { step: `solid ${ORANGE} 3px 2px`, rec: `solid ${RED} 3px 2px` }
+    const frames = { step: ORANGE, rec: RED }
     await expect.poll(() => look(stepCell(page, 0))).toEqual({ border: ORANGE, tint: 'rgb(60, 38, 30)', opacity: '1', frame: frames.step })
     await expect.poll(() => look(recCell(page, 0))).toEqual({ border: RED, tint: 'rgb(35, 28, 27)', opacity: '1', frame: frames.rec })
     expect(await opacity(stepCell(page, 0).locator('.trig-mark'))).toBe('1')
@@ -944,7 +946,7 @@ test.describe('Patterns tab - trig brushes', () => {
     await stepCell(page, 0).click()
     await page.mouse.move(0, 0)
     await expect(stepCell(page, 0)).toHaveAttribute('data-pending', 'remove')
-    await expect.poll(() => look(stepCell(page, 0))).toEqual({ border: ORANGE, tint: 'rgb(10, 10, 10)', opacity: '1', frame: `solid ${ORANGE} 3px 2px` })
+    await expect.poll(() => look(stepCell(page, 0))).toEqual({ border: ORANGE, tint: 'rgb(10, 10, 10)', opacity: '1', frame: ORANGE })
     await expect(stepCell(page, 0)).toHaveAttribute('data-pending', 'remove')
   })
 

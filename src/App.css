@@ -4807,11 +4807,19 @@ th.col-usage .header-content .sort-indicator {
   border-color: #f44336 !important;
 }
 
-/* Under its recorder cell, whose frame closes the top, a selected step's own frame has no top
-   line: it ran over the recorder cell's foot. What is between the two cells stays as it was */
-.with-rec .pattern-step.selected:not(.rec-step) {
-  -webkit-clip-path: inset(0 -20px -20px -20px);
-  clip-path: inset(0 -20px -20px -20px);
+/* Over a step's two cells, one frame: the step's has no top line, its recorder cell's no
+   bottom one, and they meet halfway between the cells. An outline has all four sides, so two
+   shifted shadows draw each. No clip-path here: WebKit then drops all that is drawn outside
+   the cell while it grows or shrinks under the pointer, and the frame flashes */
+.with-rec .pattern-step.selected {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--elektron-dark-gray), 2px 2px 0 3px var(--elektron-orange),
+    -2px 2px 0 3px var(--elektron-orange), 0 2px 8px rgba(255, 140, 0, 0.6);
+}
+
+.with-rec .pattern-step.rec-step.selected {
+  box-shadow: 0 0 0 2px var(--elektron-dark-gray), 2px -2px 0 3px #f44336, -2px -2px 0 3px #f44336,
+    0 -2px 8px rgba(244, 67, 54, 0.6);
 }
 
 /* Parameter Details Panel */

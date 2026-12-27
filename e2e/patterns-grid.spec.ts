@@ -468,10 +468,10 @@ test.describe('Patterns tab - step grid indicators', () => {
   test('selected step on a rec row is highlighted in red', async ({ page }) => {
     await recCell(page, 5).click()
     await expect(recCell(page, 5)).toHaveClass(/selected/)
-    await expect(recCell(page, 5)).toHaveCSS('outline-color', 'rgb(244, 67, 54)')
+    await expect(recCell(page, 5)).toHaveCSS('box-shadow', /rgb\(244, 67, 54\)/)
     // track grid keeps the orange highlight
     await expect(stepCell(page, 5)).toHaveClass(/selected/)
-    await expect(stepCell(page, 5)).not.toHaveCSS('outline-color', 'rgb(244, 67, 54)')
+    await expect(stepCell(page, 5)).toHaveCSS('box-shadow', /rgb\(255, 102, 0\)/)
   })
 
   test('sample-lock-only step shows S without P', async ({ page }) => {
@@ -697,6 +697,17 @@ test.describe('Patterns tab - selected step frames', () => {
         await expect(step(n)).toHaveCSS('border-color', orange)
         await expect(rec(n)).toHaveCSS('border-color', red)
       }
+    }
+  })
+
+  // A clipped cell loses all it draws outside its box while it grows or shrinks under the
+  // pointer: the frame flashed. In the app's WebKit only, so here the clip itself is refused
+  test('a selected step draws its frame without a clip', async ({ page }) => {
+    const [rec, step] = [recOf(page), stepOf(page)]
+    await step(8).click()
+    for (const [cell, color] of [[rec(8), /rgb\(244, 67, 54\)/], [step(8), /rgb\(255, 102, 0\)/]] as const) {
+      await expect(cell).toHaveCSS('clip-path', 'none')
+      await expect(cell).toHaveCSS('box-shadow', color)
     }
   })
 
