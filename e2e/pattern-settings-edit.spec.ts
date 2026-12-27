@@ -913,7 +913,7 @@ test.describe('Patterns tab - trig brushes', () => {
     for (const cell of [stepCell(page, 2), recCell(page, 2)]) {
       await cell.hover()
       await expect.poll(() => look(stepCell(page, 2))).toEqual({ border: ORANGE, tint: 'rgb(26, 26, 26)', opacity: '1', frame: 'none' })
-      await expect.poll(() => look(recCell(page, 2))).toEqual({ border: RED, tint: 'rgb(35, 28, 27)', opacity: '1', frame: 'none' })
+      await expect.poll(() => look(recCell(page, 2))).toEqual({ border: RED, tint: 'rgb(26, 26, 26)', opacity: '1', frame: 'none' })
       expect(await opacity(stepCell(page, 2).locator('.brush-preview'))).toBe('0.5')
       await page.mouse.move(0, 0)
     }
@@ -922,7 +922,7 @@ test.describe('Patterns tab - trig brushes', () => {
     await stepCell(page, 2).hover()
     await expect(recCell(page, 2).locator('.brush-preview .indicator-recorder-oneshot')).toBeVisible()
     await expect(recCell(page, 2).locator('.brush-preview')).toHaveText('R')
-    await expect.poll(() => look(recCell(page, 2))).toEqual({ border: RED, tint: 'rgb(35, 28, 27)', opacity: '1', frame: 'none' })
+    await expect.poll(() => look(recCell(page, 2))).toEqual({ border: RED, tint: 'rgb(26, 26, 26)', opacity: '1', frame: 'none' })
     await expect.poll(() => look(stepCell(page, 2))).toEqual({ border: ORANGE, tint: 'rgb(26, 26, 26)', opacity: '1', frame: 'none' })
     // Slide places no trig: the step takes no trig's tint
     await brushButton(page, 'Slide').click()
@@ -986,7 +986,7 @@ test.describe('Patterns tab - trig brushes', () => {
     await expect(stepCell(page, 0)).toHaveAttribute('data-brush', 'remove')
     const frames = { step: ORANGE, rec: RED }
     await expect.poll(() => look(stepCell(page, 0))).toEqual({ border: ORANGE, tint: 'rgb(26, 26, 26)', opacity: '1', frame: frames.step })
-    await expect.poll(() => look(recCell(page, 0))).toEqual({ border: RED, tint: 'rgb(35, 28, 27)', opacity: '1', frame: frames.rec })
+    await expect.poll(() => look(recCell(page, 0))).toEqual({ border: RED, tint: 'rgb(26, 26, 26)', opacity: '1', frame: frames.rec })
     expect(await opacity(stepCell(page, 0).locator('.trig-mark'))).toBe('1')
     // The step's other cell is the same step
     await recCell(page, 0).hover()

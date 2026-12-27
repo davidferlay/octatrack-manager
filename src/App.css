@@ -4514,11 +4514,6 @@ button.tempo-source-box {
   transform-origin: 50% calc(100% + 1px);
 }
 
-/* Opaque: the frame of a selected neighbour runs under the cell */
-.track-grid .rec-step {
-  background-color: #231c1b;
-}
-
 .track-grid .rec-step .step-number {
   display: none;
 }

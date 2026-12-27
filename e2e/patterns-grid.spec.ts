@@ -317,28 +317,28 @@ test.describe('Patterns tab - step grid indicators', () => {
   test("in All, the pointer on either cell of a step lights up both", async ({ page }) => {
     const look = (cell: ReturnType<typeof stepCell>) =>
       cell.evaluate((e) => { const s = getComputedStyle(e); return [s.borderTopColor, s.backgroundColor] })
-    const [orange, red, grey, recTint] = ['rgb(255, 102, 0)', 'rgb(244, 67, 54)', 'rgb(26, 26, 26)', 'rgb(35, 28, 27)']
+    const [orange, red, grey] = ['rgb(255, 102, 0)', 'rgb(244, 67, 54)', 'rgb(26, 26, 26)']
     const rest = [await look(recCell(page, 8)), await look(stepCell(page, 8))]
     for (const cell of [recCell(page, 8), stepCell(page, 8)]) {
       await cell.hover()
       await expect.poll(() => look(stepCell(page, 8))).toEqual([orange, grey])
-      await expect.poll(() => look(recCell(page, 8))).toEqual([red, recTint])
+      await expect.poll(() => look(recCell(page, 8))).toEqual([red, grey])
       expect(await look(stepCell(page, 9))).toEqual(rest[1])
       await page.mouse.move(0, 0)
       await expect.poll(async () => [await look(recCell(page, 8)), await look(stepCell(page, 8))]).toEqual(rest)
     }
     // The same on a cell holding a trig
     await stepCell(page, 5).hover()
-    await expect.poll(() => look(recCell(page, 5))).toEqual([red, recTint])
+    await expect.poll(() => look(recCell(page, 5))).toEqual([red, grey])
   })
 
-  test('a cell holding a trig has the background of an empty one: its indicators and border tell', async ({ page }) => {
+  test('every cell has the same background, recorder or not, empty or holding a trig: indicators and borders tell', async ({ page }) => {
     const fill = (cell: ReturnType<typeof stepCell>) => cell.evaluate((e) => getComputedStyle(e).backgroundColor)
     const grid = page.locator('.track-grid').first()
     for (const kind of ['.pattern-step:not(.rec-step)', '.rec-step']) {
       const [held, empty] = [grid.locator(`${kind}.has-trig`), grid.locator(`${kind}:not(.has-trig)`)]
       expect(await held.count()).toBeGreaterThan(0)
-      expect(await fill(held.first())).toBe(await fill(empty.first()))
+      expect([await fill(held.first()), await fill(empty.first())], kind).toEqual(['rgb(10, 10, 10)', 'rgb(10, 10, 10)'])
       await expect(held.first()).not.toHaveCSS('border-top-color', await empty.first().evaluate((e) => getComputedStyle(e).borderTopColor))
     }
   })

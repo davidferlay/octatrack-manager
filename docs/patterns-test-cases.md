@@ -5,7 +5,7 @@
 | # | Operation | Test | Steps | Pass Criteria |
 |---|-----------|------|-------|---------------|
 | **Trig Indicators** | | | | |
-| PT1 | Indicators | Trigger glyph | Place a normal sample trig on the device, save, open the pattern | Step shows a solid orange circle and an orange border, on the same background as an empty step |
+| PT1 | Indicators | Trigger glyph | Place a normal sample trig on the device, save, open the pattern | Step shows a solid orange circle and an orange border, on the same background as an empty step; the recorder trig cells have that background too |
 | PT2 | Indicators | One-shot glyph | Place a one-shot trig (no normal trigger on the same step) | Step shows a solid yellow circle, no orange circle, no "1" text |
 | PT3 | Indicators | Trigless glyph | Place a trigless trig | Step shows a solid green circle |
 | PT4 | Indicators | Trigless lock glyph | Place a trigless lock (lock trig) | Step shows an outlined green circle (previously displayed nothing) |
@@ -106,7 +106,7 @@
 | PT117 | Trig brushes | Trig shows at once | In a dev build, click an empty step with the Trig brush | The trig shows in full under the click at once and stays until the write lands, with no gap |
 | PT118 | Trig brushes | Preview in place | Hover a step holding a sample trig with the Lock brush, then with the Slide brush | Lock: the faint lock trig takes the sample trig's place, nothing overlaps; Slide: the faint slide trig shows beside the sample trig. No dashed border in either case |
 | PT119 | Trig brushes | Either cell of a step | With the Rec brush point at then click a step's track trig cell; with the Trig brush a step's recorder trig cell | Both cells light up and grow as one; the faint trig shows in the cell the brush acts on (the recorder trig cell, then the track trig cell); the click places a recorder trig, then a sample trig, on that step |
-| PT137 | Trig brushes | Faint result under the pointer | On an empty step hover with Trig, then with Rec 1-shot | Trig: the step takes the background of a step with a trig, the trig shows faintly; Rec 1-shot: the recorder trig cell turns red with a faint yellow R |
+| PT137 | Trig brushes | Faint result under the pointer | On an empty step hover with Trig, then with Rec 1-shot | Trig: the trig shows faintly in the step; Rec 1-shot: a faint yellow R shows in the recorder trig cell. Both cells turn grey, with an orange border on the step and a red one on the recorder trig cell |
 | PT138 | Trig brushes | Only what goes fades | On a step holding a sample trig with a p-lock, a condition and a trig count, a slide, a swing and a recorder trig, hover with Trig, Slide, Swing, Rec, then Clear | Trig: the trig, P and % fade; Slide, Swing, Rec: only the slide, the swing, the R; Clear: the trig, P, %, the slide and the R. The rest stays bright each time |
 | PT139 | Trig brushes | Frame and result after a click | With Trig, click an empty step and keep the pointer on it; then leave the step and come back | The red and orange selection frame is whole round the two cells and the trig stays bright; only once the pointer is back does the trig fade (the next click removes it), the frame still whole |
 | PT140 | Trig brushes | Palette floats at the right | Switch between View and Edit mode, palette never moved | The palette shows over the right end of the cards; the cards keep their full width in both modes |
