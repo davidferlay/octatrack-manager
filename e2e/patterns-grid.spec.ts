@@ -690,6 +690,19 @@ test.describe('Patterns tab - selected step frames', () => {
     }
   })
 
+  test('the grid has the same margin on its four sides, with or without recorder cells', async ({ page }) => {
+    for (const view of ['All', 'Track', 'Rec']) {
+      await page.locator('.tri-toggle-option', { hasText: view }).click()
+      const sides = await page.locator('.pattern-grid').first().evaluate((grid) => {
+        const box = grid.getBoundingClientRect()
+        const cells = [...grid.querySelectorAll('.pattern-step')].map((c) => c.getBoundingClientRect())
+        return [Math.min(...cells.map((c) => c.left)) - box.left, box.right - Math.max(...cells.map((c) => c.right)),
+          Math.min(...cells.map((c) => c.top)) - box.top, box.bottom - Math.max(...cells.map((c) => c.bottom))].map(Math.round)
+      })
+      expect(sides, view).toEqual([14, 14, 14, 14])
+    }
+  })
+
   test("a selected step keeps a thin orange border, its recorder cell a red one, hovered or not", async ({ page }) => {
     const [rec, step] = [recOf(page), stepOf(page)]
     const [orange, red] = ['rgb(255, 102, 0)', 'rgb(244, 67, 54)']

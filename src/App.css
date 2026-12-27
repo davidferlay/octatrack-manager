@@ -4693,6 +4693,11 @@ button.tempo-source-box {
   margin-top: 6px;
 }
 
+/* The first rec row has no row above to leave: the grid keeps the same margin on its four sides */
+.pattern-grid.with-rec {
+  padding-top: calc(1rem - 6px);
+}
+
 /* A step's two cells grow as one: both from the middle of the 2px between them */
 .with-rec .pattern-step {
   transform-origin: 50% -1px;
