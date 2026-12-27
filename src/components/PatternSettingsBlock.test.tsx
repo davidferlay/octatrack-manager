@@ -438,7 +438,7 @@ describe('PatternSettingsBlock', () => {
     const title = (label: string) => screen.getByText(label).closest('[title]')!.getAttribute('title')
     const off = setup(makePattern({ chain: 255 }, { plays_free: false }))
     for (const label of ['1-shot trk', 'Trig mode', 'Trig quant']) expect(title(label)).toMatch(/\nOnly applies while Plays free is YES$/)
-    expect(title('Chain after')).toMatch(/\nOnly applies while Use prj set is NO$/)
+    expect(title('Chain after')).toMatch(/\nOnly applies while Use prj settings is NO$/)
     off.view.unmount()
     setup(makePattern({ chain: 0 }, { plays_free: true }))
     for (const label of ['1-shot trk', 'Trig mode', 'Trig quant', 'Chain after']) expect(title(label)).not.toMatch(/Only applies/)

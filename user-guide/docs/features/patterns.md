@@ -135,7 +135,7 @@ The block shows:
 - Scale mode: NORMAL or PER TRACK
 - Length and Speed: In NORMAL scale mode, the length in steps and the speed multiplier. In PER TRACK scale mode they become Master length and Master speed. Master length is a step count with an INF box next to it; while INF is lit, the step count reads a dimmed "-". In NORMAL the INF box is disabled
 - Tempo: The pattern's own tempo, shown cut to one decimal as the device shows it. The icon next to it shows which tempo plays: a globe while the project is in PROJECT tempo mode, where the pattern keeps its tempo but plays at the project's, and three linked dots in PATTERN tempo mode. Hovering the tempo or the icon says which one is in use
-- Use prj set and Chain after: YES when the pattern follows the project's CHAIN AFTER setting, its own Chain after value then reads a dimmed "-"; NO with the pattern's own Chain after value
+- Use prj settings and Chain after: YES when the pattern follows the project's CHAIN AFTER setting, its own Chain after value then reads a dimmed "-"; NO with the pattern's own Chain after value
 
 Each card's header shows, after the pattern's name and the track, that track's own settings, each in an orange badge; with T1 to T8 or M1 to M8 selected, every track's card shows its own:
 
@@ -255,10 +255,10 @@ Each pattern's settings block starts with its assigned part, as a **"→ Part N"
 The settings block shows the pattern's Length (in steps) and Speed. In PER TRACK scale mode they become Master length and Master speed, and each track's own length and speed show in its card's header (Len, Speed).
 
 ### Chain Behavior
-Use prj set and Chain after, in the settings block, say how long the pattern plays before a cued pattern starts. Every pattern either follows the project's CHAIN AFTER setting or carries its own, which on the device is the USE PRJ SET / USE PAT SET pair in the PATTERN SETTINGS menu:
+Use prj settings and Chain after, in the settings block, say how long the pattern plays before a cued pattern starts. Every pattern either follows the project's CHAIN AFTER setting or carries its own, which on the device is the USE PRJ SET / USE PAT SET pair in the PATTERN SETTINGS menu:
 
-- Use prj set YES: the pattern follows the project's CHAIN AFTER; its own Chain after reads a dimmed "-"
-- Use prj set NO: the pattern chains on its own Chain after value
+- Use prj settings YES: the pattern follows the project's CHAIN AFTER; its own Chain after reads a dimmed "-"
+- Use prj settings NO: the pattern chains on its own Chain after value
 
 PLEN plays the pattern to its end; the other values are sixteenth steps, as the device shows them (2/16 to 256/16).
 

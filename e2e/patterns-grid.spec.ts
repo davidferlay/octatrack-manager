@@ -196,7 +196,7 @@ test.describe('Patterns tab - step grid indicators', () => {
     await expect(header.locator('.pattern-part')).toHaveCount(0)
     await expect(block.locator('.pattern-part')).toHaveText('→ Part 1')
     await expect(header.locator('.setting-label')).toHaveText(['Swing', 'Start silent', 'Plays free', '1-shot trk', 'Trig mode', 'Trig quant'])
-    await expect(block.locator('.setting-label')).toHaveText(['Scale mode', 'Length', 'Speed', 'Tempo', 'Use prj set', 'Chain after'])
+    await expect(block.locator('.setting-label')).toHaveText(['Scale mode', 'Length', 'Speed', 'Tempo', 'Use prj settings', 'Chain after'])
     await expect(block.locator('table')).toHaveCount(0)
     // Hiding the blocks leaves the headers as they are
     await hideSettings(page)

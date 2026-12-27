@@ -511,11 +511,11 @@ export function PatternSettingsBlock({
               )}
             </>
           ))}
-          {field('Use prj set', HELP.useProjectChain, (
+          {field('Use prj settings', HELP.useProjectChain, (
             <Toggle label="Use project chain" on={useProjectChain} isEditMode={isEditMode}
               onChange={(on) => onEdit({ kind: 'chain', value: on ? 255 : 0 })} />
           ))}
-          {field('Chain after', HELP.chainAfter + (useProjectChain ? '\nOnly applies while Use prj set is NO' : ''), useProjectChain ? na(CHARS.chainAfter) : isEditMode
+          {field('Chain after', HELP.chainAfter + (useProjectChain ? '\nOnly applies while Use prj settings is NO' : ''), useProjectChain ? na(CHARS.chainAfter) : isEditMode
             ? (
               <Select label="Chain after" icon="fa-link" chars={CHARS.chainAfter} value={raw.chain}
                 options={CHAIN_VALUES.map((v) => ({ value: v, text: formatChainAfter(v), group: v ? 'Steps' : undefined }))}
