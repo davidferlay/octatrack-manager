@@ -264,7 +264,7 @@ export function PatternsPanel({
     return action === 'remove' && !['swing', 'slide'].includes(trigBrush.brush) ? ' brush-clears' : '';
   };
   const brushPlaces = (props: ReturnType<typeof trigBrush.cellProps>) => (props['data-pending'] ?? props['data-brush']) === 'place';
-  const brushGlyph = INDICATOR_DEFS.find((d) => d.key === BRUSH_INDICATOR[trigBrush.brush])?.glyph;
+  const glyphOf = (b: Brush) => INDICATOR_DEFS.find((d) => d.key === BRUSH_INDICATOR[b])?.glyph;
   const chooseBrush = (b: Brush) => {
     trigBrush.setBrush(b);
     const rec = b === 'rec' || b === 'rec_oneshot';
@@ -737,7 +737,7 @@ export function PatternsPanel({
                           // What a click places, among the step's indicators: a main trig in the place of
                           // the one it replaces (hidden meanwhile), a swing or slide trig beside the trig
                           const replaces = MAIN_BRUSHES.includes(trigBrush.brush);
-                          const preview = brushPlaces(brushProps) && <span className="brush-preview">{brushGlyph}</span>;
+                          const preview = brushPlaces(brushProps) && <span className="brush-preview">{glyphOf(trigBrush.brush)}</span>;
                           const cell = (
                             <div
                               key={step.step}
@@ -933,6 +933,7 @@ export function PatternsPanel({
           sources={trigBrush.sources}
           onSources={trigBrush.setSources}
           hiddenIndicators={hiddenIndicators}
+          glyph={glyphOf}
         />
       )}
     </div>

@@ -586,15 +586,84 @@ test.describe('Patterns tab - trig brushes', () => {
     await expect(palette(page)).toHaveCount(0)
   })
 
-  // 640 px: about what 200% UI zoom leaves of the default window
-  test('the palette fits a narrow window, clear of the scroll-to-top button', async ({ page }) => {
-    await page.setViewportSize({ width: 640, height: 800 })
+  const boxOf = async (l: Locator) => (await l.boundingBox())!
+  /** Drags the palette by its handle, `x` and `y` px away */
+  const movePalette = async (page: Page, x: number, y: number) => {
+    const h = await boxOf(page.locator('.trig-brush-handle'))
+    const [fromX, fromY] = [h.x + h.width / 2, h.y + h.height / 2]
+    await page.mouse.move(fromX, fromY)
+    await page.mouse.down()
+    await page.mouse.move(fromX + x / 2, fromY + y / 2)
+    await page.mouse.move(fromX + x, fromY + y)
+    await page.mouse.up()
+  }
+
+  test('the brushes float in a column at the right, over cards that keep their width', async ({ page }) => {
+    await page.setViewportSize({ width: 1300, height: 830 })
+    await openPatterns(page)
+    const viewed = await boxOf(page.locator('.pattern-card').first())
+    await enterEditMode(page)
+    expect((await boxOf(page.locator('.pattern-card').first())).width).toBe(viewed.width)
+    const box = await boxOf(palette(page))
+    expect(box.x + box.width).toBeCloseTo(1300 - 8, 0)
+    const names = ['Select', 'Trig', 'Lock', 'Trigless', 'One-shot', 'Swing', 'Slide', 'Rec', 'Rec 1-shot', 'Erase']
+    const brushes = await Promise.all(names.map((name) => boxOf(palette(page).getByRole('button', { name, exact: true }))))
+    brushes.forEach((b, i) => {
+      expect(b.x, names[i]).toBe(brushes[0].x)
+      if (i > 0) expect(b.y, names[i]).toBeGreaterThanOrEqual(brushes[i - 1].y + brushes[i - 1].height)
+    })
+    // The colours of the Show filter
+    const color = (l: Locator) => l.evaluate((e) => getComputedStyle(e).color)
+    expect(await color(palette(page).getByRole('button', { name: 'Rec 1-shot' }).locator('.trig-brush-icon span')))
+      .toBe(await color(page.locator('.indicator-filters .indicator-recorder-oneshot')))
+  })
+
+  test('its handle moves the palette, which keeps its place', async ({ page }) => {
+    await page.setViewportSize({ width: 1300, height: 830 })
     await openPatterns(page)
     await enterEditMode(page)
-    const box = (await palette(page).boundingBox())!
-    // Clear of the scroll-to-top button too: 36 px wide, 8 px from the right edge
-    expect(box.x).toBeGreaterThanOrEqual(44)
-    expect(box.x + box.width).toBeLessThanOrEqual(640 - 44)
+    const cards = page.locator('.pattern-card').first()
+    const [first, card] = [await boxOf(palette(page)), await boxOf(cards)]
+    await clearInvokes(page)
+
+    await movePalette(page, -500, 60)
+    const moved = await boxOf(palette(page))
+    expect(Math.abs(moved.x - (first.x - 500))).toBeLessThanOrEqual(1)
+    expect(Math.abs(moved.y - (first.y + 60))).toBeLessThanOrEqual(1)
+    expect(await boxOf(cards)).toEqual(card)
+    // The steps under the drag took nothing of it
+    await expect(page.locator('.pattern-step.selected')).toHaveCount(0)
+    expect((await invokes(page)).filter((c) => c.cmd === 'edit_pattern')).toEqual([])
+
+    // Kept through View mode, and for the next launch
+    await page.keyboard.press('e')
+    await expect(palette(page)).toHaveCount(0)
+    await page.keyboard.press('e')
+    expect(await boxOf(palette(page))).toEqual(moved)
+    await page.reload()
+    await page.locator('.header-tab', { hasText: 'Patterns' }).click()
+    expect(await boxOf(palette(page))).toEqual(moved)
+
+    // Never out of the window, whatever the drag
+    await movePalette(page, -2000, -2000)
+    const corner = await boxOf(palette(page))
+    expect([corner.x, corner.y]).toEqual([8, 8])
+    await movePalette(page, 3000, 100)
+    expect((await boxOf(palette(page))).x).toBeCloseTo(first.x, 0)
+  })
+
+  // 640 x 400: about what 200% UI zoom leaves of the default window
+  test('the palette fits a small window, clear of the scroll-to-top button', async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 400 })
+    await openPatterns(page)
+    await enterEditMode(page)
+    const box = await boxOf(palette(page))
+    expect(box.y).toBeGreaterThanOrEqual(8)
+    // The button: 36 px, 16 px above the bottom
+    expect(box.y + box.height).toBeLessThanOrEqual(400 - 52)
+    await palette(page).getByRole('button', { name: 'Erase' }).click()
+    await expect(palette(page).getByRole('button', { name: 'Erase' })).toHaveAttribute('aria-pressed', 'true')
+    expect(await boxOf(page.locator('.trig-brush-handle'))).toMatchObject({ y: expect.closeTo(box.y + 1, 0) })
   })
 
   test('with Select, a click in Edit mode selects the step and writes nothing', async ({ page }) => {

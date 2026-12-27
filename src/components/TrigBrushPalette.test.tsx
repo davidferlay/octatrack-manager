@@ -7,7 +7,7 @@ import type { Brush, Sources } from '../utils/trigBrushes'
 function setup(props: { brush?: Brush; sources?: Sources; hiddenIndicators?: string[]; pinned?: ReadonlySet<string> } = {}) {
   const onBrush = vi.fn()
   const onSources = vi.fn()
-  render(
+  const { unmount } = render(
     <TrigBrushPalette
       brush={props.brush ?? 'select'}
       onBrush={onBrush}
@@ -15,9 +15,10 @@ function setup(props: { brush?: Brush; sources?: Sources; hiddenIndicators?: str
       onSources={onSources}
       hiddenIndicators={props.hiddenIndicators ?? []}
       pinned={props.pinned}
+      glyph={(b) => (b === 'select' || b === 'erase' ? undefined : <span className={`glyph-${b}`}>R</span>)}
     />,
   )
-  return { onBrush, onSources }
+  return { onBrush, onSources, unmount }
 }
 
 const OTHERS = ['Trig', 'Lock', 'Trigless', 'One-shot', 'Swing', 'Slide', 'Rec', 'Rec 1-shot', 'Erase']
@@ -39,6 +40,27 @@ describe('TrigBrushPalette', () => {
       expect(b, name).toHaveAttribute('title', 'Not confirmed on the device yet')
     }
     for (const name of ['INAB', 'INCD', 'SRC3']) expect(screen.getByRole('button', { name })).toBeDisabled()
+  })
+
+  it('every brush has an icon, which its name leaves out', () => {
+    setup()
+    for (const name of ['Select', ...OTHERS]) {
+      // By its exact name: the R of the Rec glyphs is no part of it
+      const icon = screen.getByRole('button', { name }).querySelector('.trig-brush-icon')
+      expect(icon, name).toHaveAttribute('aria-hidden', 'true')
+      expect(icon!.children, name).toHaveLength(1)
+    }
+    expect(screen.getByRole('button', { name: 'Rec 1-shot' }).querySelector('.glyph-rec_oneshot')).toBeInTheDocument()
+  })
+
+  it('a place kept wrong leaves the palette at the right', () => {
+    for (const kept of ['{', '{"x":7,"y":0}', 'null', '{"x":null,"y":0.5}']) {
+      localStorage.setItem('otm.patterns.brushPlace', kept)
+      const { unmount } = setup()
+      expect(screen.getByRole('toolbar').style.left, kept).toBe('100%')
+      unmount()
+    }
+    localStorage.clear()
   })
 
   it('an enabled brush is chosen with a click', async () => {

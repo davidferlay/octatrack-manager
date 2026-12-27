@@ -8128,95 +8128,164 @@ th.col-drag-over {
   gap: 0.5rem;
 }
 
-/* Trig brushes (Patterns tab, Edit mode): a bar floating at the bottom of the window,
-   so entering Edit mode moves nothing on the page */
-.trig-brush-palette {
+/* Trig brushes (Patterns tab, Edit mode): a column floating over the page, moved by its
+   handle within this area. 60 px at the bottom: the scroll-to-top button has the last 52 */
+.trig-brush-area {
   position: fixed;
-  bottom: 2.5rem;
-  /* Centered with the whole width to wrap in (left: 50% would leave it half) */
-  left: 0;
-  right: 0;
-  margin: 0 auto;
-  width: fit-content;
-  /* 48 px each side: the scroll-to-top button takes the right 44 */
-  max-width: calc(100vw - 96px);
-  box-sizing: border-box;
+  top: 8px;
+  right: 8px;
+  bottom: 60px;
+  left: 8px;
   z-index: 400;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: 0.3rem;
-  padding: 0.4rem 0.6rem;
-  background-color: var(--elektron-dark-gray);
-  border: 1px solid rgba(245, 158, 11, 0.55);
-  border-radius: 14px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
-  white-space: nowrap;
+  pointer-events: none;
 }
 
-.trig-brush-label {
-  font-size: 0.75rem;
+.trig-brush-palette {
+  position: absolute;
+  box-sizing: border-box;
+  width: 7.25rem;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  pointer-events: auto;
+  user-select: none;
+  -webkit-user-select: none;
+  background-color: var(--elektron-dark-gray);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  border-radius: 10px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6);
+}
+
+.trig-brush-handle {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.4rem 0.7rem;
+  font-size: 0.7rem;
   letter-spacing: 0.08em;
   color: var(--elektron-text-secondary);
-  margin-right: 0.2rem;
+  background-color: var(--elektron-medium-gray);
+  cursor: move;
+  cursor: grab;
+  touch-action: none;
+}
+
+.trig-brush-handle:hover {
+  color: #fbbf24;
+}
+
+.trig-brush-handle:active {
+  cursor: grabbing;
+}
+
+/* The brushes scroll in a window too short for them, the handle stays */
+.trig-brush-list {
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 0.3rem;
 }
 
 .trig-brush-separator {
-  width: 1px;
-  align-self: stretch;
-  margin: 0 0.2rem;
+  flex: none;
+  height: 1px;
+  margin: 0.3rem 0.4rem;
   background-color: var(--elektron-border-gray);
 }
 
-.trig-brush,
-.trig-brush-source {
-  padding: 0.2rem 0.55rem;
+.trig-brush {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.35rem;
   font-size: 0.85rem;
   font-family: inherit;
+  text-align: left;
+  white-space: nowrap;
   color: var(--elektron-text-primary);
-  background-color: var(--elektron-dark-gray);
-  border: 1px solid var(--elektron-border-gray);
-  border-radius: 12px;
+  background-color: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
   cursor: pointer;
 }
 
-.trig-brush-source {
-  font-size: 0.75rem;
-  padding: 0.15rem 0.4rem;
+/* One width for every glyph, so the names line up */
+.trig-brush-icon {
+  flex: none;
+  width: 1.1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
 }
 
-.trig-brush:hover:not(:disabled),
+/* The grid raises its round glyphs onto a line of text; here they are centered */
+.trig-brush-icon i {
+  top: 0;
+}
+
+.trig-brush-sources {
+  flex: none;
+  display: flex;
+  margin: 0.2rem 0.1rem 0.1rem;
+}
+
+.trig-brush-source {
+  flex: 1 1 0;
+  padding: 0.2rem 0;
+  font-size: 0.65rem;
+  font-family: inherit;
+  color: var(--elektron-text-secondary);
+  background-color: transparent;
+  border: 1px solid var(--elektron-border-gray);
+  cursor: pointer;
+}
+
+.trig-brush-source:first-child {
+  border-radius: 6px 0 0 6px;
+}
+
+.trig-brush-source:last-child {
+  border-radius: 0 6px 6px 0;
+}
+
+.trig-brush-source + .trig-brush-source {
+  margin-left: -1px;
+}
+
+.trig-brush:hover:not(:disabled) {
+  background-color: var(--elektron-medium-gray);
+}
+
 .trig-brush-source:hover:not(:disabled) {
+  position: relative;
   border-color: #f59e0b;
 }
 
-.trig-brush[aria-pressed="true"] {
+.trig-brush[aria-pressed="true"],
+.trig-brush[aria-pressed="true"]:hover:not(:disabled) {
   border-color: #f59e0b;
   background-color: rgba(245, 158, 11, 0.2);
 }
 
 .trig-brush-source[aria-pressed="true"] {
-  border-color: rgba(245, 158, 11, 0.55);
   color: #fbbf24;
+  background-color: rgba(245, 158, 11, 0.12);
 }
 
 .trig-brush:disabled,
 .trig-brush-source:disabled {
   opacity: 0.35;
-  border-style: dashed;
   cursor: default;
 }
 
 /* Its trig hidden by the Show filter: painting would show nothing */
-.trig-brush.filtered {
+.trig-brush.filtered .trig-brush-name {
   text-decoration: line-through;
-}
-
-/* Room under the last card for the brush palette, on two rows in a narrow window; in
-   View mode too, so leaving Edit mode at the bottom of the page moves nothing */
-.banks-tab.patterns-tab {
-  padding-bottom: 7.5rem;
 }
 
 /* Clicks, Shift-clicks and drags select steps, never the text of the grid */
