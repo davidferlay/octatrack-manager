@@ -4365,13 +4365,18 @@ mod tests {
         bank.checksum = bank.calculate_checksum().unwrap();
         bank.to_data_file(&bank_path).unwrap();
 
-        let all = [true; 3];
         let tr = |track: u8, steps: &[u8], brush, place: bool| PatternEdit::Trigs {
             track,
             steps: steps.to_vec(),
             brush,
             place,
-            sources: all,
+        };
+        // T7 step 3: INAB only
+        let rec_off = |source: u8| PatternEdit::RecSource {
+            track: 6,
+            steps: vec![2],
+            source,
+            on: false,
         };
         let edits = [
             (1, tr(0, &[0], Trig, true)),
@@ -4392,16 +4397,9 @@ mod tests {
             (1, tr(5, &[2], Trig, true)),
             (1, tr(5, &[2], Slide, true)),
             (1, tr(6, &[0], Rec, true)),
-            (
-                1,
-                PatternEdit::Trigs {
-                    track: 6,
-                    steps: vec![2],
-                    brush: Rec,
-                    place: true,
-                    sources: [true, false, false],
-                },
-            ),
+            (1, tr(6, &[2], Rec, true)),
+            (1, rec_off(1)),
+            (1, rec_off(2)),
             (1, tr(6, &[4], RecOneshot, true)),
             (1, tr(7, &(0..16).collect::<Vec<u8>>(), Trig, true)),
             (1, tr(8, &[0], Trig, true)),
@@ -4536,7 +4534,6 @@ mod tests {
             steps: steps.to_vec(),
             brush,
             place: true,
-            sources: [true; 3],
         };
         let lock = |track: u8, steps: &[u8], position: u8, value: Option<u8>| PatternEdit::Lock {
             track,

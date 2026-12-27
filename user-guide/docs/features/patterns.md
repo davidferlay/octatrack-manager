@@ -34,7 +34,7 @@ The **Trigs** control next to the bank selector picks which trigs are displayed:
 
 ![Patterns - Rec trigs only](/img/screenshots/patterns-trigs-rec.png)
 
-In All, the recorder trigs sit on a thin row above each row of steps, so the two kinds of trig stay apart but line up step by step. Pointing at either cell of a step lights up both.
+In All, the recorder trigs sit on a thin row above each row of steps, so the two kinds of trig stay apart but line up step by step. Pointing at either cell of a step lights up both, the recorder cell in red and the step in orange, and so does selecting it.
 
 ![Patterns - Rec trigs in rows](/img/screenshots/patterns-rec-rows.png)
 
@@ -131,13 +131,13 @@ The settings of the PATTERN SETTINGS and SCALE SETUP menus of the Octatrack show
 
 The block shows:
 
-- Part: The part the pattern is linked to, with its name when it has one
+- The Part the pattern is linked to, as "→ Part N"; hover it for the Part's name. In Edit mode a click on it picks another Part
 - Scale mode: NORMAL or PER TRACK
 - Length and Speed: In NORMAL scale mode, the length in steps and the speed multiplier. In PER TRACK scale mode they become Master length and Master speed. Master length is a step count with an INF box next to it; while INF is lit, the step count reads a dimmed "-"
 - Tempo: The pattern's own tempo, shown cut to one decimal as the device shows it. The icon next to it shows which tempo plays: a folder while the project is in PROJECT tempo mode, where the pattern keeps its tempo but plays at the project's, and a step grid in PATTERN tempo mode. Hovering the tempo or the icon says which one is in use
 - Use prj set and Chain after: YES when the pattern follows the project's CHAIN AFTER setting, its own Chain after value then reads a dimmed "-"; NO with the pattern's own Chain after value
 
-Each card's header shows, after the pattern's name, its Part and the track, that track's own settings, each in an orange badge; with T1 to T8 or M1 to M8 selected, every track's card shows its own:
+Each card's header shows, after the pattern's name and the track, that track's own settings, each in an orange badge; with T1 to T8 or M1 to M8 selected, every track's card shows its own:
 
 - Len and Speed: PER TRACK scale mode only
 - Swing: 50 to 80
@@ -179,24 +179,24 @@ A pattern's tempo is only played when the project is in PATTERN tempo mode. The 
 
 ### Placing trigs
 
-In Edit mode a palette of brushes stands at the right of the window, each with the icon of its trig: Select, Trig, Lock, Trigless, One-shot, Swing, Slide, Rec and Rec 1-shot, the three recording sources INAB, INCD and SRC3, then Erase. Select is pressed when Edit mode starts: a click then selects a step and shows its details, as in View mode. Every other brush writes trigs where you click, the way the Octatrack writes them.
+In Edit mode a palette of brushes stands at the right of the window, each with the icon of its trig: Select, Trig, Lock, Trigless, One-shot, Swing, Slide, Rec, Rec 1-shot and Erase. Select is pressed when Edit mode starts: a click then selects a step and shows its details, as in View mode. Every other brush writes trigs where you click, the way the Octatrack writes them.
 
-The palette floats over the page. Drag it by its handle, the BRUSH strip at its top, to put it anywhere in the window, for instance to reach the steps under it. The app remembers its place.
+The palette floats over the page. Drag it by its handle, the BRUSHES strip at its top, to put it anywhere in the window, for instance to reach the steps under it. The app remembers its place.
 
 What a click does with each brush:
 
 - Trig, Lock, Trigless, One-shot: on a step without a trig, places one of that kind (a sample trig, or a note trig on a MIDI track). On a step holding the same kind, removes it. On a step holding another kind, turns it into the brush's kind, keeping its parameter locks, trig condition, micro-timing and trig count, as the Octatrack does
 - Swing, Slide: switches the step's swing trig or slide trig on or off, leaving its trig alone. A slide trig can sit on a step without a trig
-- Rec, Rec 1-shot: on a step without a recorder trig, places one recording from the lit sources, one-shot with Rec 1-shot. On a recorder trig, removes it
+- Rec, Rec 1-shot: on a step without a recorder trig, places one recording from all three sources, one-shot with Rec 1-shot. On a recorder trig of the same kind, removes it. On one of the other kind, turns it into the brush's, keeping its sources
 - Erase: clears the step's trig, slide trig and recorder trig. The swing trig stays, as it is a timing setting the Octatrack turns on by default on every even step
 
 A new trig starts fresh, with no parameter lock, no condition, no micro-timing and a trig count of 1. Removing a trig clears its parameter locks, sample lock included, and its condition; its trig count and micro-timing stay stored, as on the Octatrack, but a trig placed there later starts fresh.
 
-Under the pointer, a step looks as the click would leave it. A trig to place shows faintly, on the background of a step holding one; a Rec brush shows the R with the sources lit in the palette. What a click would take away fades, and only that: a trig goes with its locks and its condition, while its swing, slide, trig count and micro-timing stay (Erase takes the slide and the recorder trig too). Once clicked or painted, the step shows the trig in full, and nothing of what a second click would do until the pointer has left it and come back. A click with a brush also selects the step, so its details show the result.
+Under the pointer, a step looks as the click would leave it. A trig to place shows faintly, on the background of a step holding one; a Rec brush shows it in the recorder trig cell. What a click would take away fades, and only that: a trig goes with its locks and its condition, while its swing, slide, trig count and micro-timing stay (Erase takes the slide and the recorder trig too). Once clicked or painted, the step shows the trig in full, and nothing of what a second click would do until the pointer has left it and come back. A click with a brush also selects the step, so its details show the result.
 
 Press on a step and drag across others to paint them all: the first step decides whether the drag places or removes, and the steps that are already right, or that the brush cannot act on, are skipped. A drag stays in the grid it started in: one pattern, one track, one kind of cell. On release, the whole drag is one write and one Undo step, named after what it did, for example "Place lock trigs on T2 steps 1-4 of pattern 3". So is a single click. A step being written takes no click until its write has landed, a moment later; the other steps can be clicked meanwhile. A quick drag still paints the steps the pointer jumps over within a row.
 
-The recording sources: Rec and Rec 1-shot record from the sources lit in the palette, all three by default. One of them always stays lit.
+What a recorder trig records from is set in the step details, see "Editing a step" below.
 
 MIDI tracks have no one-shot, slide or recorder trigs: those brushes do nothing there and the pointer shows it. Trig, Lock, Trigless, Swing and Erase work on MIDI tracks as on audio tracks.
 
@@ -212,7 +212,7 @@ Parameter locks, trig conditions, micro-timing, trig counts and notes are edited
 
 ### Editing a step
 
-In Edit mode, the values of the step details panel can be changed where they stand: the panel looks as in View mode, and a value that can be written gets the amber border every edit field has. Select a step that holds a trig (a sample or note trig, a lock trig, a trigless trig or a one-shot trig): the Octatrack needs a trig on a step before it takes anything else, so a step without one shows "Place a trig with a trig brush to edit this step".
+In Edit mode, the values of the step details panel can be changed where they stand: the panel looks as in View mode, and a value that can be written gets the amber border every edit field has. Select a step that holds a trig (a sample or note trig, a lock trig, a trigless trig or a one-shot trig): the Octatrack needs a trig on a step before it takes anything else, so a step without one has nothing to edit: place a trig on it with a brush first.
 
 #### Pickers
 
@@ -223,6 +223,7 @@ Under TRIG, a click on a value opens its picker:
 - Condition: NONE, then the 64 conditions in the Octatrack's order: Fill, NotFill, Pre, NotPre, Nei, NotNei, 1st, Not1st, the percentages from 1% to 99% (under Probability), then 1:2 to 8:8 (under A:B)
 - Trig count: 1x to 8x, on two lines of 4
 - Micro-timing: from -23/384 to +23/384 of a step, 0 in the middle
+- Rec Sources, without a picker: INAB (inputs A and B), INCD (inputs C and D) and SRC3 (the source chosen as SRC3 in the recorder's setup), each switched on or off with a click, as with [TRIG] and [REC1] to [REC3] on the Octatrack. A recorder trig keeps at least one, so its last one cannot be switched off. It needs no other trig on the step, and is in the Rec view's panel too. Over several steps, a source only some of them record from is drawn in between: a click switches it on for all, and leaves their other sources alone
 - Sample lock: opens the slot picker of the Parts editor on the pool the track's machine plays (Flex or Static), with its search, its player and its keys, so a sample can be heard before it is locked. The locked slot is marked Assigned; Assign or a double-click locks the slot under the cursor, TRK DEFAULT removes the lock. Thru, Neighbor and Pickup tracks and MIDI tracks have no sample lock. A sample name too long for its box is cut short; hovering it shows the whole name
 
 A parameter lock is named after the machine and effects of the Part the pattern plays. Drag its value up or down, or focus it (Tab) and use the arrow keys, Shift for steps of 10: the value writes when the drag is released, or a moment after the last key, so a whole drag is one write. A parameter the Parts editor shows as a list (an effect's type of filter, say) opens a picker instead. With slices on, STRT moves a slice at a time. A lock is removed with the × in its corner, shown under the pointer.
@@ -246,7 +247,7 @@ Some locks are shown as text and not edited:
 ![Patterns - Advanced info](/img/screenshots/patterns-details-infos.png)
 
 ### Part Assignment
-Each pattern displays its assigned part as a **"→ Part N"** label. Hovering over this label shows a tooltip with the part's name, making it easy to identify parts at a glance.
+Each pattern's settings block starts with its assigned part, as a **"→ Part N"** label. Hovering over this label shows a tooltip with the part's name, making it easy to identify parts at a glance.
 
 ### Scale & Length
 The settings block shows the pattern's Length (in steps) and Speed. In PER TRACK scale mode they become Master length and Master speed, and each track's own length and speed show in its card's header (Len, Speed).

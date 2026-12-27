@@ -1965,11 +1965,31 @@ h1 {
   font-family: 'Courier New', monospace;
 }
 
+/* The pattern's Part, first in its settings block: the same box in both modes, with room for
+   the caret a list has in Edit mode */
 .pattern-part {
+  align-self: flex-start;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: 1.75rem;
+  margin: 0;
+  padding: 0 1.4rem 0 0.4rem;
+  font-family: inherit;
   font-size: 1.15rem;
   color: var(--elektron-orange);
   font-weight: 600;
+  line-height: 1;
   white-space: nowrap;
+  background-color: transparent;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+button.pattern-part {
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .pattern-swing-indicator {
@@ -4775,6 +4795,25 @@ th.col-usage .header-content .sort-indicator {
   z-index: 11;
 }
 
+/* The thin border inside the frame: orange on the step, red on its recorder cell, whatever the
+   pointer or a brush does there. A recorder cell under the pointer is red too, never orange */
+.pattern-step.selected {
+  border-color: var(--elektron-orange) !important;
+}
+
+.pattern-step.rec-step:hover,
+.pattern-step.rec-step[data-hover],
+.pattern-step.rec-step.selected {
+  border-color: #f44336 !important;
+}
+
+/* Under its recorder cell, whose frame closes the top, a selected step's own frame has no top
+   line: it ran over the recorder cell's foot. What is between the two cells stays as it was */
+.with-rec .pattern-step.selected:not(.rec-step) {
+  -webkit-clip-path: inset(0 -20px -20px -20px);
+  clip-path: inset(0 -20px -20px -20px);
+}
+
 /* Parameter Details Panel */
 .parameter-details-panel {
   background-color: var(--elektron-darker-gray);
@@ -4982,8 +5021,54 @@ th.col-usage .header-content .sort-indicator {
   cursor: progress;
 }
 
-.parameter-panel-content .step-edit-hint {
-  grid-column: 1 / -1;
+/* A recorder trig's sources: a switch each, in the one box of the value */
+.parameter-panel-content .step-edit-sources {
+  flex: none;
+  display: inline-flex;
+  padding: 0;
+  overflow: hidden;
+}
+
+/* As tall as the other values' boxes, whose text is larger: an empty line of that size */
+.step-edit-sources::before {
+  content: '\200b';
+}
+
+.parameter-panel-content .param-item .step-edit-sources-text {
+  font-size: 0.75rem;
+}
+
+.step-edit-sources button {
+  margin: 0;
+  padding: 0 0.35rem;
+  font: inherit;
+  font-size: 0.75rem;
+  color: var(--elektron-text-dim);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.step-edit-sources button + button {
+  border-left: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.step-edit-sources button:hover:not(:disabled) {
+  color: #fbbf24;
+}
+
+.step-edit-sources button[aria-pressed="true"] {
+  color: #ffffff;
+  background-color: rgba(245, 158, 11, 0.2);
+}
+
+.step-edit-sources button[aria-pressed="mixed"] {
+  color: var(--elektron-text-secondary);
+  background-color: rgba(245, 158, 11, 0.08);
+}
+
+.step-edit-sources button:disabled {
+  cursor: default;
 }
 
 /* Removing a lock: a corner mark that shows on hover, over nothing */
@@ -8161,6 +8246,7 @@ th.col-drag-over {
   flex: none;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 0.45rem;
   padding: 0.4rem 0.7rem;
   font-size: 0.7rem;
@@ -8228,42 +8314,8 @@ th.col-drag-over {
   top: 0;
 }
 
-.trig-brush-sources {
-  flex: none;
-  display: flex;
-  margin: 0.2rem 0.1rem 0.1rem;
-}
-
-.trig-brush-source {
-  flex: 1 1 0;
-  padding: 0.2rem 0;
-  font-size: 0.65rem;
-  font-family: inherit;
-  color: var(--elektron-text-secondary);
-  background-color: transparent;
-  border: 1px solid var(--elektron-border-gray);
-  cursor: pointer;
-}
-
-.trig-brush-source:first-child {
-  border-radius: 6px 0 0 6px;
-}
-
-.trig-brush-source:last-child {
-  border-radius: 0 6px 6px 0;
-}
-
-.trig-brush-source + .trig-brush-source {
-  margin-left: -1px;
-}
-
 .trig-brush:hover:not(:disabled) {
   background-color: var(--elektron-medium-gray);
-}
-
-.trig-brush-source:hover:not(:disabled) {
-  position: relative;
-  border-color: #f59e0b;
 }
 
 .trig-brush[aria-pressed="true"],
@@ -8272,13 +8324,7 @@ th.col-drag-over {
   background-color: rgba(245, 158, 11, 0.2);
 }
 
-.trig-brush-source[aria-pressed="true"] {
-  color: #fbbf24;
-  background-color: rgba(245, 158, 11, 0.12);
-}
-
-.trig-brush:disabled,
-.trig-brush-source:disabled {
+.trig-brush:disabled {
   opacity: 0.35;
   cursor: default;
 }
@@ -8321,19 +8367,8 @@ th.col-drag-over {
   opacity: 1;
 }
 
-/* A recorder trig's sources stay on its line, cut when the cell is narrow: on a second
-   one they would make the row taller, and move the grid under the pointer */
-.track-grid .rec-step .step-indicators,
-.rec-step .brush-preview {
-  max-width: 100%;
-}
-
-.rec-step .brush-preview {
-  white-space: nowrap;
-}
-
 /* .brush-replaces: a main or a recorder trig goes in, so the cell takes the look of
-   .has-trig, and a main trig already there (.trig-mark) makes room */
+   .has-trig, and the one already there (.trig-mark) makes room */
 .pattern-step.brush-replaces[data-hover]:not([data-done]),
 .pattern-step.brush-replaces[data-painted],
 .pattern-step.brush-replaces[data-pending] {

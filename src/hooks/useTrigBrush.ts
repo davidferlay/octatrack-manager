@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { isModalOpen } from './useEscapeClose'
 import type { TrigStep } from '../context/ProjectsContext'
 import type { PatternEdit } from '../utils/patternSettings'
-import { PINNED, stepAction, trigsEdit, type Brush, type BrushAction, type Sources } from '../utils/trigBrushes'
+import { PINNED, stepAction, trigsEdit, type Brush, type BrushAction } from '../utils/trigBrushes'
 
 /** One grid a drag stays in. `row`: track cells or rec cells. */
 export interface BrushGrid {
@@ -28,7 +28,6 @@ interface CellProps {
 interface Drag {
   grid: BrushGrid
   brush: Exclude<Brush, 'select'>
-  sources: Sources
   action: BrushAction
   steps: number[]
 }
@@ -85,7 +84,7 @@ export function hoverStep(grid: Element, under: Element | null) {
 }
 
 /**
- * The palette's brush and sources, and painting with them: a press on a step starts a
+ * The palette's brush, and painting with it: a press on a step starts a
  * drag, the steps it crosses join it when the brush would do the same there as on the
  * first, and the release sends the whole drag as one edit.
  */
@@ -100,7 +99,6 @@ export function useTrigBrush({ isEditMode, onEdit, onSelectRange, busy = () => f
   pinned?: ReadonlySet<string>
 }) {
   const [brush, setBrushState] = useState<Brush>('select')
-  const [sources, setSourcesState] = useState<Sources>([true, true, true])
   // The drag lives in a ref the window listeners read, so a release right after the
   // last step entered still sees it; its cells are marked in the page, not rendered
   const dragRef = useRef<Drag | null>(null)
@@ -156,7 +154,7 @@ export function useTrigBrush({ isEditMode, onEdit, onSelectRange, busy = () => f
         return next
       })
       mark(true)
-      void Promise.resolve(onEditRef.current(d.grid, trigsEdit(d.grid.track, d.steps, d.brush, d.action, d.sources)))
+      void Promise.resolve(onEditRef.current(d.grid, trigsEdit(d.grid.track, d.steps, d.brush, d.action)))
         .finally(() => mark(false))
     }
     // A release that never arrives (outside the window, under a context menu): drop
@@ -181,10 +179,6 @@ export function useTrigBrush({ isEditMode, onEdit, onSelectRange, busy = () => f
       window.removeEventListener('pointermove', move)
     }
   }, [setDrag])
-
-  const setSources = useCallback((s: Sources) => {
-    if (s.includes(true)) setSourcesState(s)
-  }, [])
 
   /** `all`: the grid's steps, by step number, to fill the steps a fast drag jumps over */
   const cellProps = (grid: BrushGrid, step: TrigStep, all?: readonly TrigStep[]): CellProps => {
@@ -215,7 +209,7 @@ export function useTrigBrush({ isEditMode, onEdit, onSelectRange, busy = () => f
     const press = (e: React.PointerEvent) => {
       if (e.button !== 0 || !action) return
       e.preventDefault()
-      setDrag({ grid: own, brush, sources, action, steps: [step.step] })
+      setDrag({ grid: own, brush, action, steps: [step.step] })
       paint(own, brush, [step.step], action)
     }
     const enter = () => {
@@ -251,5 +245,5 @@ export function useTrigBrush({ isEditMode, onEdit, onSelectRange, busy = () => f
     }
   }
 
-  return { brush, setBrush, sources, setSources, cellProps }
+  return { brush, setBrush, cellProps }
 }

@@ -53,6 +53,9 @@ function six(page: DetailPage, base: number, labels: readonly (string | null)[],
   return labels.flatMap((label, i) => (label ? [{ page, label, position: base + i, spec: specs[i] }] : []))
 }
 
+/** The one TRIG value of a recorder trig, edited in place (`RecSources`) */
+export const REC_SOURCES = 'Rec Sources'
+
 function trigFields(track: TrackInfo, showRec: boolean): Field[] {
   const audio = track.track_type !== 'MIDI'
   return [
@@ -66,7 +69,7 @@ function trigFields(track: TrackInfo, showRec: boolean): Field[] {
     { page: 'TRIG', label: 'One-Shot', read: (s) => yes(s.oneshot) },
     ...(showRec ? [
       { page: 'TRIG', label: 'Recorder Trig', read: (s) => recorderValue(s) },
-      { page: 'TRIG', label: 'Rec Sources', read: (s) => (s.recorder_sources?.length ? { text: s.recorder_sources.join(', ') } : null) },
+      { page: 'TRIG', label: REC_SOURCES, read: (s) => (s.recorder_sources?.length ? { text: s.recorder_sources.join(', ') } : null) },
     ] satisfies Field[] : []),
     { page: 'TRIG', label: 'Swing', read: (s) => yes(s.swing) },
     { page: 'TRIG', label: 'Slide', read: (s) => yes(s.slide) },
@@ -242,7 +245,7 @@ export function recDetailItems(steps: TrigStep[], length: number): DetailItem[] 
   if (!shown.length) return []
   const items = [
     summed('Recorder Trig', shown.map(recorderValue)) ?? { label: 'Recorder Trig', text: 'No' },
-    summed('Rec Sources', shown.map((s) => (s.recorder_sources?.length ? { text: s.recorder_sources.join(', ') } : null))),
+    summed(REC_SOURCES, shown.map((s) => (s.recorder_sources?.length ? { text: s.recorder_sources.join(', ') } : null))),
   ]
   return items.filter((i): i is DetailItem => i !== null)
 }

@@ -1,5 +1,5 @@
 import { Fragment, useRef, useState, type PointerEvent, type ReactNode } from 'react'
-import { BRUSH_INDICATOR, PINNED, brushEnabled, type Brush, type Sources } from '../utils/trigBrushes'
+import { BRUSH_INDICATOR, PINNED, brushEnabled, type Brush } from '../utils/trigBrushes'
 
 const GROUPS: [Brush, string, string][][] = [
   [
@@ -14,13 +14,11 @@ const GROUPS: [Brush, string, string][][] = [
     ['slide', 'Slide', "Slide: switches the step's slide trig (audio tracks)"],
   ],
   [
-    ['rec', 'Rec', 'Rec: places or removes a recorder trig recording from the lit sources (audio tracks)'],
-    ['rec_oneshot', 'Rec 1-shot', 'Rec 1-shot: places or removes a one-shot recorder trig (audio tracks)'],
+    ['rec', 'Rec', 'Rec: places a recorder trig, makes a one-shot one plain, or removes it (audio tracks)'],
+    ['rec_oneshot', 'Rec 1-shot', 'Rec 1-shot: places a one-shot recorder trig, makes a recorder trig one-shot, or removes it (audio tracks)'],
   ],
   [['erase', 'Erase', "Erase: removes the step's trigs, swing trigs excepted"]],
 ]
-
-const SOURCES = ['INAB', 'INCD', 'SRC3']
 
 /**
  * Where the palette floats, as shares (0 to 1) of the room it leaves in the window: it
@@ -41,11 +39,9 @@ function keptPlace(): Place {
 const share = (px: number, room: number) => (room > 0 ? Math.min(1, Math.max(0, px / room)) : 0)
 
 /** The trig brushes, shown in Edit mode on the Patterns tab */
-export function TrigBrushPalette({ brush, onBrush, sources, onSources, hiddenIndicators, glyph, pinned = PINNED }: {
+export function TrigBrushPalette({ brush, onBrush, hiddenIndicators, glyph, pinned = PINNED }: {
   brush: Brush
   onBrush: (b: Brush) => void
-  sources: Sources
-  onSources: (s: Sources) => void
   /** The global Show filter */
   hiddenIndicators: string[]
   /** The grid's glyph for a brush's trig */
@@ -77,7 +73,6 @@ export function TrigBrushPalette({ brush, onBrush, sources, onSources, hiddenInd
     if (held.current) localStorage.setItem(PLACE_KEY, JSON.stringify(held.current.place))
     held.current = null
   }
-  const recEnabled = brushEnabled('rec', pinned) || brushEnabled('rec_oneshot', pinned)
   const brushButton = ([b, label, help]: [Brush, string, string]) => {
     const enabled = brushEnabled(b, pinned)
     const filtered = enabled && hiddenIndicators.includes(BRUSH_INDICATOR[b] ?? '')
@@ -119,33 +114,13 @@ export function TrigBrushPalette({ brush, onBrush, sources, onSources, hiddenInd
           onLostPointerCapture={drop}
         >
           <i className="fas fa-grip" aria-hidden="true" />
-          BRUSH
+          BRUSHES
         </div>
         <div className="trig-brush-list">
           {GROUPS.map((group, g) => (
             <Fragment key={g}>
               {g > 0 && <span className="trig-brush-separator" aria-hidden="true" />}
               {group.map(brushButton)}
-              {g === 2 && (
-                <div className="trig-brush-sources">
-                  {SOURCES.map((name, i) => (
-                    <button
-                      key={name}
-                      type="button"
-                      className="trig-brush-source"
-                      aria-pressed={sources[i]}
-                      disabled={!recEnabled}
-                      title={`The Rec brushes record from ${name}`}
-                      onClick={() => {
-                        const next = sources.map((on, j) => (j === i ? !on : on)) as Sources
-                        if (next.includes(true)) onSources(next)
-                      }}
-                    >
-                      {name}
-                    </button>
-                  ))}
-                </div>
-              )}
             </Fragment>
           ))}
         </div>

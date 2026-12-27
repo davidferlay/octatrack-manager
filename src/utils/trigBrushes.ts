@@ -11,8 +11,8 @@ import transitions from './trigTransitions.json'
 export type Brush = 'select' | 'trig' | 'lock' | 'trigless' | 'oneshot' | 'swing' | 'slide' | 'rec' | 'rec_oneshot' | 'erase'
 export type BrushAction = 'place' | 'remove'
 export type MainKind = 'none' | 'trig' | 'lock' | 'trigless' | 'oneshot' | 'unclassified'
-/** INAB, INCD, SRC3 */
-export type Sources = [boolean, boolean, boolean]
+/** What a recorder trig can record from, in the backend's order */
+export const SOURCE_NAMES = ['INAB', 'INCD', 'SRC3']
 
 /** Transitions the device rounds pinned, as `${'audio'|'midi'}:${brush}/${from}`; the backend refuses any other */
 export const PINNED: ReadonlySet<string> = new Set(transitions)
@@ -59,7 +59,9 @@ export function stepAction(brush: Brush, step: TrigStep, midi: boolean, pinned: 
   const from = brushFrom(brush, step)
   if (from === null || !pinned.has(`${midi ? 'midi' : 'audio'}:${brush}/${from}`)) return null
   if (brush === 'erase') return 'remove'
-  const removes = MAIN_BRUSHES.includes(brush) ? from === brush : from === 'on' || from === 'rec'
+  const removes = MAIN_BRUSHES.includes(brush) ? from === brush
+    : from === 'rec' ? step.recorder_oneshot === (brush === 'rec_oneshot')
+    : from === 'on'
   return removes ? 'remove' : 'place'
 }
 
@@ -74,6 +76,6 @@ export function brushEnabled(brush: Brush, pinned: ReadonlySet<string> = PINNED)
   return brush === 'select' || [...pinned].some((key) => key.split(':')[1].split('/')[0] === brush)
 }
 
-export function trigsEdit(track: number, steps: number[], brush: Exclude<Brush, 'select'>, action: BrushAction, sources: Sources): PatternEdit {
-  return { kind: 'trigs', track, steps: [...steps].sort((a, b) => a - b), brush, place: action === 'place', sources }
+export function trigsEdit(track: number, steps: number[], brush: Exclude<Brush, 'select'>, action: BrushAction): PatternEdit {
+  return { kind: 'trigs', track, steps: [...steps].sort((a, b) => a - b), brush, place: action === 'place' }
 }

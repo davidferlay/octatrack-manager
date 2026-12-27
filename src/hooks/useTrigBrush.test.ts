@@ -92,7 +92,7 @@ describe('useTrigBrush', () => {
     act(() => hook.result.current.cellProps(A, step(0)).onPointerDown!(down()))
     release()
     expect(onEdit).toHaveBeenCalledTimes(1)
-    expect(onEdit).toHaveBeenCalledWith(A, { kind: 'trigs', track: 2, steps: [0], brush: 'lock', place: true, sources: [true, true, true] })
+    expect(onEdit).toHaveBeenCalledWith(A, { kind: 'trigs', track: 2, steps: [0], brush: 'lock', place: true })
   })
 
   it('a drag paints what its first step decides and skips the rest', () => {
@@ -329,13 +329,5 @@ describe('useTrigBrush', () => {
     act(() => hook.result.current.cellProps(A, all[25], all).onPointerEnter!())
     release()
     expect(onEdit.mock.calls[0][1]).toMatchObject({ steps: [2, 3, 4, 6, 7, 8, 9, 25] })
-  })
-
-  it('sources keep one lit', () => {
-    const { hook } = setup()
-    act(() => hook.result.current.setSources([false, false, false]))
-    expect(hook.result.current.sources).toEqual([true, true, true])
-    act(() => hook.result.current.setSources([false, true, false]))
-    expect(hook.result.current.sources).toEqual([false, true, false])
   })
 })

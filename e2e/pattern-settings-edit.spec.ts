@@ -29,6 +29,8 @@ interface MockOptions {
   lockedSteps?: boolean
   /** T1 step 6 holds one of everything a brush acts on: a sample trig with a condition, two locks and a trig count, slide, swing and a recorder trig */
   fullStep?: boolean
+  /** Recorder trigs of T1, by step index: what each records from */
+  recTrigs?: Record<number, string[]>
   /** Flex slot 1's file, instead of kick.wav */
   slot1Name?: string
 }
@@ -69,6 +71,9 @@ async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
           ...steps[5], trigger: true, trig_condition: 'Fill', plock_count: 2, trig_repeats: 1, slide: true, swing: true,
           swing_trig: true, recorder: true, recorder_sources: ['INAB', 'INCD', 'SRC3'],
         }
+      }
+      if (k === 0) {
+        for (const [n, recorder_sources] of Object.entries(o.recTrigs ?? {})) steps[Number(n)] = { ...steps[Number(n)], recorder: true, recorder_sources }
       }
       if (!o.lockedSteps) return steps
       if (k === 0) {
@@ -248,7 +253,9 @@ test.describe('Patterns tab - pattern settings', () => {
 
     // View: plain text, no control
     await expect(block(page)).toBeVisible()
-    await expect(block(page)).toContainText('Part 1: PART 1')
+    const part = block(page).locator('.pattern-part')
+    await expect(part).toHaveText('→ Part 1')
+    await expect(part).toHaveAttribute('title', 'This pattern uses Part 1: PART 1')
     await expect(block(page)).toContainText('NORMAL')
     await expect(block(page)).toContainText('120.0')
     await expect(block(page).locator('select, input')).toHaveCount(0)
@@ -258,7 +265,7 @@ test.describe('Patterns tab - pattern settings', () => {
     await expect(quant.locator('.setting-na')).toHaveText('-')
 
     await enterEditMode(page)
-    await expect(partSelect(page)).toHaveText(partText(0))
+    await expect(partSelect(page)).toHaveText('→ Part 1')
     await expect(block(page).getByLabel('Scale mode', { exact: true })).toHaveText('NORMAL')
     await expect(block(page).getByLabel('Length', { exact: true })).toHaveValue('16')
     await expect(block(page).getByLabel('Tempo', { exact: true })).toHaveValue('120.0')
@@ -276,7 +283,7 @@ test.describe('Patterns tab - pattern settings', () => {
     const layout = () => page.evaluate(() => {
       const block = document.querySelector('.pattern-settings-block[data-pattern="0"]') as HTMLElement
       const header = document.querySelector('.pattern-header') as HTMLElement
-      const parts = [block, ...block.querySelectorAll('.setting-label, .setting-value, .tempo-source'),
+      const parts = [block, ...block.querySelectorAll('.pattern-part, .setting-label, .setting-value, .tempo-source'),
         header, ...header.querySelectorAll('.setting-label, .setting-value')]
       return parts.map((e) => {
         const r = e.getBoundingClientRect()
@@ -302,7 +309,7 @@ test.describe('Patterns tab - pattern settings', () => {
     // A list: the app-wide stepping must not write each notch on its own
     await partSelect(page).hover()
     for (let i = 0; i < 2; i++) await page.mouse.wheel(0, -100)
-    await expect(partSelect(page)).toHaveText(partText(2))
+    await expect(partSelect(page)).toHaveText('→ Part 3')
 
     // Up 8 px is two steps
     const length = block(page).getByLabel('Length', { exact: true })
@@ -401,7 +408,7 @@ test.describe('Patterns tab - pattern settings', () => {
 
     await pickPart(page, 1)
     // The select follows what the bank holds once it is read again
-    await expect(partSelect(page)).toHaveText(partText(1))
+    await expect(partSelect(page)).toHaveText('→ Part 2')
 
     const calls = await invokes(page)
     const edit = calls.findIndex((c) => c.cmd === 'edit_pattern')
@@ -423,9 +430,9 @@ test.describe('Patterns tab - pattern settings', () => {
     await clearInvokes(page)
 
     await pickPart(page, 1)
-    await expect(partSelect(page)).toHaveText(partText(1))
+    await expect(partSelect(page)).toHaveText('→ Part 2')
     await pickPart(page, 2)
-    await expect(partSelect(page)).toHaveText(partText(2))
+    await expect(partSelect(page)).toHaveText('→ Part 3')
 
     const calls = await invokes(page)
     const backups = calls.filter((c) => c.cmd === 'backup_project_files')
@@ -442,7 +449,7 @@ test.describe('Patterns tab - pattern settings', () => {
     await expect(page.locator('.bank-card-header h3')).toContainText('BANK A')
     await clearInvokes(page)
     await pickPart(page, 3)
-    await expect(partSelect(page)).toHaveText(partText(3))
+    await expect(partSelect(page)).toHaveText('→ Part 4')
     const after = await invokes(page)
     expect(after.some((c) => c.cmd === 'edit_pattern' && c.args.bankId === 'A')).toBe(true)
     expect(after.filter((c) => c.cmd === 'backup_project_files')).toEqual([])
@@ -455,7 +462,7 @@ test.describe('Patterns tab - pattern settings', () => {
     await pickPart(page, 1)
     await expect(page.locator('.save-status-indicator.error')).toBeVisible()
     await expect(page.locator('.save-status-indicator.error')).toContainText('no longer on the card')
-    await expect(partSelect(page)).toHaveText(partText(0))
+    await expect(partSelect(page)).toHaveText('→ Part 1')
 
     // A typed value the backend refuses gives way to what the file holds
     const length = block(page).getByLabel('Length', { exact: true })
@@ -476,7 +483,7 @@ test.describe('Patterns tab - pattern settings', () => {
 
     await expect.poll(() => page.evaluate(() => (window as any).__written)).toEqual([1, 2])
     // The file ends on Part 3
-    await expect(partSelect(page)).toHaveText(partText(2))
+    await expect(partSelect(page)).toHaveText('→ Part 3')
   })
 
   test('Undo pressed while a write is queued waits for it', async ({ page }) => {
@@ -604,6 +611,16 @@ test.describe('Patterns tab - trig brushes', () => {
     const viewed = await boxOf(page.locator('.pattern-card').first())
     await enterEditMode(page)
     expect((await boxOf(page.locator('.pattern-card').first())).width).toBe(viewed.width)
+    // The handle's icon and name sit in its middle
+    const handle = page.locator('.trig-brush-handle')
+    await expect(handle).toHaveText('BRUSHES')
+    const [left, right] = await handle.evaluate((e) => {
+      const r = document.createRange()
+      r.selectNodeContents(e)
+      const [inner, outer] = [r.getBoundingClientRect(), e.getBoundingClientRect()]
+      return [inner.left - outer.left, outer.right - inner.right]
+    })
+    expect(Math.abs(left - right)).toBeLessThan(2)
     const box = await boxOf(palette(page))
     expect(box.x + box.width).toBeCloseTo(1300 - 8, 0)
     const names = ['Select', 'Trig', 'Lock', 'Trigless', 'One-shot', 'Swing', 'Slide', 'Rec', 'Rec 1-shot', 'Erase']
@@ -680,7 +697,7 @@ test.describe('Patterns tab - trig brushes', () => {
   const recCell = (page: Page, step: number) => card(page).locator('.rec-step').nth(step)
   const brushButton = (page: Page, name: string) => palette(page).getByRole('button', { name, exact: true })
   const edits = async (page: Page) => (await invokes(page)).filter((c) => c.cmd === 'edit_pattern')
-  const trigEdit = (e: Record<string, unknown>) => ({ kind: 'trigs', track: 0, steps: [0], brush: 'trig', place: true, sources: [true, true, true], ...e })
+  const trigEdit = (e: Record<string, unknown>) => ({ kind: 'trigs', track: 0, steps: [0], brush: 'trig', place: true, ...e })
 
   /** Click with a brush and expect one edit_pattern; then wait for the bank reload that ends the write */
   async function paint(page: Page, cell: ReturnType<Page['locator']>, edit: Record<string, unknown>, pattern = 0, clear = true) {
@@ -709,9 +726,8 @@ test.describe('Patterns tab - trig brushes', () => {
       await brushButton(page, name).click()
       await paint(page, cell, trigEdit(e))
     }
-    await palette(page).getByRole('button', { name: 'INAB' }).click()
     await brushButton(page, 'Rec 1-shot').click()
-    await paint(page, recCell(page, 4), trigEdit({ brush: 'rec_oneshot', steps: [4], sources: [false, true, true] }))
+    await paint(page, recCell(page, 4), trigEdit({ brush: 'rec_oneshot', steps: [4] }))
   })
 
   test('the Select brush drags a selection', async ({ page }) => {
@@ -835,16 +851,15 @@ test.describe('Patterns tab - trig brushes', () => {
     for (const cell of [stepCell(page, 2), recCell(page, 2)]) {
       await cell.hover()
       await expect.poll(() => look(stepCell(page, 2))).toEqual({ border: ORANGE, tint: 'rgb(60, 38, 30)', opacity: '1', frame: 'none' })
-      await expect.poll(() => look(recCell(page, 2))).toEqual({ border: ORANGE, tint: 'rgb(35, 28, 27)', opacity: '1', frame: 'none' })
+      await expect.poll(() => look(recCell(page, 2))).toEqual({ border: RED, tint: 'rgb(35, 28, 27)', opacity: '1', frame: 'none' })
       expect(await opacity(stepCell(page, 2).locator('.brush-preview'))).toBe('0.5')
       await page.mouse.move(0, 0)
     }
-    // A Rec brush: the R it places, with the sources lit in the palette
+    // A Rec brush: the R it places
     await palette(page).getByRole('button', { name: 'Rec 1-shot' }).click()
-    await palette(page).getByRole('button', { name: 'INAB' }).click()
     await stepCell(page, 2).hover()
     await expect(recCell(page, 2).locator('.brush-preview .indicator-recorder-oneshot')).toBeVisible()
-    await expect(recCell(page, 2).locator('.brush-preview')).toHaveText('RINCD SRC3')
+    await expect(recCell(page, 2).locator('.brush-preview')).toHaveText('R')
     await expect.poll(() => look(recCell(page, 2))).toEqual({ border: RED, tint: 'rgb(52, 31, 29)', opacity: '1', frame: 'none' })
     await expect.poll(() => look(stepCell(page, 2))).toEqual({ border: ORANGE, tint: 'rgb(26, 26, 26)', opacity: '1', frame: 'none' })
     // Slide places no trig: the step takes no trig's tint
@@ -854,21 +869,25 @@ test.describe('Patterns tab - trig brushes', () => {
     await expect.poll(async () => (await look(stepCell(page, 2))).tint).toBe('rgb(26, 26, 26)')
   })
 
-  test('in a narrow window the recorder trig to place moves nothing', async ({ page }) => {
+  test('Rec 1-shot makes a recorder trig one-shot in place, with the sources it had', async ({ page }) => {
+    // Narrow: the sources take a second line, which makes the row of recorder trigs taller
     await page.setViewportSize({ width: 900, height: 800 })
-    await openPatterns(page)
+    await openPatterns(page, { recTrigs: { 2: ['INCD', 'SRC3'] } })
     await enterEditMode(page)
-    await brushButton(page, 'Rec').click()
-    await palette(page).getByRole('button', { name: 'INAB' }).click()
+    await clearInvokes(page)
+    const rec = recCell(page, 2)
     const top = async () => (await stepCell(page, 8).boundingBox())!.y
     const before = await top()
-    await recCell(page, 2).hover()
-    const preview = recCell(page, 2).locator('.brush-preview')
-    await expect(preview).toBeVisible()
+
+    await brushButton(page, 'Rec').click()
+    await rec.hover()
+    await expect(rec).toHaveAttribute('data-brush', 'remove')
+    await brushButton(page, 'Rec 1-shot').click()
+    await rec.hover()
+    await expect(rec.locator('.rec-mark:visible')).toHaveText(['RINCD SRC3'])
+    await expect(rec.locator('.indicator-recorder-oneshot')).toBeVisible()
     expect(await top()).toBe(before)
-    // Its sources do not fit: the R shows whole, they are cut
-    const [cell, r] = [(await recCell(page, 2).boundingBox())!, (await preview.locator('.indicator-recorder').boundingBox())!]
-    expect(r.x).toBeGreaterThanOrEqual(cell.x)
+    await paint(page, rec, trigEdit({ brush: 'rec_oneshot', steps: [2] }))
   })
 
   test('only what a click would take away fades', async ({ page }) => {
@@ -906,7 +925,7 @@ test.describe('Patterns tab - trig brushes', () => {
     await expect(stepCell(page, 0)).toHaveAttribute('data-brush', 'remove')
     const frames = { step: `solid ${ORANGE} 3px 2px`, rec: `solid ${RED} 3px 2px` }
     await expect.poll(() => look(stepCell(page, 0))).toEqual({ border: ORANGE, tint: 'rgb(60, 38, 30)', opacity: '1', frame: frames.step })
-    await expect.poll(() => look(recCell(page, 0))).toEqual({ border: ORANGE, tint: 'rgb(35, 28, 27)', opacity: '1', frame: frames.rec })
+    await expect.poll(() => look(recCell(page, 0))).toEqual({ border: RED, tint: 'rgb(35, 28, 27)', opacity: '1', frame: frames.rec })
     expect(await opacity(stepCell(page, 0).locator('.trig-mark'))).toBe('1')
     // The step's other cell is the same step
     await recCell(page, 0).hover()
@@ -916,6 +935,17 @@ test.describe('Patterns tab - trig brushes', () => {
     await stepCell(page, 0).hover()
     await expect.poll(() => opacity(stepCell(page, 0).locator('.trig-mark'))).toBe('0.25')
     expect((await look(stepCell(page, 0))).frame).toBe(frames.step)
+  })
+
+  test('a trig just removed leaves the selected step its orange border', async ({ page }) => {
+    await openPatterns(page, { firstEditDelayMs: 3000 })
+    await enterEditMode(page)
+    await brushButton(page, 'Trig').click()
+    await stepCell(page, 0).click()
+    await page.mouse.move(0, 0)
+    await expect(stepCell(page, 0)).toHaveAttribute('data-pending', 'remove')
+    await expect.poll(() => look(stepCell(page, 0))).toEqual({ border: ORANGE, tint: 'rgb(10, 10, 10)', opacity: '1', frame: `solid ${ORANGE} 3px 2px` })
+    await expect(stepCell(page, 0)).toHaveAttribute('data-pending', 'remove')
   })
 
   test('the step under the pointer previews what the brush does', async ({ page }) => {
@@ -1020,11 +1050,11 @@ test.describe('Patterns tab - step editing', () => {
     await clearInvokes(page)
   }
 
-  test('a step with no trig shows the place-a-trig line and no control', async ({ page }) => {
+  test('a step with no trig shows no control', async ({ page }) => {
     await openEditor(page)
     await stepCell(page, 2).click()
-    await expect(panel(page).locator('.step-edit-hint')).toHaveText('Place a trig with a trig brush to edit this step')
-    await expect(panel(page).locator('select, input, svg')).toHaveCount(0)
+    await expect(panel(page).locator('.parameter-panel-content')).toHaveText('')
+    await expect(panel(page).locator('.parameter-panel-content').locator('select, input, button, svg')).toHaveCount(0)
   })
 
   test('the condition list writes one edit with every selected trig step', async ({ page }) => {
@@ -1240,6 +1270,59 @@ test.describe('Patterns tab - step editing', () => {
     await enterEditMode(page)
     await expect(panel(page).getByLabel('Condition', { exact: true })).toBeVisible()
     expect(await look()).toEqual(view)
+  })
+
+  const recSources = (page: Page, of = panel(page)) => of.getByRole('group', { name: 'Rec Sources' })
+  const source = (page: Page, name: string, of?: Locator) => recSources(page, of).getByRole('button', { name })
+  const recSource = (steps: number[], n: number, on: boolean) => ({ kind: 'rec_source', track: 0, steps, source: n, on })
+
+  test("a recorder trig's sources are switched one by one, but never the last", async ({ page }) => {
+    await openPatterns(page, { recTrigs: { 2: ['INAB', 'INCD', 'SRC3'], 3: ['SRC3'] } })
+    await stepCell(page, 2).click()
+    const item = panel(page).locator('.param-item', { hasText: 'Rec Sources:' })
+    await expect(item).toHaveText('Rec Sources: INAB, INCD, SRC3')
+    await expect(item.getByRole('button')).toHaveCount(0)
+    const size = async () => { const { width, height } = (await item.boundingBox())!; return { width, height } }
+    const viewed = await size()
+
+    await enterEditMode(page)
+    await clearInvokes(page)
+    for (const name of ['INAB', 'INCD', 'SRC3']) await expect(source(page, name)).toHaveAttribute('aria-pressed', 'true')
+    expect(await size()).toEqual(viewed)
+    const box = async (l: Locator) => (await l.boundingBox())!.height
+    const other = panel(page).locator('.param-item', { hasText: 'Recorder Trig:' }).locator('.step-edit-text')
+    expect(await box(item.locator('.step-edit-text'))).toBeCloseTo(await box(other), 0)
+    await source(page, 'INCD').click()
+    await expect.poll(() => edits(page)).toEqual([recSource([2], 1, false)])
+
+    // SRC3 alone: it stays, the others can join it
+    await clearInvokes(page)
+    await stepCell(page, 3).click()
+    await expect(source(page, 'SRC3')).toBeDisabled()
+    await expect(source(page, 'INAB')).toHaveAttribute('aria-pressed', 'false')
+    await source(page, 'INAB').click()
+    await expect.poll(() => edits(page)).toEqual([recSource([3], 0, true)])
+  })
+
+  test('over several steps a source some record from goes on for all, on recorder trigs only', async ({ page }) => {
+    await openPatterns(page, { recTrigs: { 2: ['INAB', 'INCD'], 4: ['INAB'] } })
+    await enterEditMode(page)
+    await clearInvokes(page)
+    // Steps 3 to 5, no other trig on them; step 4 has none at all
+    await stepCell(page, 2).click()
+    await stepCell(page, 4).click({ modifiers: ['Shift'] })
+    // Switching INAB off would leave step 5 without a source
+    await expect(source(page, 'INAB')).toBeDisabled()
+    await expect(source(page, 'INCD')).toHaveAttribute('aria-pressed', 'mixed')
+    await source(page, 'INCD').click()
+    await expect.poll(() => edits(page)).toEqual([recSource([2, 4], 1, true)])
+
+    // The same in the Rec view's own panel
+    await clearInvokes(page)
+    await page.locator('.tri-toggle-option', { hasText: 'Rec' }).click()
+    const rec = page.locator('.parameter-details-panel.rec-details')
+    await source(page, 'SRC3', rec).click()
+    await expect.poll(() => edits(page)).toEqual([recSource([2, 4], 2, true)])
   })
 
   test('a sliced STRT lock moves a slice at a time', async ({ page }) => {

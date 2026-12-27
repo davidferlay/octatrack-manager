@@ -3,11 +3,12 @@ import { createPortal } from 'react-dom'
 import type { SampleSlots, TrackInfo, TrigStep } from '../context/ProjectsContext'
 import { clampToSpec, formatSpecValue } from '../utils/partFieldSpecs'
 import type { PatternEdit } from '../utils/patternSettings'
-import { SLICE, lockByte, stepDetailGroups, type DetailItem } from '../utils/stepDetails'
+import { REC_SOURCES, SLICE, lockByte, stepDetailGroups, type DetailItem } from '../utils/stepDetails'
 import {
   CONDITIONS, MICRO_OFFSETS, WAITS_ON_DEVICE, addableLocks, conditionCode, editTargets, isReadOnly,
   microLabel, microOffset, sampleLockOptions, waitsOnDevice,
 } from '../utils/stepEdits'
+import { SOURCE_NAMES } from '../utils/trigBrushes'
 import { PickerButton, type PickerOption } from './PickerModal'
 import { SlotPickerModal } from './SlotPickerModal'
 
@@ -166,6 +167,37 @@ const Item = ({ label, title, group, children }: { label: string; title?: string
   </div>
 )
 
+/** The selected steps holding a recorder trig: they need no other trig to be edited */
+const recTargets = (steps: TrigStep[], length: number) => steps.filter((s) => s.step < length && s.recorder)
+
+/**
+ * What the steps' recorder trigs record from: a switch a source, written on its own as
+ * with [TRIG] + [REC1-3] on the device, so steps that differ keep the others. A source
+ * that is a step's only one cannot go off.
+ */
+export function RecSources({ steps, track, length, busy, onEdit }: Omit<StepProps, 'showRec'>) {
+  const targets = recTargets(steps, length)
+  return (
+    <Item label={REC_SOURCES} group>
+      <span className="step-edit-text step-edit-sources setting-editable">
+        {SOURCE_NAMES.map((name, source) => {
+          const having = targets.filter((s) => s.recorder_sources?.includes(name))
+          const all = having.length === targets.length
+          const only = all && targets.some((s) => s.recorder_sources?.length === 1)
+          return (
+            <button
+              key={name} type="button" aria-pressed={all ? true : having.length ? 'mixed' : false} disabled={busy || only}
+              title={only ? `${name}: a recorder trig keeps at least one source`
+                : `${name}: ${all ? 'recorded, click to stop' : `${having.length ? 'recorded by some steps' : 'not recorded'}, click to record it`}`}
+              onClick={() => onEdit({ kind: 'rec_source', track: track.track_id, steps: targets.map((s) => s.step), source, on: !all })}
+            >{name}</button>
+          )
+        })}
+      </span>
+    </Item>
+  )
+}
+
 const CONDITION_OPTIONS = CONDITIONS.map((label, code) => ({
   value: String(code), label, group: label.endsWith('%') ? 'Probability' : label.includes(':') ? 'A:B' : undefined,
 }))
@@ -202,6 +234,10 @@ export function StepEditor({ steps, track, length, showRec, sampleSlots, project
   const [slotPicker, setSlotPicker] = useState(false)
   const targets = editTargets(steps, length)
   const groups = stepDetailGroups(steps, track, { showRec, length })
+  const recSources = editable && showRec && recTargets(steps, length).length > 0
+    && <RecSources key={REC_SOURCES} steps={steps} track={track} length={length} busy={busy} onEdit={onEdit} />
+  // Several steps holding nothing but recorder trigs have no group of their own
+  if (recSources && !groups.length) groups.push({ page: 'TRIG', items: [] })
   const on = { track: track.track_id, steps: targets.map((s) => s.step) }
   // A new selection starts every value afresh
   const keyOf = (k: string | number) => `${on.steps.join(',')}:${k}`
@@ -211,7 +247,10 @@ export function StepEditor({ steps, track, length, showRec, sampleSlots, project
 
   const textItem = (item: DetailItem, title?: string) => (
     <Item key={keyOf(item.position ?? item.label)} label={item.label} title={title}>
-      <span className="step-edit-text">{item.text}</span>
+      {item.label === REC_SOURCES
+        // One line, as its switches are in Edit mode
+        ? <span className="step-edit-text step-edit-list step-edit-sources-text" title={item.text}>{item.text}</span>
+        : <span className="step-edit-text">{item.text}</span>}
     </Item>
   )
 
@@ -300,12 +339,13 @@ export function StepEditor({ steps, track, length, showRec, sampleSlots, project
           <div className="param-grid">
             {group.items
               .filter((item) => !(trigControls && group.page === 'TRIG' && CONTROLLED.has(item.label)))
-              .map((item) => (item.position === undefined ? textItem(item) : lockItem(item)))}
+              .map((item) => (item.position !== undefined ? lockItem(item)
+                : item.label === REC_SOURCES && recSources ? recSources : textItem(item)))}
+            {group.page === 'TRIG' && !group.items.some((item) => item.label === REC_SOURCES) && recSources}
             {group.page === 'TRIG' && trigControls}
           </div>
         </div>
       ))}
-      {editable && targets.length === 0 && <p className="step-edit-hint">Place a trig with a trig brush to edit this step</p>}
       {/* The Parts editor's slot picker, so a sample is heard before it is locked; in the
           page's body, clear of the panel's clipping */}
       {slotPicker && slots && targets.length > 0 && createPortal(

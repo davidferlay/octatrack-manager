@@ -5,10 +5,10 @@ import { TrackSelector, ALL_AUDIO_TRACKS, ALL_MIDI_TRACKS } from "./TrackSelecto
 import { PatternSelector, ALL_PATTERNS } from "./PatternSelector";
 import { TrackBadge } from "./TrackBadge";
 import { PatternSettingsBlock, TrackSettings } from "./PatternSettingsBlock";
-import { detailsHeader, getStepNotes, recDetailItems } from "../utils/stepDetails";
-import { StepAddLock, StepEditor } from "./StepEditor";
+import { REC_SOURCES, detailsHeader, getStepNotes, recDetailItems } from "../utils/stepDetails";
+import { RecSources, StepAddLock, StepEditor } from "./StepEditor";
 import { isPatternEmpty, type PatternEdit } from "../utils/patternSettings";
-import { BRUSH_INDICATOR, MAIN_BRUSHES, brushNote, type Brush } from "../utils/trigBrushes";
+import { BRUSH_INDICATOR, MAIN_BRUSHES, SOURCE_NAMES, brushNote, type Brush } from "../utils/trigBrushes";
 import { hoverStep, useTrigBrush, type BrushGrid } from "../hooks/useTrigBrush";
 import { TrigBrushPalette } from "./TrigBrushPalette";
 import { isModalOpen } from "../hooks/useEscapeClose";
@@ -572,14 +572,6 @@ export function PatternsPanel({
                       <div key={`pattern-${patternIndex}-track-${trackIndex}`} className="pattern-card">
                   <div className="pattern-header">
                     <span className="pattern-name">{pattern.name}</span>
-                    <span className="pattern-part" title={
-                      (() => {
-                        const partName = bank.parts[pattern.part_assignment]?.name;
-                        const partNum = pattern.part_assignment + 1;
-                        const label = partName ? `Part ${partNum}: ${partName}` : `Part ${partNum}`;
-                        return `This pattern uses ${label}`;
-                      })()
-                    }>→ Part {pattern.part_assignment + 1}</span>
                     <TrackBadge trackId={trackData.track_id} />
                     {/* The track's own settings; the pattern-wide ones are in the block above the cards */}
                     <TrackSettings
@@ -666,10 +658,10 @@ export function PatternsPanel({
                         // thin row above each row of steps in All
                         const recCell = (step: TrigStep) => {
                           const brushProps = trigBrush.cellProps(brushGrid('rec'), step, steps);
-                          // What a click places: the R, with the sources lit in the palette
-                          const placed = recBrush && !step.recorder && brushPlaces(brushProps) ? {
+                          // What a click places: an R from all three sources, or the one there converted
+                          const placed = recBrush && brushPlaces(brushProps) ? {
                             ...step, recorder: true, recorder_oneshot: trigBrush.brush === 'rec_oneshot',
-                            recorder_sources: ['INAB', 'INCD', 'SRC3'].filter((_, k) => trigBrush.sources[k]),
+                            recorder_sources: step.recorder ? step.recorder_sources : SOURCE_NAMES,
                           } : null;
                           return (
                             <div
@@ -682,7 +674,7 @@ export function PatternsPanel({
                               style={{ cursor: 'pointer' }}
                             >
                               <div className="step-number">{step.step + 1}</div>
-                              {step.recorder && <div className="step-indicators">{recMark(step)}</div>}
+                              {step.recorder && <div className="step-indicators trig-mark">{recMark(step)}</div>}
                               {placed && <div className="step-indicators"><span className="brush-preview">{recMark(placed)}</span></div>}
                             </div>
                           );
@@ -880,9 +872,15 @@ export function PatternsPanel({
                                 </div>
                                 <div className="parameter-panel-content">
                                   <div className="param-grid">
-                                    {items.map((item, i) => (
+                                    {items.map((item, i) => (isEditMode && item.label === REC_SOURCES ? (
+                                      <RecSources
+                                        key={i} steps={chosen} track={trackData} length={pattern.length}
+                                        busy={chosen.some((st) => writingSteps.has(stepKey(brushGrid('rec'), st.step)))}
+                                        onEdit={(edit) => { void onBrushEdit(brushGrid('rec'), edit); }}
+                                      />
+                                    ) : (
                                       <div className="param-item" key={i}><span>{item.label}:</span> {item.text}</div>
-                                    ))}
+                                    )))}
                                   </div>
                                 </div>
                               </div>
@@ -930,8 +928,6 @@ export function PatternsPanel({
         <TrigBrushPalette
           brush={trigBrush.brush}
           onBrush={chooseBrush}
-          sources={trigBrush.sources}
-          onSources={trigBrush.setSources}
           hiddenIndicators={hiddenIndicators}
           glyph={glyphOf}
         />

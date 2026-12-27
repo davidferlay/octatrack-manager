@@ -163,7 +163,7 @@ describe('PatternSettingsBlock', () => {
       const { onEdit } = draw()
       const part = screen.getByLabelText('Part')
       up(part, 2)
-      expect(part).toHaveTextContent(/^Part 3$/)
+      expect(part).toHaveTextContent(/^→ Part 3$/)
       rest()
       expect(onEdit).toHaveBeenCalledTimes(1)
       expect(onEdit).toHaveBeenCalledWith({ kind: 'part', part: 2 })

@@ -29,7 +29,6 @@ interface PatternSettingsBlockProps {
 
 /** Widest value of each field, in characters: its box keeps this width in View and Edit mode, so switching moves nothing */
 const CHARS = {
-  part: 15, // "Part 4: " and a part name of up to 7 characters
   scaleMode: 9, // PER TRACK
   length: 4, // 1024
   speed: 4, // 3/4x
@@ -230,17 +229,22 @@ function NumberField({ label, chars, value, format, parse, step = 1, onCommit, d
   )
 }
 
-function Select({ label, icon, chars, value, options, cross, columns, onChange }: {
+function Select({ label, icon, chars, value, options, cross, columns, className = 'setting-value', tooltip, text, onChange }: {
   label: string
   /** The picker's title icon */
   icon: string
-  chars: number
+  /** Without it the box is as wide as its text */
+  chars?: number
   value: number
   options: { value: number; text: string; icon?: string; group?: string }[]
   /** The four Parts, in the device's cross */
   cross?: boolean
   /** The picker's cards a line */
   columns?: number
+  className?: string
+  tooltip?: string
+  /** What the box reads, when not its option's text */
+  text?: (n: number) => string
   onChange: (n: number) => void
 }) {
   const v = useStepped(value, onChange)
@@ -266,10 +270,11 @@ function Select({ label, icon, chars, value, options, cross, columns, onChange }
 
   return (
     <PickerButton
-      ref={wheelRef} label={label} icon={icon} cross={cross} columns={columns} className="setting-value setting-editable setting-select" style={boxWidth(chars)}
+      ref={wheelRef} label={label} icon={icon} cross={cross} columns={columns} tooltip={tooltip}
+      className={`${className} setting-editable setting-select`} style={chars ? boxWidth(chars) : undefined}
       options={options.map((o) => ({ value: o.value, label: o.text, icon: o.icon, group: o.group }))} value={v.shown} onPick={v.pick}
     >
-      {options.find((o) => o.value === v.shown)?.text ?? String(v.shown)}
+      {text?.(v.shown) ?? options.find((o) => o.value === v.shown)?.text ?? String(v.shown)}
     </PickerButton>
   )
 }
@@ -399,7 +404,8 @@ export function PatternSettingsBlock({
     value: n,
     text: partNames[n] ? `Part ${n + 1}: ${partNames[n]}` : `Part ${n + 1}`,
   }))
-  const partText = partOptions[raw.part]?.text ?? `Part ${raw.part + 1}`
+  const partText = (n: number) => `→ Part ${n + 1}`
+  const partTitle = `This pattern uses ${partOptions[raw.part]?.text ?? `Part ${raw.part + 1}`}`
 
   const field = (label: string, control: ReactNode, title?: string) => (
     <div className="setting-field" title={title}>
@@ -440,10 +446,13 @@ export function PatternSettingsBlock({
     <Fresh.Provider value={pattern}>
       <div className="pattern-settings-block" data-pattern={patternIndex}>
         <div className="pattern-settings-global">
-          {field('Part', isEditMode
-            ? <Select label="Part" icon="fa-layer-group" cross chars={CHARS.part} value={raw.part} options={partOptions}
-                onChange={(part) => onEdit({ kind: 'part', part })} />
-            : <Value chars={CHARS.part}>{partText}</Value>)}
+          {/* Its own name: no label above it */}
+          <div className="setting-field">
+            {isEditMode
+              ? <Select label="Part" icon="fa-layer-group" cross className="pattern-part" tooltip={partTitle} text={partText}
+                  value={raw.part} options={partOptions} onChange={(part) => onEdit({ kind: 'part', part })} />
+              : <span className="pattern-part" title={partTitle}>{partText(raw.part)}</span>}
+          </div>
           {field('Scale mode', isEditMode
             ? <Select label="Scale mode" icon="fa-ruler-horizontal" chars={CHARS.scaleMode} value={raw.scale_mode}
                 options={[{ value: 0, text: 'NORMAL' }, { value: 1, text: 'PER TRACK' }]}

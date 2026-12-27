@@ -50,6 +50,16 @@ describe('trig brushes', () => {
     expect(stepAction('trig', step(), true, ALL)).toBe('place')
   })
 
+  it('a rec brush removes its own kind, whatever its sources, and converts the other', () => {
+    const rec = step({ recorder: true, recorder_sources: ['INAB'] })
+    const oneshot = step({ recorder: true, recorder_oneshot: true, recorder_sources: ['INAB'] })
+    expect(stepAction('rec', step(), false, ALL)).toBe('place')
+    expect(stepAction('rec', rec, false, ALL)).toBe('remove')
+    expect(stepAction('rec', oneshot, false, ALL)).toBe('place')
+    expect(stepAction('rec_oneshot', oneshot, false, ALL)).toBe('remove')
+    expect(stepAction('rec_oneshot', rec, false, ALL)).toBe('place')
+  })
+
   it('erase acts on anything the step holds', () => {
     expect(stepAction('erase', step(), false, ALL)).toBeNull()
     expect(stepAction('erase', step({ slide: true }), false, ALL)).toBe('remove')
@@ -83,8 +93,8 @@ describe('trig brushes', () => {
   })
 
   it('trigsEdit sorts the steps and says place or remove', () => {
-    expect(trigsEdit(3, [5, 1, 2], 'lock', 'remove', [true, true, true])).toEqual({
-      kind: 'trigs', track: 3, steps: [1, 2, 5], brush: 'lock', place: false, sources: [true, true, true],
+    expect(trigsEdit(3, [5, 1, 2], 'lock', 'remove')).toEqual({
+      kind: 'trigs', track: 3, steps: [1, 2, 5], brush: 'lock', place: false,
     })
   })
 

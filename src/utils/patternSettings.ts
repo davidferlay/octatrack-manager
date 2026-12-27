@@ -1,5 +1,5 @@
 import type { Pattern } from '../context/ProjectsContext'
-import type { Brush, Sources } from './trigBrushes'
+import type { Brush } from './trigBrushes'
 
 /** Mirrors the Rust PatternEdit enum (serde tag "kind", snake_case). Tracks 0-7 audio, 8-15 MIDI. */
 export type PatternEdit =
@@ -19,8 +19,10 @@ export type PatternEdit =
   | { kind: 'oneshot_track'; track: number; on: boolean }
   | { kind: 'trig_mode'; track: number; mode: number }
   | { kind: 'trig_quant'; track: number; quant: number }
-  /** One trig brush action on one track's steps (0-63); `sources` INAB, INCD, SRC3 */
-  | { kind: 'trigs'; track: number; steps: number[]; brush: Exclude<Brush, 'select'>; place: boolean; sources: Sources }
+  /** One trig brush action on one track's steps (0-63) */
+  | { kind: 'trigs'; track: number; steps: number[]; brush: Exclude<Brush, 'select'>; place: boolean }
+  /** One recording source of the steps' recorder trigs, by `SOURCE_NAMES`; one always stays on */
+  | { kind: 'rec_source'; track: number; steps: number[]; source: number; on: boolean }
   /** Per-trig edits (piece (c)) on steps holding a trig: one lock of the track's record (position 0-29, null removes) */
   | { kind: 'lock'; track: number; steps: number[]; position: number; value: number | null }
   /** Slot 1-128 of the machine's pool, null for TRK DEFAULT */

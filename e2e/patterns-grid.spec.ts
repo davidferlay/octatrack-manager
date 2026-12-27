@@ -193,9 +193,10 @@ test.describe('Patterns tab - step grid indicators', () => {
     const header = page.locator('.pattern-header').first()
     const block = page.locator('.pattern-settings-block').first()
     await expect(header.locator('.pattern-name')).toBeVisible()
-    await expect(header.locator('.pattern-part')).toBeVisible()
+    await expect(header.locator('.pattern-part')).toHaveCount(0)
+    await expect(block.locator('.pattern-part')).toHaveText('→ Part 1')
     await expect(header.locator('.setting-label')).toHaveText(['Swing', 'Start silent', 'Plays free', '1-shot trk', 'Trig mode', 'Trig quant'])
-    await expect(block.locator('.setting-label')).toHaveText(['Part', 'Scale mode', 'Length', 'Speed', 'Tempo', 'Use prj set', 'Chain after'])
+    await expect(block.locator('.setting-label')).toHaveText(['Scale mode', 'Length', 'Speed', 'Tempo', 'Use prj set', 'Chain after'])
     await expect(block.locator('table')).toHaveCount(0)
     // Hiding the blocks leaves the headers as they are
     await hideSettings(page)
@@ -203,9 +204,9 @@ test.describe('Patterns tab - step grid indicators', () => {
     await expect(header.locator('.setting-label')).toHaveCount(6)
   })
 
-  test('each pattern header names the Part it actually uses', async ({ page }) => {
+  test('each pattern names the Part it actually uses', async ({ page }) => {
     // A user reported a slot shown as untriggered because every pattern was
-    // read as Part 1 - the header label is where that first shows up.
+    // read as Part 1 - this label is where that first shows up.
     await page.addInitScript(() => {
       const internals = (window as any).__TAURI_INTERNALS__
       const orig = internals.invoke
@@ -214,7 +215,8 @@ test.describe('Patterns tab - step grid indicators', () => {
         if (cmd !== 'load_single_bank') return bank
         // Patterns 1..4 sit on Parts 1..4 respectively.
         // Pattern 1 sits on Part 3, not the default Part 1.
-        bank.parts[0].patterns[0].part_assignment = 2
+        const p = bank.parts[0].patterns[0]
+        bank.parts[0].patterns[0] = { ...p, part_assignment: 2, raw_settings: { ...p.raw_settings, part: 2 } }
         bank.parts = [0, 1, 2, 3].map((i: number) => ({
           ...bank.parts[0], id: i, name: `PART ${i + 1}`,
         }))
@@ -315,12 +317,12 @@ test.describe('Patterns tab - step grid indicators', () => {
   test("in All, the pointer on either cell of a step lights up both", async ({ page }) => {
     const look = (cell: ReturnType<typeof stepCell>) =>
       cell.evaluate((e) => { const s = getComputedStyle(e); return [s.borderTopColor, s.backgroundColor] })
-    const [orange, grey, recTint] = ['rgb(255, 102, 0)', 'rgb(26, 26, 26)', 'rgb(35, 28, 27)']
+    const [orange, red, grey, recTint] = ['rgb(255, 102, 0)', 'rgb(244, 67, 54)', 'rgb(26, 26, 26)', 'rgb(35, 28, 27)']
     const rest = [await look(recCell(page, 8)), await look(stepCell(page, 8))]
     for (const cell of [recCell(page, 8), stepCell(page, 8)]) {
       await cell.hover()
       await expect.poll(() => look(stepCell(page, 8))).toEqual([orange, grey])
-      await expect.poll(() => look(recCell(page, 8))).toEqual([orange, recTint])
+      await expect.poll(() => look(recCell(page, 8))).toEqual([red, recTint])
       expect(await look(stepCell(page, 9))).toEqual(rest[1])
       await page.mouse.move(0, 0)
       await expect.poll(async () => [await look(recCell(page, 8)), await look(stepCell(page, 8))]).toEqual(rest)
@@ -667,16 +669,34 @@ test.describe('Patterns tab - selected step frames', () => {
     const rest = await step(8).evaluate((e) => (e as HTMLElement).offsetWidth)
     await expect.poll(async () => (await step(8).boundingBox())!.width).toBeLessThan(rest + 1)
     const at = [(await rec(8).boundingBox())!, (await step(8).boundingBox())!]
-    // The middle of the 3px frame, 2px out, down both sides; the recorder cell's ends on the step's
-    const sides = at.flatMap((b, i) => {
-      const h = i ? b.height : b.height - 5
-      return [[b.x - 3.5, b.y, 0, h], [b.x + b.width + 3.5, b.y, 0, h]]
-    })
+    // The middle of the 3px frame, 2px out, down both sides
+    const sides = at.flatMap((b) => [[b.x - 3.5, b.y, 0, b.height], [b.x + b.width + 3.5, b.y, 0, b.height]])
     for (const n of [7, 9]) for (const cell of [rec(n), step(n)]) {
       const width = await step(n).evaluate((e) => (e as HTMLElement).offsetWidth)
       await cell.hover()
       await expect.poll(async () => (await step(n).boundingBox())!.width / width).toBeGreaterThan(1.04)
       expect((await brightness(page, sides)).min, `pointer on step ${n}`).toBeGreaterThan(200)
+    }
+  })
+
+  test("a selected step keeps a thin orange border, its recorder cell a red one, hovered or not", async ({ page }) => {
+    const [rec, step] = [recOf(page), stepOf(page)]
+    const [orange, red] = ['rgb(255, 102, 0)', 'rgb(244, 67, 54)']
+    // Step 1 holds a trig, 8 none
+    for (const n of [1, 8]) {
+      // Not selected yet: the pointer lights both, the recorder cell in red
+      await rec(n).hover()
+      await expect(step(n)).toHaveCSS('border-color', orange)
+      await expect(rec(n)).toHaveCSS('border-color', red)
+      await step(n).click()
+      await expect(step(n)).toHaveClass(/selected/)
+      const pointers = { on: () => step(n).hover(), above: () => rec(n).hover(), away: () => page.mouse.move(0, 0) }
+      for (const move of Object.values(pointers)) {
+        await move()
+        await page.waitForTimeout(150) // The border's transition takes 100 ms
+        await expect(step(n)).toHaveCSS('border-color', orange)
+        await expect(rec(n)).toHaveCSS('border-color', red)
+      }
     }
   })
 
@@ -690,14 +710,12 @@ test.describe('Patterns tab - selected step frames', () => {
         const { x, y, width: w, height: h } = (await cell.boundingBox())!
         const k = w / (await cell.evaluate((e) => (e as HTMLElement).offsetWidth))
         const isRec = await cell.evaluate((e) => e.classList.contains('rec-step'))
-        // The step's frame runs over the foot of the recorder cell
-        const side = isRec ? h - 5 * k : h
         // Two selected neighbours share one line: the frame of the right one, over the left cell
         const shared = selected.includes(n + 1)
         const across = shared ? w - 6 * k : w
         // Lines one device pixel wide: the middle of the gap, and 2px inside the cell
-        rects.push([x - k, y, 0, side], [x + 2 * k, y + 2, 0, side - 4], [x, y - k, across, 0])
-        if (!shared) rects.push([x + w + k, y, 0, side], [x + w - 2 * k, y + 2, 0, side - 4])
+        rects.push([x - k, y, 0, h], [x + 2 * k, y + 2, 0, h - 4], [x, y - k, across, 0])
+        if (!shared) rects.push([x + w + k, y, 0, h], [x + w - 2 * k, y + 2, 0, h - 4])
         if (!isRec) rects.push([x, y + h + k, across, 0])
       }
       return (await brightness(page, rects)).max

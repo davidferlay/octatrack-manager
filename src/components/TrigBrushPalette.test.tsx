@@ -2,23 +2,20 @@ import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { TrigBrushPalette } from './TrigBrushPalette'
-import type { Brush, Sources } from '../utils/trigBrushes'
+import type { Brush } from '../utils/trigBrushes'
 
-function setup(props: { brush?: Brush; sources?: Sources; hiddenIndicators?: string[]; pinned?: ReadonlySet<string> } = {}) {
+function setup(props: { brush?: Brush; hiddenIndicators?: string[]; pinned?: ReadonlySet<string> } = {}) {
   const onBrush = vi.fn()
-  const onSources = vi.fn()
   const { unmount } = render(
     <TrigBrushPalette
       brush={props.brush ?? 'select'}
       onBrush={onBrush}
-      sources={props.sources ?? [true, true, true]}
-      onSources={onSources}
       hiddenIndicators={props.hiddenIndicators ?? []}
       pinned={props.pinned}
       glyph={(b) => (b === 'select' || b === 'erase' ? undefined : <span className={`glyph-${b}`}>R</span>)}
     />,
   )
-  return { onBrush, onSources, unmount }
+  return { onBrush, unmount }
 }
 
 const OTHERS = ['Trig', 'Lock', 'Trigless', 'One-shot', 'Swing', 'Slide', 'Rec', 'Rec 1-shot', 'Erase']
@@ -39,7 +36,6 @@ describe('TrigBrushPalette', () => {
       expect(b, name).toBeDisabled()
       expect(b, name).toHaveAttribute('title', 'Not confirmed on the device yet')
     }
-    for (const name of ['INAB', 'INCD', 'SRC3']) expect(screen.getByRole('button', { name })).toBeDisabled()
   })
 
   it('every brush has an icon, which its name leaves out', () => {
@@ -71,19 +67,6 @@ describe('TrigBrushPalette', () => {
     await userEvent.click(lock)
     expect(onBrush).toHaveBeenCalledWith('lock')
     expect(screen.getByRole('button', { name: 'Trig' })).toBeDisabled()
-  })
-
-  it('sources keep one lit', async () => {
-    const pinned = new Set(['audio:rec/none'])
-    const { onSources } = setup({ pinned })
-    await userEvent.click(screen.getByRole('button', { name: 'INAB' }))
-    expect(onSources).toHaveBeenCalledWith([false, true, true])
-  })
-
-  it('the last lit source stays on', async () => {
-    const { onSources } = setup({ pinned: new Set(['audio:rec/none']), sources: [true, false, false] })
-    await userEvent.click(screen.getByRole('button', { name: 'INAB' }))
-    expect(onSources).not.toHaveBeenCalled()
   })
 
   it('a brush hidden by the Show filter says so', () => {

@@ -68,14 +68,20 @@ pub enum PatternEdit {
         quant: u8,
     },
     /// One brush action on one track: place (or convert to) the brush's trig on every
-    /// step, or remove it. `sources` (INAB, INCD, SRC3) only matter for placing with
-    /// `Rec` or `RecOneshot`.
+    /// step, or remove it. A new recorder trig records from all three sources.
     Trigs {
         track: u8,
         steps: Vec<u8>,
         brush: TrigBrush,
         place: bool,
-        sources: [bool; 3],
+    },
+    /// One recording source (0 INAB, 1 INCD, 2 SRC3) of the steps' recorder trigs, as
+    /// [TRIG] + [REC1-3] on the device; one of them always stays on
+    RecSource {
+        track: u8,
+        steps: Vec<u8>,
+        source: u8,
+        on: bool,
     },
     /// One lock of the track's own record (audio or MIDI, positions 0-29) on every
     /// step: a value 0-127, or `None` to remove it (255)
@@ -189,7 +195,6 @@ fn validate(edit: &PatternEdit) -> Result<(), String> {
             ref steps,
             brush,
             place,
-            sources,
         } => {
             use TrigBrush::*;
             check_steps(track, steps)?;
@@ -201,10 +206,17 @@ fn validate(edit: &PatternEdit) -> Result<(), String> {
             if brush == Erase && place {
                 return Err("Erase only removes".into());
             }
-            if place && matches!(brush, Rec | RecOneshot) && !sources.contains(&true) {
-                return Err("at least one recording source".into());
-            }
             Ok(())
+        }
+        RecSource {
+            track,
+            ref steps,
+            source,
+            ..
+        } => {
+            check_steps(track, steps)?;
+            check(track < 8, "track")?;
+            check(source < 3, "recording source")
         }
         Lock {
             track,
@@ -407,7 +419,6 @@ pub fn apply_pattern_edit(
             ref steps,
             brush,
             place,
-            sources,
         } => {
             // Every step first: an edit holding one step it cannot take writes nothing
             for &st in steps {
@@ -416,9 +427,36 @@ pub fn apply_pattern_edit(
                 }
             }
             for &st in steps {
-                apply_trig(p, track, st as usize, brush, place, sources);
+                apply_trig(p, track, st as usize, brush, place);
             }
             trigs_label(n, track, steps, brush, place)
+        }
+        PatternEdit::RecSource {
+            track,
+            ref steps,
+            source,
+            on,
+        } => {
+            // Every step first, as above. A recorder trig is its sources: without any it is gone
+            for &st in steps {
+                let has = |k: u8| get(p, track, Mask::Rec(k as usize), st as usize);
+                if !(0..3).any(has) {
+                    return Err(format!("Step {} has no recorder trig", st + 1));
+                }
+                if !on && !(0..3).any(|k| k != source && has(k)) {
+                    return Err(format!("Step {} records from nothing else", st + 1));
+                }
+            }
+            for &st in steps {
+                mask_set(
+                    mask_of(p, track, Mask::Rec(source as usize)),
+                    st as usize,
+                    on,
+                );
+            }
+            let name = ["INAB", "INCD", "SRC3"][source as usize];
+            let verb = if on { "Record" } else { "Stop recording" };
+            format!("{verb} {name} on {}", steps_of(n, track, steps))
         }
         PatternEdit::Part { part } => {
             p.part_assignment = part;
@@ -645,7 +683,10 @@ fn step_action(p: &Pattern, track: u8, step: usize, brush: TrigBrush) -> Option<
     Some(match brush {
         Trig | Lock | Trigless | Oneshot => from != brush.name(),
         Swing | Slide => from == "off",
-        Rec | RecOneshot => from == "none",
+        // One of the other kind is converted, as the main trigs are
+        Rec | RecOneshot => {
+            from == "none" || get(p, track, Mask::Rec(3), step) != (brush == RecOneshot)
+        }
         Erase => false,
     })
 }
@@ -671,14 +712,7 @@ fn step_data(p: &mut Pattern, track: u8, step: usize, remove: bool) {
 }
 
 /// Applies one step of a checked `Trigs` edit: the design's "Rules" table
-fn apply_trig(
-    p: &mut Pattern,
-    track: u8,
-    step: usize,
-    brush: TrigBrush,
-    place: bool,
-    sources: [bool; 3],
-) {
+fn apply_trig(p: &mut Pattern, track: u8, step: usize, brush: TrigBrush, place: bool) {
     use TrigBrush::*;
     let set = |p: &mut Pattern, mask: Mask, on: bool| mask_set(mask_of(p, track, mask), step, on);
     let main_mask = |name: &str| MAIN.iter().find(|(n, _)| *n == name).unwrap().1;
@@ -701,8 +735,12 @@ fn apply_trig(
         Swing => set(p, Mask::Swing, place),
         Slide => set(p, Mask::Slide, place),
         Rec | RecOneshot => {
-            for (k, &lit) in sources.iter().enumerate() {
-                set(p, Mask::Rec(k), place && lit);
+            // A conversion keeps the trig's sources
+            let had = (0..3).any(|k| get(p, track, Mask::Rec(k), step));
+            if !place || !had {
+                for k in 0..3 {
+                    set(p, Mask::Rec(k), place);
+                }
             }
             set(p, Mask::Rec(3), place && brush == RecOneshot);
         }
@@ -1113,16 +1151,18 @@ mod tests {
                     quant: 254,
                 },
             ),
-            (0, trigs(16, vec![0], TrigBrush::Trig, true, [true; 3])),
-            (0, trigs(0, vec![], TrigBrush::Trig, true, [true; 3])),
-            (0, trigs(0, vec![64], TrigBrush::Trig, true, [true; 3])),
-            (0, trigs(0, vec![3, 3], TrigBrush::Trig, true, [true; 3])),
-            (0, trigs(8, vec![0], TrigBrush::Oneshot, true, [true; 3])),
-            (0, trigs(8, vec![0], TrigBrush::Slide, true, [true; 3])),
-            (0, trigs(8, vec![0], TrigBrush::Rec, true, [true; 3])),
-            (0, trigs(8, vec![0], TrigBrush::RecOneshot, true, [true; 3])),
-            (0, trigs(0, vec![0], TrigBrush::Erase, true, [true; 3])),
-            (0, trigs(0, vec![0], TrigBrush::Rec, true, [false; 3])),
+            (0, trigs(16, vec![0], TrigBrush::Trig, true)),
+            (0, trigs(0, vec![], TrigBrush::Trig, true)),
+            (0, trigs(0, vec![64], TrigBrush::Trig, true)),
+            (0, trigs(0, vec![3, 3], TrigBrush::Trig, true)),
+            (0, trigs(8, vec![0], TrigBrush::Oneshot, true)),
+            (0, trigs(8, vec![0], TrigBrush::Slide, true)),
+            (0, trigs(8, vec![0], TrigBrush::Rec, true)),
+            (0, trigs(8, vec![0], TrigBrush::RecOneshot, true)),
+            (0, trigs(0, vec![0], TrigBrush::Erase, true)),
+            (0, rec_source(&[2], 3, true)),
+            // No recorder trig there
+            (0, rec_source(&[2], 0, true)),
         ];
         let before = crate::test_fixtures::default_bank_bytes();
         for (pattern, edit) in bad {
@@ -1135,38 +1175,22 @@ mod tests {
         }
     }
 
-    fn trigs(
-        track: u8,
-        steps: Vec<u8>,
-        brush: TrigBrush,
-        place: bool,
-        sources: [bool; 3],
-    ) -> PatternEdit {
+    fn trigs(track: u8, steps: Vec<u8>, brush: TrigBrush, place: bool) -> PatternEdit {
         PatternEdit::Trigs {
             track,
             steps,
             brush,
             place,
-            sources,
         }
     }
 
     #[test]
     fn trig_edits_arrive_as_tagged_json() {
         let e: PatternEdit = serde_json::from_str(
-            r#"{"kind":"trigs","track":2,"steps":[0,1,2],"brush":"rec_oneshot","place":true,"sources":[true,false,true]}"#,
+            r#"{"kind":"trigs","track":2,"steps":[0,1,2],"brush":"rec_oneshot","place":true}"#,
         )
         .unwrap();
-        assert_eq!(
-            e,
-            trigs(
-                2,
-                vec![0, 1, 2],
-                TrigBrush::RecOneshot,
-                true,
-                [true, false, true]
-            )
-        );
+        assert_eq!(e, trigs(2, vec![0, 1, 2], TrigBrush::RecOneshot, true));
     }
 
     #[test]
@@ -1274,7 +1298,7 @@ mod tests {
     }
 
     fn tr(track: u8, steps: &[u8], brush: TrigBrush, place: bool) -> PatternEdit {
-        trigs(track, steps.to_vec(), brush, place, [true; 3])
+        trigs(track, steps.to_vec(), brush, place)
     }
 
     fn all_255(bytes: &[u8]) -> bool {
@@ -1407,33 +1431,126 @@ mod tests {
         assert_eq!(after[b + SLIDE + 7], 4);
     }
 
+    /// The recorder masks' row holding steps 1-8 on T7: INAB, INCD, SRC3, one-shot
+    fn recs(raw: &[u8]) -> [u8; 4] {
+        let b = track_block(raw, 0, 6);
+        [INAB, INCD, SRC3, REC_ONESHOT].map(|m| raw[b + m + 7])
+    }
+
+    /// Step 3 of T7 with these recorder bits (INAB, INCD, SRC3, one-shot)
+    fn seed_rec(bank: &mut BankFile, bits: [bool; 4]) {
+        let r = &mut audio(bank, 6).trig_masks.recorder;
+        for (k, on) in bits.into_iter().enumerate() {
+            mask_set(&mut r[8 * k..8 * k + 8], 2, on);
+        }
+    }
+
     #[test]
-    fn rec_trigs_set_one_bit_per_source() {
-        let edit = trigs(6, vec![0], TrigBrush::Rec, true, [true, false, true]);
-        let (_, after, _) = edited(0, edit);
-        let b = track_block(&after, 0, 6);
-        let recs = |a: &[u8]| {
-            [
-                a[b + INAB + 7],
-                a[b + INCD + 7],
-                a[b + SRC3 + 7],
-                a[b + REC_ONESHOT + 7],
-            ]
+    fn rec_brushes_place_from_all_three_sources_and_remove_their_kind() {
+        use TrigBrush::{Rec, RecOneshot};
+        let (_, after, diff) = edited(0, tr(6, &[2], Rec, true));
+        assert_eq!((recs(&after), diff.len()), ([4, 4, 4, 0], 3));
+        let (_, after, diff) = edited(0, tr(6, &[2], RecOneshot, true));
+        assert_eq!((recs(&after), diff.len()), ([4, 4, 4, 4], 4));
+        for (brush, oneshot) in [(Rec, false), (RecOneshot, true)] {
+            let seed = |b: &mut BankFile| seed_rec(b, [false, true, true, oneshot]);
+            let (_, after, _) = edited_with(seed, 0, tr(6, &[2], brush, false));
+            assert_eq!(recs(&after), [0, 0, 0, 0], "{brush:?}");
+        }
+    }
+
+    /// As the other brushes do with another kind's trig: only the one-shot flag moves
+    #[test]
+    fn a_rec_brush_converts_the_other_kind_and_keeps_its_sources() {
+        use TrigBrush::{Rec, RecOneshot};
+        for (brush, oneshot) in [(Rec, true), (RecOneshot, false)] {
+            let seed = |b: &mut BankFile| {
+                base(b, 6, 2);
+                seed_rec(b, [false, true, false, oneshot]);
+            };
+            let (_, after, diff) = edited_with(seed, 0, tr(6, &[2], brush, true));
+            assert_eq!(recs(&after), [0, 4, 0, if oneshot { 0 } else { 4 }]);
+            assert_eq!(diff.len(), 1, "{brush:?}");
+            let mut bank =
+                BankFile::from_bytes(crate::test_fixtures::default_bank_bytes()).unwrap();
+            seed(&mut bank);
+            let wrong = apply_pattern_edit(&mut bank, 0, &tr(6, &[2], brush, false));
+            assert!(wrong.is_err(), "{brush:?} does not remove the other kind");
+        }
+    }
+
+    fn rec_source(steps: &[u8], source: u8, on: bool) -> PatternEdit {
+        PatternEdit::RecSource {
+            track: 6,
+            steps: steps.to_vec(),
+            source,
+            on,
+        }
+    }
+
+    #[test]
+    fn a_rec_source_is_one_bit_on_each_step() {
+        for source in 0..3u8 {
+            for on in [true, false] {
+                let seed = |b: &mut BankFile| {
+                    base(b, 6, 2);
+                    // One-shot, from the other two sources (all three to switch one off)
+                    let mut bits = [true; 4];
+                    bits[source as usize] = !on;
+                    seed_rec(b, bits);
+                };
+                let (_, after, diff) = edited_with(seed, 0, rec_source(&[2], source, on));
+                let b = track_block(&after, 0, 6);
+                assert_eq!(diff, [b + [INAB, INCD, SRC3][source as usize] + 7]);
+                assert_eq!(after[diff[0]], if on { 4 } else { 0 });
+            }
+        }
+        // Steps 1 and 2, INAB on the first only: switching it on evens them out
+        let seed = |b: &mut BankFile| {
+            let r = &mut audio(b, 6).trig_masks.recorder;
+            r[7] = 0b01;
+            r[8 + 7] = 0b11;
         };
-        assert_eq!(recs(&after), [1, 0, 1, 0]);
-        let (_, after, _) = edited(0, tr(6, &[2], TrigBrush::RecOneshot, true));
-        assert_eq!(recs(&after), [4, 4, 4, 4]);
-        let (_, after, _) = edited_with(
-            |bank| {
-                let r = &mut audio(bank, 6).trig_masks.recorder;
-                for k in 0..4 {
-                    mask_set(&mut r[8 * k..8 * k + 8], 2, true);
-                }
-            },
-            0,
-            tr(6, &[2], TrigBrush::Rec, false),
+        let (_, after, _) = edited_with(seed, 0, rec_source(&[0, 1], 0, true));
+        assert_eq!(recs(&after), [3, 3, 0, 0]);
+    }
+
+    #[test]
+    fn a_rec_source_edit_needs_a_rec_trig_and_leaves_it_one() {
+        let mut bank = BankFile::from_bytes(crate::test_fixtures::default_bank_bytes()).unwrap();
+        // Step 3 records from INCD only, step 1 from INAB and INCD, step 2 holds none
+        seed_rec(&mut bank, [false, true, false, false]);
+        let r = &mut audio(&mut bank, 6).trig_masks.recorder;
+        r[7] |= 1;
+        r[8 + 7] |= 1;
+        let before = bank.to_bytes().unwrap();
+        for (edit, why) in [
+            (rec_source(&[0, 1], 0, true), "Step 2 has no recorder trig"),
+            (
+                rec_source(&[0, 2], 1, false),
+                "Step 3 records from nothing else",
+            ),
+        ] {
+            assert_eq!(
+                apply_pattern_edit(&mut bank, 0, &edit),
+                Err(why.to_string())
+            );
+            assert_eq!(bank.to_bytes().unwrap(), before, "{why}");
+        }
+        assert_eq!(
+            apply_pattern_edit(&mut bank, 2, &tr(6, &[0], TrigBrush::Rec, true)),
+            Ok("Place recorder trig on T7 step 1 of pattern 3".to_string())
         );
-        assert_eq!(recs(&after), [0, 0, 0, 0]);
+        for (source, on, label) in [
+            (0, false, "Stop recording INAB on T7 step 1 of pattern 3"),
+            (0, true, "Record INAB on T7 step 1 of pattern 3"),
+            (2, false, "Stop recording SRC3 on T7 step 1 of pattern 3"),
+        ] {
+            assert_eq!(
+                apply_pattern_edit(&mut bank, 2, &rec_source(&[0], source, on)),
+                Ok(label.to_string())
+            );
+        }
     }
 
     #[test]
@@ -1594,10 +1711,16 @@ mod tests {
             err(tr(0, &[3], TrigBrush::Erase, true)),
             "Erase only removes"
         );
-        assert_eq!(
-            err(trigs(0, vec![3], TrigBrush::Rec, true, [false; 3])),
-            "at least one recording source"
-        );
+        let source = |track, source| {
+            err(PatternEdit::RecSource {
+                track,
+                steps: vec![3],
+                source,
+                on: true,
+            })
+        };
+        assert_eq!(source(8, 0), "track out of range");
+        assert_eq!(source(0, 3), "recording source out of range");
     }
 
     #[test]
@@ -2023,6 +2146,10 @@ mod tests {
         assert_eq!(
             parse(r#"{"kind":"micro_timing","track":0,"steps":[0],"offset":-23}"#),
             mt(0, &[0], -23)
+        );
+        assert_eq!(
+            parse(r#"{"kind":"rec_source","track":6,"steps":[2],"source":1,"on":false}"#),
+            rec_source(&[2], 1, false)
         );
     }
 
