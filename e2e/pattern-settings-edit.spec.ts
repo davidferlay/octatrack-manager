@@ -296,6 +296,27 @@ test.describe('Patterns tab - pattern settings', () => {
     expect(await layout()).toEqual(view)
   })
 
+  test('the longest card header holds on one line in the default window', async ({ page }) => {
+    // 1300 px, less a scrollbar. PER TRACK and playing free show every setting
+    await page.setViewportSize({ width: 1280, height: 830 })
+    await openPatterns(page, { perTrackFree: true })
+    await page.locator('[id^=pattern-select]').first().selectOption('15')
+    await expect(header(page).locator('.pattern-name')).toHaveText('Pattern 16')
+    const middles = () => header(page).evaluate((h) => [...h.children].map((c) => {
+      const r = c.getBoundingClientRect()
+      return Math.round((r.top + r.bottom) / 2)
+    }))
+    for (const mode of ['View', 'Edit']) {
+      if (mode === 'Edit') {
+        await page.locator('.mode-toggle').click()
+        await expect(header(page).getByLabel('Swing T1')).toBeVisible()
+      }
+      const y = await middles()
+      expect(y, mode).toHaveLength(10)
+      expect(Math.max(...y) - Math.min(...y), mode).toBeLessThan(5)
+    }
+  })
+
   test('the wheel and a drag step a value, written once when they rest', async ({ page }) => {
     await openPatterns(page)
     await enterEditMode(page)

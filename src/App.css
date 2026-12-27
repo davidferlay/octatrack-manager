@@ -1950,12 +1950,19 @@ h1 {
 .pattern-header {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  /* The narrow gap keeps the longest header (PER TRACK, playing free) on one line in the
+     default 1300px window */
+  gap: 1rem 9px;
   flex-wrap: wrap;
   padding-top: 0.25rem;
   padding-bottom: 1.25rem;
   margin-bottom: 0.75rem;
   border-bottom: 1px solid var(--elektron-border-gray);
+}
+
+/* The track stands a little apart from the pattern's name and from its settings */
+.pattern-header .track-badge {
+  margin: 0 4px;
 }
 
 .pattern-name {
