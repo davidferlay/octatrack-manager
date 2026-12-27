@@ -4215,16 +4215,19 @@ button.tempo-source-box {
   overflow: hidden;
 }
 
-.pattern-step:hover {
+/* [data-pair-hover]: the pointer is on this cell or on the step's other one (All) */
+.pattern-step:hover,
+.pattern-step[data-pair-hover] {
   background-color: var(--elektron-dark-gray);
   border-color: var(--elektron-orange);
   transform: scale(1.05);
   z-index: 10;
 }
 
-/* Step with trig */
+/* Step with trig. This tint and the recorder cells' are opaque (rgba(255, 108, 55, 0.15)
+   on the grid's grey here): the frame of a selected neighbour runs under the cell */
 .pattern-step.has-trig {
-  background-color: rgba(255, 108, 55, 0.15);
+  background-color: #3c261e;
   border-color: var(--elektron-orange);
 }
 
@@ -4434,11 +4437,11 @@ button.tempo-source-box {
 /* Recorder trig cells: red accent matching the recorder R */
 .pattern-step.rec-step.selected {
   outline-color: #f44336;
-  box-shadow: 0 0 8px rgba(244, 67, 54, 0.6);
+  box-shadow: 0 0 0 2px var(--elektron-dark-gray), 0 0 8px rgba(244, 67, 54, 0.6);
 }
 
 .pattern-step.rec-step.has-trig {
-  background-color: rgba(244, 67, 54, 0.12);
+  background-color: #341f1d;
   border-color: #f44336;
 }
 
@@ -4452,8 +4455,17 @@ button.tempo-source-box {
   margin-top: 6px;
 }
 
+/* A step's two cells grow as one: both from the middle of the 2px between them */
+.pattern-step[data-pair] {
+  transform-origin: 50% -1px;
+}
+
+.pattern-step.rec-step[data-pair] {
+  transform-origin: 50% calc(100% + 1px);
+}
+
 .track-grid .rec-step:not(.has-trig) {
-  background-color: rgba(244, 67, 54, 0.04);
+  background-color: #231c1b;
 }
 
 .track-grid .rec-step .step-number {
@@ -4752,13 +4764,15 @@ th.col-usage .header-content .sort-indicator {
   font-weight: 700;
 }
 
-/* Selected step highlight */
+/* Selected step highlight. The gap inside the frame is filled with the grid's grey: the
+   frame of the recorder cell above, or of a selected neighbour, would show in it */
 .pattern-step.selected {
   outline: 3px solid var(--elektron-orange);
   outline-offset: 2px;
-  box-shadow: 0 0 8px rgba(255, 140, 0, 0.6);
+  box-shadow: 0 0 0 2px var(--elektron-dark-gray), 0 0 8px rgba(255, 140, 0, 0.6);
   position: relative;
-  z-index: 10;
+  /* Over a hovered neighbour, which would cover the frame's side */
+  z-index: 11;
 }
 
 /* Parameter Details Panel */

@@ -34,7 +34,7 @@ The **Trigs** control next to the bank selector picks which trigs are displayed:
 
 ![Patterns - Rec trigs only](/img/screenshots/patterns-trigs-rec.png)
 
-In All, the recorder trigs sit on a thin row above each row of steps, so the two kinds of trig stay apart but line up step by step.
+In All, the recorder trigs sit on a thin row above each row of steps, so the two kinds of trig stay apart but line up step by step. Pointing at either cell of a step lights up both.
 
 ![Patterns - Rec trigs in rows](/img/screenshots/patterns-rec-rows.png)
 

@@ -312,6 +312,42 @@ test.describe('Patterns tab - step grid indicators', () => {
     expect(seventeenth.y).toBeGreaterThan(first.y)
   })
 
+  test("in All, the pointer on either cell of a step lights up both", async ({ page }) => {
+    const look = (cell: ReturnType<typeof stepCell>) =>
+      cell.evaluate((e) => { const s = getComputedStyle(e); return [s.borderTopColor, s.backgroundColor] })
+    const [orange, grey, recTint] = ['rgb(255, 102, 0)', 'rgb(26, 26, 26)', 'rgb(35, 28, 27)']
+    const rest = [await look(recCell(page, 8)), await look(stepCell(page, 8))]
+    for (const cell of [recCell(page, 8), stepCell(page, 8)]) {
+      await cell.hover()
+      await expect.poll(() => look(stepCell(page, 8))).toEqual([orange, grey])
+      await expect.poll(() => look(recCell(page, 8))).toEqual([orange, recTint])
+      expect(await look(stepCell(page, 9))).toEqual(rest[1])
+      await page.mouse.move(0, 0)
+      await expect.poll(async () => [await look(recCell(page, 8)), await look(stepCell(page, 8))]).toEqual(rest)
+    }
+    // Cells holding a trig keep their own tint, as under the pointer itself
+    await stepCell(page, 5).hover()
+    await expect.poll(() => look(recCell(page, 5))).toEqual(['rgb(244, 67, 54)', 'rgb(52, 31, 29)'])
+  })
+
+  test("in All, a step's two cells grow as one under the pointer", async ({ page }) => {
+    const box = async (cell: ReturnType<typeof stepCell>) => (await cell.boundingBox())!
+    const [rec, trk, next] = [await box(recCell(page, 8)), await box(stepCell(page, 8)), await box(recCell(page, 9))]
+    for (const cell of [recCell(page, 8), stepCell(page, 8)]) {
+      await cell.hover()
+      // Both 5% larger, and the 2px between them with them: one box scaled, not two
+      await expect.poll(async () => (await box(recCell(page, 8))).width / rec.width).toBeCloseTo(1.05, 2)
+      await expect.poll(async () => (await box(stepCell(page, 8))).width / trk.width).toBeCloseTo(1.05, 2)
+      const [r, t] = [await box(recCell(page, 8)), await box(stepCell(page, 8))]
+      expect(t.y - r.y - r.height).toBeCloseTo((trk.y - rec.y - rec.height) * 1.05, 1)
+      expect(r.x).toBeCloseTo(t.x, 1)
+      expect((await box(recCell(page, 9))).width).toBeCloseTo(next.width, 1)
+    }
+    await page.mouse.move(0, 0)
+    await expect.poll(async () => (await box(recCell(page, 8))).width).toBeCloseTo(rec.width, 1)
+    await expect.poll(async () => (await box(stepCell(page, 8))).width).toBeCloseTo(trk.width, 1)
+  })
+
   test('a recorder trig that does not record from all three sources names them', async ({ page }) => {
     // Rows: the default trig shows a bare R, the SRC3-only one says so
     await expect(recCell(page, 5).locator('.indicator-rec-sources')).toHaveCount(0)
@@ -583,6 +619,107 @@ test.describe('Patterns tab - step grid indicators', () => {
     const panel = page.locator('.parameter-details-panel:not(.rec-details)')
     await expect(panel).toContainText('STRT (Start):')
     await expect(panel).toContainText('6')
+  })
+})
+
+// Two device pixels a CSS pixel, to look inside the 2px between a cell and its frame
+test.describe('Patterns tab - selected step frames', () => {
+  test.use({ deviceScaleFactor: 2 })
+  test.beforeEach(async ({ page }) => {
+    await setupTauriMocks(page)
+    await page.goto('/#/project?path=/test/project&name=TestProject')
+    await page.locator('.header-tab', { hasText: 'Patterns' }).click()
+    await expect(page.locator('.pattern-step').first()).toBeVisible({ timeout: 10000 })
+  })
+
+  const recOf = (page: Page) => (n: number) => page.locator('.rec-step').nth(n - 1)
+  const stepOf = (page: Page) => (n: number) => page.locator('.track-grid .pattern-step:not(.rec-step)').nth(n - 1)
+
+  /** Each pixel's brightest channel over the rects (x, y, width, height; 0: one device pixel): its lowest and highest */
+  async function brightness(page: Page, rects: number[][]) {
+    const png = await page.screenshot()
+    return page.evaluate(async ({ src, rects }) => {
+      const img = new Image()
+      img.src = `data:image/png;base64,${src}`
+      await img.decode()
+      const c = document.createElement('canvas')
+      c.width = img.width
+      c.height = img.height
+      const g = c.getContext('2d')!
+      g.drawImage(img, 0, 0)
+      let [min, max] = [255, 0]
+      for (const [x, y, w, h] of rects) {
+        const { data } = g.getImageData(Math.floor(x * 2), Math.floor(y * 2), Math.max(1, Math.floor(w * 2)), Math.max(1, Math.floor(h * 2)))
+        for (let i = 0; i < data.length; i += 4) {
+          const v = Math.max(data[i], data[i + 1], data[i + 2])
+          min = Math.min(min, v)
+          max = Math.max(max, v)
+        }
+      }
+      return { min, max }
+    }, { src: png.toString('base64'), rects })
+  }
+
+  test("the step beside a selected one stays under its frame when hovered", async ({ page }) => {
+    const [rec, step] = [recOf(page), stepOf(page)]
+    await step(8).click()
+    await page.mouse.move(0, 0)
+    const rest = await step(8).evaluate((e) => (e as HTMLElement).offsetWidth)
+    await expect.poll(async () => (await step(8).boundingBox())!.width).toBeLessThan(rest + 1)
+    const at = [(await rec(8).boundingBox())!, (await step(8).boundingBox())!]
+    // The middle of the 3px frame, 2px out, down both sides; the recorder cell's ends on the step's
+    const sides = at.flatMap((b, i) => {
+      const h = i ? b.height : b.height - 5
+      return [[b.x - 3.5, b.y, 0, h], [b.x + b.width + 3.5, b.y, 0, h]]
+    })
+    for (const n of [7, 9]) for (const cell of [rec(n), step(n)]) {
+      const width = await step(n).evaluate((e) => (e as HTMLElement).offsetWidth)
+      await cell.hover()
+      await expect.poll(async () => (await step(n).boundingBox())!.width / width).toBeGreaterThan(1.04)
+      expect((await brightness(page, sides)).min, `pointer on step ${n}`).toBeGreaterThan(200)
+    }
+  })
+
+  test('no frame shows through the gap or the cell of another', async ({ page }) => {
+    const [rec, step] = [recOf(page), stepOf(page)]
+
+    /** The brightest channel in the gap between each cell and its frame, and just inside the cell's sides */
+    const brightest = async (steps: number[], selected: number[]) => {
+      const rects: number[][] = []
+      for (const [n, cell] of steps.flatMap((n) => [[n, rec(n)], [n, step(n)]] as const)) {
+        const { x, y, width: w, height: h } = (await cell.boundingBox())!
+        const k = w / (await cell.evaluate((e) => (e as HTMLElement).offsetWidth))
+        const isRec = await cell.evaluate((e) => e.classList.contains('rec-step'))
+        // The step's frame runs over the foot of the recorder cell
+        const side = isRec ? h - 5 * k : h
+        // Two selected neighbours share one line: the frame of the right one, over the left cell
+        const shared = selected.includes(n + 1)
+        const across = shared ? w - 6 * k : w
+        // Lines one device pixel wide: the middle of the gap, and 2px inside the cell
+        rects.push([x - k, y, 0, side], [x + 2 * k, y + 2, 0, side - 4], [x, y - k, across, 0])
+        if (!shared) rects.push([x + w + k, y, 0, side], [x + w - 2 * k, y + 2, 0, side - 4])
+        if (!isRec) rects.push([x, y + h + k, across, 0])
+      }
+      return (await brightness(page, rects)).max
+    }
+
+    // The gap is the grid's 26, a trig's tint 60; a frame is 244 or 255
+    const clean = async (what: string, steps: number[]) => {
+      await page.mouse.move(0, 0)
+      await expect.poll(() => brightest(steps, steps), what).toBeLessThan(90)
+      for (const n of steps) for (const cell of [rec(n), step(n)]) {
+        await cell.hover()
+        await expect.poll(() => brightest([n], steps), `${what}, pointer on step ${n}`).toBeLessThan(90)
+      }
+    }
+    await step(8).click()
+    await clean('one step', [8])
+    await step(9).click({ modifiers: ['Shift'] })
+    await clean('two steps', [8, 9])
+    // Steps 1 to 4 hold trigs: tinted cells
+    await step(1).click()
+    await step(2).click({ modifiers: ['Shift'] })
+    await clean('two trigs', [1, 2])
   })
 })
 

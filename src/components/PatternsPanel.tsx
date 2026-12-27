@@ -84,6 +84,17 @@ const recTrigLabel = (step: TrigStep): string => {
   return `${step.recorder_oneshot ? 'One-shot recorder trig' : 'Recorder trig'}${only ? `, from ${only} only` : ''}`;
 };
 
+// All: the recorder cell and the track cell of a step take the hover together, whichever
+// the pointer is on. Marked in the page, as the brush drag does: as React state, each step
+// crossed would render every grid shown
+const hoverPair = (grid: Element, under: Element | null) => {
+  const step = under?.closest('[data-pair]')?.getAttribute('data-pair');
+  grid.querySelectorAll('.pattern-step').forEach((cell) => {
+    if (cell.getAttribute('data-pair') === step) cell.setAttribute('data-pair-hover', '');
+    else cell.removeAttribute('data-pair-hover');
+  });
+};
+
 const HIDDEN_INDICATORS_KEY = 'otm.patterns.hiddenIndicators';
 
 function loadHiddenIndicators(): string[] {
@@ -653,6 +664,7 @@ export function PatternsPanel({
                         const recCell = (step: TrigStep) => (
                           <div
                             key={`rec-${step.step}`}
+                            data-pair={recRows ? step.step : undefined}
                             {...trigBrush.cellProps(brushGrid('rec'), step, steps)}
                             className={`pattern-step rec-step ${step.recorder ? 'has-trig' : ''} ${selectedSteps.includes(step.step) ? 'selected' : ''}`}
                             title={step.recorder ? `Step ${step.step + 1}\n${recTrigLabel(step)}` : `Step ${step.step + 1}`}
@@ -669,7 +681,11 @@ export function PatternsPanel({
                             {showTrackGrid && (
                             <>
                             {/* Grid */}
-                            <div className="pattern-grid track-grid">
+                            <div
+                              className="pattern-grid track-grid"
+                              onMouseOver={(e) => hoverPair(e.currentTarget, e.target as Element)}
+                              onMouseLeave={(e) => hoverPair(e.currentTarget, null)}
+                            >
                               {steps.flatMap((step, i) => {
                                 const hasTrig = step.trigger || step.trigless || step.oneshot || step.plock;
                                 const trigTypes = [];
@@ -718,6 +734,7 @@ export function PatternsPanel({
                           const cell = (
                             <div
                               key={step.step}
+                              data-pair={recRows ? step.step : undefined}
                               {...brushProps}
                               className={`pattern-step ${hasTrig ? 'has-trig' : ''} ${trigTypes.join(' ')} ${selectedSteps.includes(step.step) ? 'selected' : ''}${replaces && preview ? ' brush-replaces' : ''}`}
                               title={tooltipParts.join('\n')}
