@@ -344,18 +344,6 @@ export function TrackSettings({ pattern, track: t, isEditMode, onEdit }: {
   )
   return (
     <Fresh.Provider value={pattern}>
-      {pattern.raw_settings.scale_mode === 1 && (
-        <>
-          {field('Len', isEditMode
-            ? <NumberField label={`Len ${name}`} chars={CHARS.steps} value={s.per_track_len}
-                format={asText} parse={lengthParse} onCommit={(steps) => onEdit({ kind: 'track_length', track: t, steps })} />
-            : <Value chars={CHARS.steps}>{s.per_track_len}</Value>)}
-          {field('Speed', isEditMode
-            ? <Select label={`Speed ${name}`} icon="fa-gauge-high" chars={CHARS.speed} value={s.per_track_scale} options={speedOptions}
-                onChange={(scale) => onEdit({ kind: 'track_speed', track: t, scale })} />
-            : <Value chars={CHARS.speed}>{SPEED_LABELS[s.per_track_scale] ?? s.per_track_scale}</Value>)}
-        </>
-      )}
       {field('Swing', isEditMode
         ? <NumberField label={`Swing ${name}`} chars={CHARS.steps} value={s.swing + 50}
             format={asText} parse={swingParse} onCommit={(n) => onEdit({ kind: 'swing', track: t, amount: n - 50 })} />
@@ -386,6 +374,19 @@ export function TrackSettings({ pattern, track: t, isEditMode, onEdit }: {
         : <Value chars={CHARS.trigQuant}>
             {TRIG_QUANT_OPTIONS.find((o) => o.code === s.trig_quant)?.label ?? s.trig_quant}
           </Value>)}
+      {/* Last, so switching the scale mode moves none of the others */}
+      {pattern.raw_settings.scale_mode === 1 && (
+        <>
+          {field('Len', isEditMode
+            ? <NumberField label={`Len ${name}`} chars={CHARS.steps} value={s.per_track_len}
+                format={asText} parse={lengthParse} onCommit={(steps) => onEdit({ kind: 'track_length', track: t, steps })} />
+            : <Value chars={CHARS.steps}>{s.per_track_len}</Value>)}
+          {field('Speed', isEditMode
+            ? <Select label={`Speed ${name}`} icon="fa-gauge-high" chars={CHARS.speed} value={s.per_track_scale} options={speedOptions}
+                onChange={(scale) => onEdit({ kind: 'track_speed', track: t, scale })} />
+            : <Value chars={CHARS.speed}>{SPEED_LABELS[s.per_track_scale] ?? s.per_track_scale}</Value>)}
+        </>
+      )}
     </Fresh.Provider>
   )
 }

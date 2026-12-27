@@ -2228,6 +2228,11 @@ button.tempo-source-box {
   color: #ff9966;
 }
 
+/* Black only where it can be edited: in View mode the values sit on the badge itself */
+.track-setting .setting-value:not(.setting-editable) {
+  background-color: transparent;
+}
+
 .trig-stats-row {
   grid-template-columns: repeat(8, 1fr);
   gap: 1rem;

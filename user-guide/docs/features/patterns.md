@@ -139,11 +139,11 @@ The block shows:
 
 Each card's header shows, after the pattern's name and the track, that track's own settings, each in an orange badge; with T1 to T8 or M1 to M8 selected, every track's card shows its own:
 
-- Len and Speed: PER TRACK scale mode only
 - Swing: 50 to 80
 - Start silent: AUTO, NO or YES
 - Plays free: YES or NO
 - 1-shot trk, Trig mode and Trig quant: Only apply while Plays free is on; otherwise they read a dimmed "-". They come up as soon as Plays free is switched on, and the stored values are kept when it is switched off
+- Len and Speed: PER TRACK scale mode only, after the others, which stay in place when the scale mode changes
 
 On/off values read YES or NO, YES lit in orange. Settings are stored per pattern, so each pattern shows its own.
 

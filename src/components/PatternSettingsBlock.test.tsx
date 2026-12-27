@@ -64,6 +64,18 @@ async function pick(user: ReturnType<typeof userEvent.setup>, label: string, opt
 }
 
 describe('PatternSettingsBlock', () => {
+  it('PER TRACK adds Len and Speed after the other settings of a track, so none of them moves', () => {
+    const labels = (scale_mode: number) => {
+      const { container, unmount } = render(
+        <TrackSettings pattern={makePattern({ scale_mode })} track={0} isEditMode={false} onEdit={vi.fn()} />
+      )
+      const names = [...container.querySelectorAll('.setting-label')].map((e) => e.textContent)
+      unmount()
+      return names
+    }
+    expect(labels(1)).toEqual([...labels(0), 'Len', 'Speed'])
+  })
+
   it('the block holds the pattern-wide settings, a track header its own', () => {
     const onEdit = vi.fn()
     const { container } = render(

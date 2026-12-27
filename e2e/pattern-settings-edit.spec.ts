@@ -296,6 +296,14 @@ test.describe('Patterns tab - pattern settings', () => {
     expect(await layout()).toEqual(view)
   })
 
+  test("a card header's values get a black box in Edit mode only", async ({ page }) => {
+    await openPatterns(page, { perTrackFree: true })
+    const backgrounds = () => header(page).locator('.setting-value').evaluateAll((es) => [...new Set(es.map((e) => getComputedStyle(e).backgroundColor))])
+    expect(await backgrounds()).toEqual(['rgba(0, 0, 0, 0)'])
+    await enterEditMode(page)
+    expect(await backgrounds()).toEqual(['rgb(10, 10, 10)'])
+  })
+
   test('the longest card header holds on one line in the default window', async ({ page }) => {
     // 1300 px, less a scrollbar. PER TRACK and playing free show every setting
     await page.setViewportSize({ width: 1280, height: 830 })
@@ -595,6 +603,8 @@ test.describe('Patterns tab - pattern settings, value text', () => {
     expect(view.length).toBeGreaterThan(12)
     expect(view.every((o) => o <= 1.5), `View: ${view.join(' ')}`).toBe(true)
     await enterEditMode(page)
+    // The palette floats over the last badge, and this reads the screen
+    await page.addStyleTag({ content: '.trig-brush-palette { visibility: hidden }' })
     const edit = await textOffsets(page)
     expect(edit.every((o) => o <= 1.5), `Edit: ${edit.join(' ')}`).toBe(true)
   })
