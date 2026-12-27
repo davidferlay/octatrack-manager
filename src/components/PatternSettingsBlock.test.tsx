@@ -297,13 +297,13 @@ describe('PatternSettingsBlock', () => {
     const field = () => screen.getByText('Tempo').closest('.setting-field') as HTMLElement
     const box = () => field().querySelector('.tempo-source-box') as HTMLElement
     expect(field()).toHaveAttribute('title', 'Project tempo in use')
-    expect(box().querySelector('.tempo-source')).toHaveClass('fa-folder')
+    expect(box().querySelector('.tempo-source')).toHaveClass('fa-globe')
     expect(box()).toHaveAttribute('title', 'Project tempo in use\nEvery pattern plays at the project tempo; this one stays stored')
     expect(box().tagName).toBe('SPAN')
     view.unmount()
     setup(makePattern(), { tempo: true, edit: false })
     expect(field()).toHaveAttribute('title', 'Pattern tempo in use')
-    expect(box().querySelector('.tempo-source')).toHaveClass('fa-table-cells')
+    expect(box().querySelector('.tempo-source')).toHaveClass('fa-circle-nodes')
     expect(box()).toHaveAttribute('title', 'Pattern tempo in use\nEach pattern plays at its own tempo')
   })
 

@@ -468,7 +468,7 @@ export function PatternSettingsBlock({
     onEdit(perTrack ? { kind: 'master_speed', scale } : { kind: 'speed', scale })
 
   const tempoSourceIcon = (
-    <i className={`fa-solid ${patternTempoEnabled ? 'fa-table-cells' : 'fa-folder'} tempo-source`} aria-hidden="true" />
+    <i className={`fa-solid ${patternTempoEnabled ? 'fa-circle-nodes' : 'fa-globe'} tempo-source`} aria-hidden="true" />
   )
 
   return (

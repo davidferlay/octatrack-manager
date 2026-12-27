@@ -563,7 +563,7 @@ test.describe('Patterns tab - pattern settings', () => {
     // PROJECT tempo mode: in View mode the icon is no button
     await expect(tempoMode).toHaveCount(0)
     await expect(block(page).locator('.tempo-source-box')).toHaveAttribute('title', /^Project tempo in use\n/)
-    await expect(block(page).locator('.tempo-source')).toHaveClass(/fa-folder/)
+    await expect(block(page).locator('.tempo-source')).toHaveClass(/fa-globe/)
     await expect(block(page).locator('.setting-field', { has: page.locator('.tempo-source') }))
       .toHaveAttribute('title', 'Project tempo in use')
 
@@ -572,7 +572,7 @@ test.describe('Patterns tab - pattern settings', () => {
     await expect(tempoMode).toHaveAttribute('title', /\nClick to switch the whole project to pattern tempos$/)
     await tempoMode.click()
 
-    await expect(block(page).locator('.tempo-source')).toHaveClass(/fa-table-cells/)
+    await expect(block(page).locator('.tempo-source')).toHaveClass(/fa-circle-nodes/)
     await expect(block(page).locator('.setting-field', { has: page.locator('.tempo-source') }))
       .toHaveAttribute('title', 'Pattern tempo in use')
     expect(await invokes(page)).toContainEqual({
@@ -584,7 +584,7 @@ test.describe('Patterns tab - pattern settings', () => {
 
     await page.locator('.mode-toggle').click()
     await expect(tempoMode).toHaveCount(0)
-    await expect(block(page).locator('.tempo-source')).toHaveClass(/fa-table-cells/)
+    await expect(block(page).locator('.tempo-source')).toHaveClass(/fa-circle-nodes/)
   })
 })
 
