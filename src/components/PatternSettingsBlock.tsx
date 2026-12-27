@@ -41,7 +41,6 @@ const CHARS = {
   trigQuant: 6, // DIRECT
 }
 
-/** Room for the padding, a list's caret and the border */
 /** The tempo source icon's box: the same size in View and Edit mode */
 const TEMPO_SOURCE_BOX = { width: 'calc(1.25em + 1rem + 2px)' }
 
@@ -58,7 +57,8 @@ export function tempoSourceTitle(patternTempo: boolean, isEditMode: boolean): st
   return lines.join('\n')
 }
 
-const boxWidth = (chars: number) => ({ width: `calc(${chars}ch + 2rem + 2px)` })
+/** Room for the padding, a list's caret and the border; a card header's .no-list badges leave out the caret's */
+const boxWidth = (chars: number) => ({ width: `calc(${chars}ch + var(--value-room, 2rem) + 2px)` })
 
 /** A value as View mode shows it, in the box its control takes in Edit mode */
 function Value({ chars, className = '', children }: { chars: number; className?: string; children: ReactNode }) {
@@ -356,8 +356,8 @@ export function TrackSettings({ pattern, track: t, isEditMode, onEdit }: {
   const name = t < 8 ? `T${t + 1}` : `M${t - 7}`
   const on = free ?? s.plays_free
   const freeOnly = on ? '' : '\nOnly applies while Plays free is YES'
-  const field = (label: string, title: string, control: ReactNode) => (
-    <div className="track-setting" title={title}>
+  const field = (label: string, title: string, control: ReactNode, list = false) => (
+    <div className={`track-setting${list ? '' : ' no-list'}`} title={title}>
       <span className="setting-label">{label}</span>
       {control}
     </div>
@@ -374,7 +374,7 @@ export function TrackSettings({ pattern, track: t, isEditMode, onEdit }: {
             onChange={(value) => onEdit({ kind: 'start_silent', track: t, value })} />
         : <Value chars={CHARS.startSilent}>
             {START_SILENT_OPTIONS.find((o) => o.code === s.start_silent)?.label ?? s.start_silent}
-          </Value>)}
+          </Value>, true)}
       {field('Plays free', HELP.playsFree, <Toggle label={`Plays free ${name}`} on={on} isEditMode={isEditMode}
         onChange={(v) => { setFree(v); onEdit({ kind: 'plays_free', track: t, on: v }) }} />)}
       {field('1-shot trk', HELP.oneshotTrack + freeOnly, !on ? na(CHARS.yesNo) : (
@@ -385,7 +385,7 @@ export function TrackSettings({ pattern, track: t, isEditMode, onEdit }: {
         ? <Select label={`Trig mode ${name}`} icon="fa-bolt" chars={CHARS.trigMode} value={s.trig_mode}
             options={TRIG_MODE_LABELS.map((text, i) => ({ value: i, text }))}
             onChange={(mode) => onEdit({ kind: 'trig_mode', track: t, mode })} />
-        : <Value chars={CHARS.trigMode}>{TRIG_MODE_LABELS[s.trig_mode] ?? s.trig_mode}</Value>)}
+        : <Value chars={CHARS.trigMode}>{TRIG_MODE_LABELS[s.trig_mode] ?? s.trig_mode}</Value>, true)}
       {field('Trig quant', HELP.trigQuant + freeOnly, !on ? na(CHARS.trigQuant) : isEditMode
         ? <Select label={`Trig quant ${name}`} icon="fa-magnet" chars={CHARS.trigQuant} value={s.trig_quant}
             options={TRIG_QUANT_OPTIONS.map((o) => ({ value: o.code, text: o.label, group: o.code <= 16 && o.code > 0 ? 'Steps' : undefined }))}
@@ -393,7 +393,7 @@ export function TrackSettings({ pattern, track: t, isEditMode, onEdit }: {
             onChange={(quant) => onEdit({ kind: 'trig_quant', track: t, quant })} />
         : <Value chars={CHARS.trigQuant}>
             {TRIG_QUANT_OPTIONS.find((o) => o.code === s.trig_quant)?.label ?? s.trig_quant}
-          </Value>)}
+          </Value>, true)}
       {/* Last, so switching the scale mode moves none of the others */}
       {pattern.raw_settings.scale_mode === 1 && (
         <>
@@ -404,7 +404,7 @@ export function TrackSettings({ pattern, track: t, isEditMode, onEdit }: {
           {field('Speed', HELP.trackSpeed, isEditMode
             ? <Select label={`Speed ${name}`} icon="fa-gauge-high" chars={CHARS.speed} value={s.per_track_scale} options={speedOptions}
                 onChange={(scale) => onEdit({ kind: 'track_speed', track: t, scale })} />
-            : <Value chars={CHARS.speed}>{SPEED_LABELS[s.per_track_scale] ?? s.per_track_scale}</Value>)}
+            : <Value chars={CHARS.speed}>{SPEED_LABELS[s.per_track_scale] ?? s.per_track_scale}</Value>, true)}
         </>
       )}
     </Fresh.Provider>

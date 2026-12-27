@@ -602,7 +602,9 @@ test.describe('Patterns tab - pattern settings, value text', () => {
       const b = (await box.boundingBox())!
       const top = Math.floor(b.y)
       const png = await page.screenshot({ clip: { x: b.x, y: top, width: b.width, height: Math.ceil(b.y + b.height) - top } })
-      const [first, last] = await page.evaluate(async (src) => {
+      // Clear of the border, and of a list's caret on the right
+      const right = await box.evaluate((e) => (e.classList.contains('setting-select') ? 44 : 6))
+      const [first, last] = await page.evaluate(async ([src, right]) => {
         const img = new Image()
         img.src = `data:image/png;base64,${src}`
         await img.decode()
@@ -613,13 +615,12 @@ test.describe('Patterns tab - pattern settings, value text', () => {
         g.drawImage(img, 0, 0)
         const { data } = g.getImageData(0, 0, c.width, c.height)
         const rows: number[] = []
-        // Clear of the border, and of a list's caret on the right
-        for (let y = 4; y < c.height - 4; y++) for (let x = 6; x < c.width - 44; x++) {
+        for (let y = 4; y < c.height - 4; y++) for (let x = 6; x < c.width - right; x++) {
           const i = (y * c.width + x) * 4
           if (Math.max(data[i], data[i + 1], data[i + 2]) > 90) { rows.push(y); break }
         }
         return [rows[0], rows[rows.length - 1]]
-      }, png.toString('base64'))
+      }, [png.toString('base64'), right] as const)
       out.push(Math.abs((first + last + 1) / 2 - ((b.y - top) * 2 + b.height)))
     }
     return out

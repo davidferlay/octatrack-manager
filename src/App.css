@@ -2234,7 +2234,19 @@ button.tempo-source-box {
 }
 
 .track-setting .setting-label {
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
   color: #ff9966;
+}
+
+/* A number or a YES/NO has no caret: its box leaves that room to the labels, so the longest
+   header keeps to one line */
+.track-setting.no-list {
+  --value-room: 1rem;
+}
+
+.track-setting.no-list .setting-value {
+  padding-right: 0.4rem;
 }
 
 /* Black only where it can be edited: in View mode the values sit on the badge itself */
