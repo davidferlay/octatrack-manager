@@ -27,6 +27,8 @@ interface MockOptions {
    * with NOTE 72; step 2 note trig with LEN 9 and CTRL1 PB 63
    */
   lockedSteps?: boolean
+  /** T1 step 6 holds one of everything a brush acts on: a sample trig with a condition, two locks and a trig count, slide, swing and a recorder trig */
+  fullStep?: boolean
   /** Flex slot 1's file, instead of kick.wav */
   slot1Name?: string
 }
@@ -62,6 +64,12 @@ async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
       arp: six(), ctrl1: six(ctrl1), ctrl2: six(),
     })
     const seeded = (k: number, steps: any[]) => {
+      if (o.fullStep && k === 0) {
+        steps[5] = {
+          ...steps[5], trigger: true, trig_condition: 'Fill', plock_count: 2, trig_repeats: 1, slide: true, swing: true,
+          swing_trig: true, recorder: true, recorder_sources: ['INAB', 'INCD', 'SRC3'],
+        }
+      }
       if (!o.lockedSteps) return steps
       if (k === 0) {
         steps[0] = { ...steps[0], trigger: true, trig_condition: 'Fill', audio_plocks: audioLocks({ param1: 4, param2: 16 }, { vol: 100 }) }
@@ -739,6 +747,106 @@ test.describe('Patterns tab - trig brushes', () => {
     const preview = (await stepCell(page, 0).locator('.brush-preview').boundingBox())!
     const trig = (await stepCell(page, 0).locator('.indicator-trigger').boundingBox())!
     expect(preview.x >= trig.x + trig.width || trig.x >= preview.x + preview.width).toBe(true)
+  })
+
+  /** What a cell looks like: its border, its tint, its own opacity and its frame */
+  const look = (cell: Locator) => cell.evaluate((e) => {
+    const s = getComputedStyle(e)
+    const frame = s.outlineStyle === 'none' ? 'none' : `${s.outlineStyle} ${s.outlineColor} ${s.outlineWidth} ${s.outlineOffset}`
+    return { border: s.borderTopColor, tint: s.backgroundColor, opacity: s.opacity, frame }
+  })
+  const opacity = (mark: Locator) => mark.evaluate((e) => getComputedStyle(e).opacity)
+  const ORANGE = 'rgb(255, 102, 0)'
+  const RED = 'rgb(244, 67, 54)'
+
+  test('a brush under the pointer shows the step as the click would leave it, on a cell lit with its other one', async ({ page }) => {
+    await openPatterns(page)
+    await enterEditMode(page)
+    await brushButton(page, 'Trig').click()
+    for (const cell of [stepCell(page, 2), recCell(page, 2)]) {
+      await cell.hover()
+      await expect.poll(() => look(stepCell(page, 2))).toEqual({ border: ORANGE, tint: 'rgb(60, 38, 30)', opacity: '1', frame: 'none' })
+      await expect.poll(() => look(recCell(page, 2))).toEqual({ border: ORANGE, tint: 'rgb(35, 28, 27)', opacity: '1', frame: 'none' })
+      expect(await opacity(stepCell(page, 2).locator('.brush-preview'))).toBe('0.5')
+      await page.mouse.move(0, 0)
+    }
+    // A Rec brush: the R it places, with the sources lit in the palette
+    await palette(page).getByRole('button', { name: 'Rec 1-shot' }).click()
+    await palette(page).getByRole('button', { name: 'INAB' }).click()
+    await stepCell(page, 2).hover()
+    await expect(recCell(page, 2).locator('.brush-preview .indicator-recorder-oneshot')).toBeVisible()
+    await expect(recCell(page, 2).locator('.brush-preview')).toHaveText('RINCD SRC3')
+    await expect.poll(() => look(recCell(page, 2))).toEqual({ border: RED, tint: 'rgb(52, 31, 29)', opacity: '1', frame: 'none' })
+    await expect.poll(() => look(stepCell(page, 2))).toEqual({ border: ORANGE, tint: 'rgb(26, 26, 26)', opacity: '1', frame: 'none' })
+    // Slide places no trig: the step takes no trig's tint
+    await brushButton(page, 'Slide').click()
+    await stepCell(page, 2).hover()
+    await expect(stepCell(page, 2).locator('.brush-preview')).toBeVisible()
+    await expect.poll(async () => (await look(stepCell(page, 2))).tint).toBe('rgb(26, 26, 26)')
+  })
+
+  test('in a narrow window the recorder trig to place moves nothing', async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 800 })
+    await openPatterns(page)
+    await enterEditMode(page)
+    await brushButton(page, 'Rec').click()
+    await palette(page).getByRole('button', { name: 'INAB' }).click()
+    const top = async () => (await stepCell(page, 8).boundingBox())!.y
+    const before = await top()
+    await recCell(page, 2).hover()
+    const preview = recCell(page, 2).locator('.brush-preview')
+    await expect(preview).toBeVisible()
+    expect(await top()).toBe(before)
+    // Its sources do not fit: the R shows whole, they are cut
+    const [cell, r] = [(await recCell(page, 2).boundingBox())!, (await preview.locator('.indicator-recorder').boundingBox())!]
+    expect(r.x).toBeGreaterThanOrEqual(cell.x)
+  })
+
+  test('only what a click would take away fades', async ({ page }) => {
+    await openPatterns(page, { fullStep: true })
+    await enterEditMode(page)
+    const marks = async () => {
+      const at = (cell: Locator, name: string) => opacity(cell.locator(`.step-indicators .indicator-${name}`).first())
+      const out: Record<string, string> = { rec: await opacity(recCell(page, 5).locator('.rec-mark')) }
+      for (const name of ['trigger', 'plock-count', 'condition', 'slide', 'repeats', 'swing']) out[name] = await at(stepCell(page, 5), name)
+      return out
+    }
+    const all = { rec: '1', trigger: '1', 'plock-count': '1', condition: '1', slide: '1', repeats: '1', swing: '1' }
+    const gone = '0.25'
+    const cases: [string, Record<string, string>, string][] = [
+      ['Trig', { trigger: gone, 'plock-count': gone, condition: gone }, 'rgb(26, 26, 26)'],
+      ['Slide', { slide: gone }, 'rgb(60, 38, 30)'],
+      ['Swing', { swing: gone }, 'rgb(60, 38, 30)'],
+      ['Rec', { rec: gone }, 'rgb(60, 38, 30)'],
+      ['Erase', { rec: gone, trigger: gone, 'plock-count': gone, condition: gone, slide: gone }, 'rgb(26, 26, 26)'],
+    ]
+    for (const [name, faded, tint] of cases) {
+      await brushButton(page, name).click()
+      await stepCell(page, 5).hover()
+      await expect.poll(marks, name).toEqual({ ...all, ...faded })
+      await expect.poll(async () => (await look(stepCell(page, 5))).tint, name).toBe(tint)
+    }
+  })
+
+  test('a step clicked with a brush keeps its frame, and shows what it holds until the pointer leaves', async ({ page }) => {
+    await openPatterns(page)
+    await enterEditMode(page)
+    await brushButton(page, 'Trig').click()
+    await paint(page, stepCell(page, 0), trigEdit({ place: false }))
+    // The write has landed under the pointer (the mocked card still holds the trig): no word of the next click yet
+    await expect(stepCell(page, 0)).toHaveAttribute('data-brush', 'remove')
+    const frames = { step: `solid ${ORANGE} 3px 2px`, rec: `solid ${RED} 3px 2px` }
+    await expect.poll(() => look(stepCell(page, 0))).toEqual({ border: ORANGE, tint: 'rgb(60, 38, 30)', opacity: '1', frame: frames.step })
+    await expect.poll(() => look(recCell(page, 0))).toEqual({ border: ORANGE, tint: 'rgb(35, 28, 27)', opacity: '1', frame: frames.rec })
+    expect(await opacity(stepCell(page, 0).locator('.trig-mark'))).toBe('1')
+    // The step's other cell is the same step
+    await recCell(page, 0).hover()
+    expect(await opacity(stepCell(page, 0).locator('.trig-mark'))).toBe('1')
+    // Back on it, the next click shows, and the frame stays
+    await stepCell(page, 3).hover()
+    await stepCell(page, 0).hover()
+    await expect.poll(() => opacity(stepCell(page, 0).locator('.trig-mark'))).toBe('0.25')
+    expect((await look(stepCell(page, 0))).frame).toBe(frames.step)
   })
 
   test('the step under the pointer previews what the brush does', async ({ page }) => {

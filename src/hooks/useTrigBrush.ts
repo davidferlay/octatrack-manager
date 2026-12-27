@@ -18,7 +18,6 @@ interface CellProps {
   onPointerEnter?: () => void
   /** What a click here would do */
   'data-brush'?: BrushAction | 'none'
-  onPointerLeave?: () => void
   /** A released drag's write still landing here: the cell draws what it will hold */
   'data-pending'?: BrushAction
   /** Where the cell is, for the drag to mark it `data-painted` */
@@ -51,20 +50,39 @@ const sameGrid = (a: BrushGrid, b: BrushGrid) =>
 
 const gridKey = (g: BrushGrid) => `${g.bank}:${g.pattern}:${g.track}:${g.row}`
 
+/** The grids a brush's action shows on: its own, and for Erase both rows, as it clears both */
+const shownOn = (g: BrushGrid, brush: Brush) =>
+  brush === 'erase' ? [gridKey({ ...g, row: 'track' }), gridKey({ ...g, row: 'rec' })] : [gridKey(g)]
+
 // The drag marks its cells in the page itself: as React state, every painted step
 // re-rendered every grid shown (194 ms a step with 128 grids)
-function paint(grid: BrushGrid, steps: number[], action: BrushAction) {
-  for (const n of steps) {
-    document.querySelector(`[data-grid="${gridKey(grid)}"][data-step="${n}"]`)?.setAttribute('data-painted', action)
+function paint(grid: BrushGrid, brush: Brush, steps: number[], action: BrushAction) {
+  for (const key of shownOn(grid, brush)) for (const n of steps) {
+    const cell = document.querySelector(`[data-grid="${key}"][data-step="${n}"]`)
+    cell?.setAttribute('data-painted', action)
+    // Clicked: no preview of the next click until the pointer has left the step (hoverStep)
+    cell?.setAttribute('data-done', '')
   }
 }
 
-const unpaint = () => document.querySelectorAll('[data-painted]').forEach((el) => el.removeAttribute('data-painted'))
+const unmark = (name: 'data-painted' | 'data-done') =>
+  document.querySelectorAll(`[${name}]`).forEach((el) => el.removeAttribute(name))
 
-// The other cell of a step under the pointer lights up the brush's own cell, as its hover would
-const hover = (grid: BrushGrid, n: number, on: boolean) =>
-  document.querySelector(`[data-grid="${gridKey(grid)}"][data-step="${n}"]`)?.toggleAttribute('data-hover', on)
-const unhover = () => document.querySelectorAll('[data-hover]').forEach((el) => el.removeAttribute('data-hover'))
+/**
+ * The pointer is on a cell of `grid`, or has left it (null): both cells of that step, the
+ * recorder trig's and the track trig's, take the hover together. Marked in the page, as
+ * the drag is.
+ */
+export function hoverStep(grid: Element, under: Element | null) {
+  const step = under?.closest('[data-step]')?.getAttribute('data-step')
+  grid.querySelectorAll('[data-step]').forEach((cell) => {
+    if (cell.getAttribute('data-step') === step) cell.setAttribute('data-hover', '')
+    else {
+      cell.removeAttribute('data-hover')
+      cell.removeAttribute('data-done')
+    }
+  })
+}
 
 /**
  * The palette's brush and sources, and painting with them: a press on a step starts a
@@ -88,7 +106,7 @@ export function useTrigBrush({ isEditMode, onEdit, onSelectRange, busy = () => f
   const dragRef = useRef<Drag | null>(null)
   const setDrag = useCallback((d: Drag | null) => {
     dragRef.current = d
-    if (!d) unpaint()
+    if (!d) unmark('data-painted')
   }, [])
   const onEditRef = useRef(onEdit)
   onEditRef.current = onEdit
@@ -101,7 +119,7 @@ export function useTrigBrush({ isEditMode, onEdit, onSelectRange, busy = () => f
   // Another brush, or none, ends the drag unwritten
   const setBrush = useCallback((b: Brush) => {
     setDrag(null)
-    unhover()
+    unmark('data-done')
     setBrushState(b)
   }, [setDrag])
 
@@ -131,7 +149,7 @@ export function useTrigBrush({ isEditMode, onEdit, onSelectRange, busy = () => f
       const d = dragRef.current
       if (!d) return
       setDrag(null)
-      const keys = d.steps.map((n) => `${gridKey(d.grid)}:${n}`)
+      const keys = shownOn(d.grid, d.brush).flatMap((key) => d.steps.map((n) => `${key}:${n}`))
       const mark = (on: boolean) => setPending((prev) => {
         const next = new Map(prev)
         keys.forEach((k) => (on ? next.set(k, d.action) : next.delete(k)))
@@ -198,7 +216,7 @@ export function useTrigBrush({ isEditMode, onEdit, onSelectRange, busy = () => f
       if (e.button !== 0 || !action) return
       e.preventDefault()
       setDrag({ grid: own, brush, sources, action, steps: [step.step] })
-      paint(own, [step.step], action)
+      paint(own, brush, [step.step], action)
     }
     const enter = () => {
       const d = dragRef.current
@@ -217,15 +235,11 @@ export function useTrigBrush({ isEditMode, onEdit, onSelectRange, busy = () => f
       const added = [...between, step.step].filter((n) => !d.steps.includes(n))
       if (!added.length) return
       setDrag({ ...d, steps: [...d.steps, ...added] })
-      paint(own, added, d.action)
+      paint(own, brush, added, d.action)
     }
     if (own !== grid) {
       if (!action) return {}
-      return {
-        onPointerDown: press,
-        onPointerEnter: () => { hover(own, step.step, true); enter() },
-        onPointerLeave: () => hover(own, step.step, false),
-      }
+      return { onPointerDown: press, onPointerEnter: enter }
     }
     if (!action) return { 'data-brush': 'none' }
     return {

@@ -4215,9 +4215,9 @@ button.tempo-source-box {
   overflow: hidden;
 }
 
-/* [data-pair-hover]: the pointer is on this cell or on the step's other one (All) */
+/* [data-hover]: the pointer is on this cell or on the step's other one (All) */
 .pattern-step:hover,
-.pattern-step[data-pair-hover] {
+.pattern-step[data-hover] {
   background-color: var(--elektron-dark-gray);
   border-color: var(--elektron-orange);
   transform: scale(1.05);
@@ -4456,11 +4456,11 @@ button.tempo-source-box {
 }
 
 /* A step's two cells grow as one: both from the middle of the 2px between them */
-.pattern-step[data-pair] {
+.with-rec .pattern-step {
   transform-origin: 50% -1px;
 }
 
-.pattern-step.rec-step[data-pair] {
+.with-rec .pattern-step.rec-step {
   transform-origin: 50% calc(100% + 1px);
 }
 
@@ -8229,28 +8229,10 @@ th.col-drag-over {
   cursor: not-allowed !important;
 }
 
-/* [data-hover]: the pointer is on the step's other cell, which passes the press on here */
-.pattern-step[data-brush="place"]:hover,
-.pattern-step[data-brush="place"][data-hover],
-.pattern-step[data-painted="place"],
-.pattern-step[data-pending="place"] {
-  outline: 2px dashed #f59e0b;
-  outline-offset: -2px;
-}
-
-.pattern-step[data-brush="remove"]:hover,
-.pattern-step[data-brush="remove"][data-hover],
-.pattern-step[data-painted="remove"],
-.pattern-step[data-pending="remove"] {
-  outline: 2px dashed rgba(245, 158, 11, 0.5);
-  outline-offset: -2px;
-  opacity: 0.4;
-}
-
-.pattern-step[data-painted],
-.pattern-step[data-pending] {
-  outline-style: solid;
-}
+/* What a click with the brush leaves, drawn on the cell it acts on: under the pointer
+   ([data-hover]), along a drag ([data-painted]) and until its write lands ([data-pending]).
+   A step just clicked ([data-done]) shows what it holds until the pointer leaves it.
+   No outline here: that is the selection's frame */
 
 /* The trig a click places, among the step's indicators: faint under the pointer, drawn
    in full once painted and until its write lands (about a second in a dev build) */
@@ -8259,10 +8241,9 @@ th.col-drag-over {
   pointer-events: none;
 }
 
-.pattern-step:hover .brush-preview,
-.pattern-step[data-hover] .brush-preview {
+.pattern-step[data-hover]:not([data-done]) .brush-preview {
   display: inline-flex;
-  opacity: 0.35;
+  opacity: 0.5;
 }
 
 .pattern-step[data-painted] .brush-preview,
@@ -8271,16 +8252,75 @@ th.col-drag-over {
   opacity: 1;
 }
 
-/* A main trig previewed takes the place of the one it replaces (.brush-replaces: the
-   cell's preview is a main trig; .trig-mark: the step's own main trig) */
-.pattern-step.brush-replaces:hover .trig-mark,
-.pattern-step.brush-replaces[data-hover] .trig-mark,
+/* A recorder trig's sources stay on its line, cut when the cell is narrow: on a second
+   one they would make the row taller, and move the grid under the pointer */
+.track-grid .rec-step .step-indicators,
+.rec-step .brush-preview {
+  max-width: 100%;
+}
+
+.rec-step .brush-preview {
+  white-space: nowrap;
+}
+
+/* .brush-replaces: a main or a recorder trig goes in, so the cell takes the look of
+   .has-trig, and a main trig already there (.trig-mark) makes room */
+.pattern-step.brush-replaces[data-hover]:not([data-done]),
+.pattern-step.brush-replaces[data-painted],
+.pattern-step.brush-replaces[data-pending] {
+  background-color: #3c261e;
+  border-color: var(--elektron-orange);
+}
+
+.pattern-step.rec-step.brush-replaces[data-hover]:not([data-done]),
+.pattern-step.rec-step.brush-replaces[data-painted],
+.pattern-step.rec-step.brush-replaces[data-pending] {
+  background-color: #341f1d;
+  border-color: #f44336;
+}
+
+.pattern-step.brush-replaces[data-hover]:not([data-done]) .trig-mark,
 .pattern-step.brush-replaces[data-painted] .trig-mark,
 .pattern-step.brush-replaces[data-pending] .trig-mark {
   display: none;
 }
 
+/* .brush-clears: the trig goes, and the look of .has-trig with it */
+.pattern-step.has-trig.brush-clears[data-painted],
+.pattern-step.has-trig.brush-clears[data-pending] {
+  background-color: var(--elektron-black);
+  border-color: var(--elektron-border-gray);
+}
+
+.pattern-step.has-trig.brush-clears[data-hover]:not([data-done]),
+.pattern-step.has-trig.brush-clears[data-painted][data-hover],
+.pattern-step.has-trig.brush-clears[data-pending][data-hover] {
+  background-color: var(--elektron-dark-gray);
+  border-color: var(--elektron-orange);
+}
+
+.pattern-step.rec-step.has-trig.brush-clears[data-hover]:not([data-done]),
+.pattern-step.rec-step.has-trig.brush-clears[data-painted],
+.pattern-step.rec-step.has-trig.brush-clears[data-pending] {
+  background-color: #231c1b;
+}
+
+.pattern-step[data-brush="remove"][data-hover]:not([data-done]),
+.pattern-step[data-painted="remove"],
+.pattern-step[data-pending="remove"] {
+  --going: 0.25;
+}
+
+/* Only what the click takes away fades. A main trig goes with its locks and condition;
+   the device keeps swing, slide (but for Erase), trig count and micro-timing */
+.brush-clears .step-indicators > :not(.indicator-swing):not(.indicator-slide):not(.indicator-repeats):not(.indicator-timing),
+.brush-erase .step-indicators > .indicator-slide,
+.brush-slide .step-indicators > .indicator-slide,
+.brush-swing .step-indicators > .indicator-swing:not(.dim) {
+  opacity: var(--going, 1);
+}
+
 /* A swing trig stored while the track's swing is 50, shown with the Swing brush only */
 .indicator-swing.dim {
-  opacity: 0.35;
+  opacity: var(--going, 0.35);
 }

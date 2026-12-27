@@ -163,19 +163,27 @@ describe('useTrigBrush', () => {
     expect(onEdit).not.toHaveBeenCalled()
   })
 
+  it('Erase, which clears both cells of a step, marks both until its write lands', async () => {
+    const { hook } = setup()
+    const REC: BrushGrid = { ...A, row: 'rec' }
+    const cells = [mount({ 'data-grid': '0:0:2:track', 'data-step': 0 }), mount({ 'data-grid': '0:0:2:rec', 'data-step': 0 })]
+    act(() => hook.result.current.setBrush('erase'))
+    act(() => hook.result.current.cellProps(A, step(0, { trigger: true })).onPointerDown!(down()))
+    expect(cells.map((c) => c.getAttribute('data-painted'))).toEqual(['remove', 'remove'])
+    release()
+    expect([A, REC].map((g) => hook.result.current.cellProps(g, step(0))['data-pending'])).toEqual(['remove', 'remove'])
+    cells.forEach((c) => c.remove())
+  })
+
   it("the other cell of a step acts on the brush's own cell, which alone shows it", () => {
     const { hook, onEdit } = setup()
     const REC: BrushGrid = { ...A, row: 'rec' }
     const target = mount({ 'data-grid': '0:0:2:rec', 'data-step': 0 })
     act(() => hook.result.current.setBrush('rec'))
-    // The track cell takes the press but shows nothing; the rec cell lights up and shows the trig
+    // The track cell takes the press but shows nothing; the rec cell shows the trig
     const other = hook.result.current.cellProps(A, step(0))
     expect(other['data-brush']).toBeUndefined()
     expect(hook.result.current.cellProps(REC, step(0))['data-brush']).toBe('place')
-    act(() => other.onPointerEnter!())
-    expect(target.hasAttribute('data-hover')).toBe(true)
-    act(() => other.onPointerLeave!())
-    expect(target.hasAttribute('data-hover')).toBe(false)
     act(() => hook.result.current.cellProps(A, step(0)).onPointerDown!(down()))
     expect(target.getAttribute('data-painted')).toBe('place')
     release()
