@@ -15,7 +15,10 @@ const NO_NOTE = 64
 const CHORD: Record<number, [number, number]> = { 3: [4, -5], 4: [7, -8], 5: [12, -12] }
 
 const clamp = (n: number) => Math.max(0, Math.min(127, n))
-const BLACK = new Set([1, 3, 6, 8, 10])
+const isBlack = (n: number) => [1, 3, 6, 8, 10].includes(n % 12)
+/** A key's place, in semitones: a black one on its own, a white one down to the middle of the black ones beside it */
+const keyStyle = (n: number) => (isBlack(n) ? { left: `${(n / 128) * 100}%` }
+  : { flexGrow: 1 + (n > 0 && isBlack(n - 1) ? 0.5 : 0) + (n < 127 && isBlack(n + 1) ? 0.5 : 0) })
 // Where note n sits along a slider, as in Move to slot: the thumb's centre travels from half a
 // thumb in from each end. The keys are as wide as its steps, so every thumb is under its key.
 const along = (n: number) => `calc(11px + (100% - 22px) * ${n / 127})`
@@ -165,7 +168,7 @@ export function NotesModal({ steps, track, focus, onApply, onClose }: {
               {Array.from({ length: 128 }, (_, n) => (
                 <span
                   key={n} data-note={noteName(n)} title={`${noteName(n)}: click to set ${current.label}`}
-                  className={`notes-key${BLACK.has(n % 12) ? ' black' : ''}${lit.has(n) ? ' lit' : ''}`}
+                  className={`notes-key${isBlack(n) ? ' black' : ''}${lit.has(n) ? ' lit' : ''}`} style={keyStyle(n)}
                   onClick={() => setNote(current, n)}
                 />
               ))}

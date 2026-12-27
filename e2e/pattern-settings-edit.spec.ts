@@ -1262,6 +1262,30 @@ test.describe('Patterns tab - step editing', () => {
     await expect(dialog).toHaveCount(0)
   })
 
+  test('a key of the notes window fills its whole shape: a white one down to its neighbours, below the black ones', async ({ page }) => {
+    await openEditor(page)
+    await page.locator('#patterns-track-select').selectOption('8')
+    await stepCell(page, 0).click()
+    await panel(page).getByRole('slider', { name: 'NOTE', exact: true }).click()
+    const { edges, at } = await page.locator('.notes-keys').evaluate((keys) => {
+      const box = keys.getBoundingClientRect()
+      const semitone = box.width / 128
+      const all = [...keys.children] as HTMLElement[]
+      return {
+        // How far each white key ends from the middle of the black key after it, or from the next white one, in semitones
+        edges: all.slice(0, -1).flatMap((key, n) => (key.classList.contains('black') ? []
+          : [Math.abs((key.getBoundingClientRect().right - box.left) / semitone - n - (all[n + 1].classList.contains('black') ? 1.5 : 1))])),
+        // The key under a point: semitones along the keyboard, then how far down it
+        at: [[62, 0.2], [61, 0.2], [63, 0.2], [61.4, 0.9], [62.6, 0.9], [60.6, 0.9], [63.4, 0.9], [64.1, 0.9], [64.9, 0.9], [127, 0.9]].map(([n, down]) =>
+          (document.elementFromPoint(box.left + (n + 0.5) * semitone, box.top + box.height * down) as HTMLElement).dataset.note),
+      }
+    })
+    expect(edges).toHaveLength(74)
+    expect(Math.max(...edges)).toBeLessThan(0.1)
+    // D4 between its black keys, then below them as far as their middles; E4 and F4 side by side; the last key
+    expect(at).toEqual(['D4', 'C#4', 'D#4', 'D4', 'D4', 'C4', 'E4', 'E4', 'F4', 'G9'])
+  })
+
   test('an extra note unlinked from NOTE keeps its pitch, a linked one its distance', async ({ page }) => {
     await openEditor(page)
     await page.locator('#patterns-track-select').selectOption('8')

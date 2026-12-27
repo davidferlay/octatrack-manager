@@ -3357,7 +3357,8 @@ button.tempo-source-box {
   margin: 0 8.75rem 0.5rem 7.5rem;
 }
 
-/* Each key centred under its note's thumb: they overhang its travel by half a step each side */
+/* Black keys, and white ones between them, centred under their note's thumb: they overhang its
+   travel by half a step each side */
 .notes-keys {
   position: absolute;
   top: 0;
@@ -3365,45 +3366,39 @@ button.tempo-source-box {
   right: calc(11px - (100% - 22px) / 254);
   height: 44px;
   display: flex;
-  border-radius: 0 0 2px 2px;
-  overflow: hidden;
-  background-color: #d8d8d8;
   cursor: pointer;
 }
 
+/* A white key at its full width: the black ones lie over it, so what is left is its shape */
 .notes-key {
-  flex: 1;
+  flex: 1 1 0;
   box-sizing: border-box;
+  min-width: 0;
+  border-right: 1px solid var(--elektron-dark-gray);
+  border-radius: 0 0 3px 3px;
+  background-color: #5c5c5c;
+  background-clip: padding-box;
+  transition: background-color 0.12s;
 }
 
-/* Two white keys side by side: B-C and E-F */
-.notes-key:nth-child(12n + 1),
-.notes-key:nth-child(12n + 6) {
-  border-left: 1px solid #8a8a8a;
-}
-
-/* A black key, and below it the line between the two white ones it sits on */
 .notes-key.black {
-  background-image: linear-gradient(#1a1a1a, #1a1a1a), linear-gradient(#8a8a8a, #8a8a8a);
-  background-position: top, center;
-  background-size: 100% 62%, 1px 100%;
-  background-repeat: no-repeat;
+  position: absolute;
+  top: 0;
+  width: calc(100% / 128);
+  height: 60%;
+  border: 0;
+  border-radius: 0 0 2px 2px;
+  background-color: #0f0f0f;
+  /* The gap the white keys have between them */
+  box-shadow: 0 0 0 1px var(--elektron-dark-gray);
 }
 
-.notes-key:not(.black):hover {
+.notes-key:hover {
   background-color: #ffb066;
 }
 
-.notes-key.black:hover {
-  background-image: linear-gradient(#ffb066, #ffb066), linear-gradient(#8a8a8a, #8a8a8a);
-}
-
-.notes-key.lit:not(.black) {
+.notes-key.lit {
   background-color: var(--elektron-orange);
-}
-
-.notes-key.black.lit {
-  background-image: linear-gradient(var(--elektron-orange), var(--elektron-orange)), linear-gradient(#8a8a8a, #8a8a8a);
 }
 
 .notes-octave {
