@@ -304,6 +304,34 @@ test.describe('Patterns tab - pattern settings', () => {
     expect(await backgrounds()).toEqual(['rgb(10, 10, 10)'])
   })
 
+  test('YES, NO and a held INF read in the colour of the other values, an INF not held in grey', async ({ page }) => {
+    const color = (text: string) => block(page).getByText(text, { exact: true }).evaluate((e) => getComputedStyle(e).color)
+    const GREY = 'rgb(102, 102, 102)'
+    // Chain on the project's setting, NORMAL: INF is disabled
+    await openPatterns(page, { firstEditDelayMs: 1500 })
+    const value = await color('NORMAL')
+    expect(value).not.toBe(GREY)
+    for (const edit of [false, true]) {
+      if (edit) await enterEditMode(page)
+      expect(await color('YES')).toBe(value)
+      expect(await color('INF')).toBe(GREY)
+    }
+    // Its own chain value: NO, shown as soon as it is clicked
+    await block(page).getByLabel('Use project chain').click({ force: true })
+    expect(await color('NO')).toBe(value)
+  })
+
+  test('INF held in PER TRACK reads in the colour of the other values, and in grey once switched off', async ({ page }) => {
+    const inf = () => block(page).getByText('INF', { exact: true })
+    await openPatterns(page, { perTrackFree: true, firstEditDelayMs: 1500 })
+    const value = await block(page).getByText('PER TRACK', { exact: true }).evaluate((e) => getComputedStyle(e).color)
+    await expect(inf()).toHaveCSS('color', value)
+    await enterEditMode(page)
+    await expect(inf()).toHaveCSS('color', value)
+    await block(page).getByLabel('Master length INF').click({ force: true })
+    await expect(inf()).toHaveCSS('color', 'rgb(102, 102, 102)', { timeout: 1000 })
+  })
+
   test('the scale mode moves no field of the block, nor any badge the header had', async ({ page }) => {
     const other = await page.context().newPage()
     const places = async (p: Page, perTrackFree: boolean) => {

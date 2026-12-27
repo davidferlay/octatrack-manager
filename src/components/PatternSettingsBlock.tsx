@@ -298,7 +298,7 @@ function Toggle({ label, on, text, isEditMode, onChange }: {
     if (n !== v.current()) v.step(n)
   } : null, '.setting-value')
   const lit = v.shown === 1
-  const className = `setting-value setting-toggle${lit ? ' on' : ''}`
+  const className = `setting-value setting-toggle${lit ? ' on' : ''}${text ? ' one-word' : ''}`
   const shownText = text ?? (lit ? 'YES' : 'NO')
   if (!isEditMode) return <Value chars={CHARS.yesNo} className={className}>{shownText}</Value>
   return (

@@ -2186,6 +2186,13 @@ button.setting-value {
   color: var(--elektron-orange);
 }
 
+/* In the settings block they read as the other values; only INF, the same word on or off, is
+   dimmed when off */
+.setting-field .setting-toggle.on,
+.setting-field .setting-toggle:not(.one-word) {
+  color: var(--elektron-text-primary);
+}
+
 .setting-toggle input {
   position: absolute;
   inset: 0;
