@@ -304,6 +304,34 @@ test.describe('Patterns tab - pattern settings', () => {
     expect(await backgrounds()).toEqual(['rgb(10, 10, 10)'])
   })
 
+  test('the scale mode moves no field of the block, nor any badge the header had', async ({ page }) => {
+    const other = await page.context().newPage()
+    const places = async (p: Page, perTrackFree: boolean) => {
+      await p.setViewportSize({ width: 1300, height: 830 })
+      await openPatterns(p, { perTrackFree })
+      const read = () => p.evaluate(() => {
+        const at = (e: Element) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((n) => Math.round(n)) }
+        const all = (s: string) => [...document.querySelectorAll(s)]
+        return {
+          fields: all('.pattern-settings-block[data-pattern="0"] .setting-field').map(at),
+          badges: all('.pattern-header')[0].querySelectorAll('.track-setting').length,
+          first: [...all('.pattern-header')[0].querySelectorAll('.track-setting')].slice(0, 6).map(at),
+        }
+      })
+      const view = await read()
+      await enterEditMode(p)
+      return { view, edit: await read() }
+    }
+    const [normal, perTrack] = [await places(page, false), await places(other, true)]
+    for (const mode of ['view', 'edit'] as const) {
+      expect([normal[mode].badges, perTrack[mode].badges]).toEqual([6, 8])
+      expect(normal[mode].fields).toHaveLength(7)
+      expect(perTrack[mode].fields, mode).toEqual(normal[mode].fields)
+      expect(perTrack[mode].first, mode).toEqual(normal[mode].first)
+    }
+    await other.close()
+  })
+
   test('the longest card header holds on one line in the default window', async ({ page }) => {
     // 1300 px, less a scrollbar. PER TRACK and playing free show every setting
     await page.setViewportSize({ width: 1280, height: 830 })

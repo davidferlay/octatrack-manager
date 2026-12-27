@@ -2093,6 +2093,15 @@ button.pattern-part {
   white-space: nowrap;
 }
 
+/* The longer label a field takes in PER TRACK, unseen: the field has its width in both scale modes */
+.setting-label[data-room]::after {
+  content: attr(data-room);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
 .setting-value {
   box-sizing: border-box;
   display: inline-flex;

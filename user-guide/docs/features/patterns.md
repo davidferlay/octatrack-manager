@@ -133,7 +133,7 @@ The block shows:
 
 - The Part the pattern is linked to, as "→ Part N"; hover it for the Part's name. In Edit mode a click on it picks another Part
 - Scale mode: NORMAL or PER TRACK
-- Length and Speed: In NORMAL scale mode, the length in steps and the speed multiplier. In PER TRACK scale mode they become Master length and Master speed. Master length is a step count with an INF box next to it; while INF is lit, the step count reads a dimmed "-"
+- Length and Speed: In NORMAL scale mode, the length in steps and the speed multiplier. In PER TRACK scale mode they become Master length and Master speed. Master length is a step count with an INF box next to it; while INF is lit, the step count reads a dimmed "-". In NORMAL the INF box is disabled
 - Tempo: The pattern's own tempo, shown cut to one decimal as the device shows it. The icon next to it shows which tempo plays: a folder while the project is in PROJECT tempo mode, where the pattern keeps its tempo but plays at the project's, and a step grid in PATTERN tempo mode. Hovering the tempo or the icon says which one is in use
 - Use prj set and Chain after: YES when the pattern follows the project's CHAIN AFTER setting, its own Chain after value then reads a dimmed "-"; NO with the pattern's own Chain after value
 

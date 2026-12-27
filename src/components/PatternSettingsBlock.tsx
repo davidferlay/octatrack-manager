@@ -408,9 +408,10 @@ export function PatternSettingsBlock({
   const partText = (n: number) => `→ Part ${n + 1}`
   const partTitle = `This pattern uses ${partOptions[raw.part]?.text ?? `Part ${raw.part + 1}`}`
 
-  const field = (label: string, control: ReactNode, title?: string) => (
+  /** `room`: the label it takes in PER TRACK, whose width it keeps in NORMAL */
+  const field = (label: string, control: ReactNode, title?: string, room?: string) => (
     <div className="setting-field" title={title}>
-      <span className="setting-label">{label}</span>
+      <span className="setting-label" data-room={room}>{label}</span>
       <div className="setting-controls">{control}</div>
     </div>
   )
@@ -420,10 +421,17 @@ export function PatternSettingsBlock({
   const speedCode = perTrack ? raw.master_scale_per_track : raw.master_scale
 
   const lengthControl = !perTrack
-    ? (isEditMode
-      ? <NumberField label="Length" chars={CHARS.length} value={raw.master_len} format={asText}
-          parse={lengthParse} onCommit={(steps) => onEdit({ kind: 'length', steps })} />
-      : <Value chars={CHARS.length}>{raw.master_len}</Value>)
+    ? (
+      <>
+        {isEditMode
+          ? <NumberField label="Length" chars={CHARS.length} value={raw.master_len} format={asText}
+              parse={lengthParse} onCommit={(steps) => onEdit({ kind: 'length', steps })} />
+          : <Value chars={CHARS.length}>{raw.master_len}</Value>}
+        {/* PER TRACK's INF box, disabled rather than gone, so the scale mode moves no field */}
+        <span className="setting-value setting-na" style={boxWidth(CHARS.yesNo)} aria-disabled="true"
+          title="Only for the Master length of PER TRACK scale mode">INF</span>
+      </>
+    )
     : (
       <>
         {isEditMode
@@ -459,10 +467,10 @@ export function PatternSettingsBlock({
                 options={[{ value: 0, text: 'NORMAL' }, { value: 1, text: 'PER TRACK' }]}
                 onChange={(m) => onEdit({ kind: 'scale_mode', per_track: m === 1 })} />
             : <Value chars={CHARS.scaleMode}>{perTrack ? 'PER TRACK' : 'NORMAL'}</Value>)}
-          {field(lengthLabel, lengthControl)}
+          {field(lengthLabel, lengthControl, undefined, 'Master length')}
           {field(speedLabel, isEditMode
             ? <Select label={speedLabel} icon="fa-gauge-high" chars={CHARS.speed} value={speedCode} options={speedOptions} onChange={speedEdit} />
-            : <Value chars={CHARS.speed}>{SPEED_LABELS[speedCode] ?? String(speedCode)}</Value>)}
+            : <Value chars={CHARS.speed}>{SPEED_LABELS[speedCode] ?? String(speedCode)}</Value>, undefined, 'Master speed')}
           {field('Tempo', (
             <>
               {isEditMode

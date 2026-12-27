@@ -411,6 +411,18 @@ describe('PatternSettingsBlock', () => {
     })
   })
 
+  it('NORMAL keeps INF in view, disabled, and says why on hover', () => {
+    for (const edit of [false, true]) {
+      const { view } = setup(makePattern(), { edit })
+      const inf = screen.getByText('INF')
+      expect(inf).toHaveClass('setting-na')
+      expect(inf).toHaveAttribute('aria-disabled', 'true')
+      expect(inf).toHaveAttribute('title', 'Only for the Master length of PER TRACK scale mode')
+      expect(screen.queryByLabelText('Master length INF')).toBeNull()
+      view.unmount()
+    }
+  })
+
   it('NORMAL has no Len and Speed columns', () => {
     setup(makePattern())
     expect(screen.queryByLabelText('Len T1')).toBeNull()
@@ -420,8 +432,7 @@ describe('PatternSettingsBlock', () => {
   it('dims the free-play settings while Plays free is off', async () => {
     const off = setup(makePattern({}, { plays_free: false }))
     expect(screen.queryByLabelText('Trig quant T1')).toBeNull()
-    expect(off.view.container.querySelectorAll('.setting-na')).toHaveLength(3)
-    expect(off.view.container.querySelector('.setting-na')).toHaveTextContent('-')
+    expect([...off.view.container.querySelectorAll('.track-setting .setting-na')].map((e) => e.textContent)).toEqual(['-', '-', '-'])
     off.view.unmount()
     const on = setup(makePattern({}, { plays_free: true }))
     await pick(on.user, 'Trig quant T1', 'DIRECT')
@@ -450,7 +461,7 @@ describe('PatternSettingsBlock', () => {
     const box = screen.getByLabelText('Use project chain')
     expect(box).toBeChecked()
     expect(screen.queryByLabelText('Chain after')).toBeNull()
-    expect(used.view.container.querySelector('.setting-na')).toHaveTextContent('-')
+    expect(screen.getByText('Chain after').closest('.setting-field')!.querySelector('.setting-na')).toHaveTextContent('-')
     await used.user.click(box)
     expect(used.onEdit).toHaveBeenCalledWith({ kind: 'chain', value: 0 })
     used.view.unmount()
