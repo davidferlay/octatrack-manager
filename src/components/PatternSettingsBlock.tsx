@@ -309,6 +309,25 @@ function Toggle({ label, on, text, isEditMode, onChange }: {
   )
 }
 
+/** What each field does, on hover: worded after the manual (OS 1.40C), 12.10.3, 12.11 and 12.15 */
+const HELP = {
+  scaleMode: 'NORMAL: all tracks share one length and speed\nPER TRACK: each track has its own',
+  length: 'Number of steps in the pattern, for all its tracks',
+  masterLength: 'How many steps play before all tracks restart\nINF: the tracks loop without restarting, and another pattern can only be chained with a Chain after length',
+  speed: 'Playback speed of the pattern, as a multiple of the tempo',
+  masterSpeed: "Overall time signature of the pattern, which affects the MIDI clock sent out\nIndependent of each track's Speed",
+  useProjectChain: "YES: follows the project's CHAIN AFTER setting\nNO: the pattern has its own Chain after",
+  chainAfter: "How long the pattern plays before a cued pattern starts\nPLEN: the pattern's length, or its Master length in PER TRACK",
+  swing: "How much swing the track's swing trigs get\n50: no swing",
+  startSilent: "What the same track of the previous pattern does when this pattern starts with another Part\nAUTO: follows the project's SILENCE TRACKS setting\nNO: sounds on until this track's first trig\nYES: goes into its release at once",
+  playsFree: 'YES: [PLAY] does not start the track, it is triggered by hand',
+  oneshotTrack: 'YES: once started, the track stops at the end of its length\nNO: it loops',
+  trigMode: "What the track's [TRIG] key does\nONE: starts the track, then restarts it\nONE2: starts the track, then stops it\nHOLD: plays the track while held",
+  trigQuant: "When the track starts and stops once triggered, while the sequencer plays\nDIRECT: starts at once\nTR.LEN: in step with the track's length\n1/16 to 256/16: in step with that many steps",
+  trackLength: 'Number of steps in this track',
+  trackSpeed: 'Playback speed of this track, as a multiple of the tempo',
+}
+
 const speedOptions = SPEED_LABELS.map((text, i) => ({ value: i, text }))
 /** AUTO, NO (plays from the start), YES (silent until triggered) */
 const START_SILENT_ICONS: Record<number, string> = { 255: 'fa-wand-magic-sparkles', 0: 'fa-volume-high', 1: 'fa-volume-xmark' }
@@ -336,37 +355,38 @@ export function TrackSettings({ pattern, track: t, isEditMode, onEdit }: {
   const s = track.raw_settings
   const name = t < 8 ? `T${t + 1}` : `M${t - 7}`
   const on = free ?? s.plays_free
-  const field = (label: string, control: ReactNode) => (
-    <div className="track-setting">
+  const freeOnly = on ? '' : '\nOnly applies while Plays free is YES'
+  const field = (label: string, title: string, control: ReactNode) => (
+    <div className="track-setting" title={title}>
       <span className="setting-label">{label}</span>
       {control}
     </div>
   )
   return (
     <Fresh.Provider value={pattern}>
-      {field('Swing', isEditMode
+      {field('Swing', HELP.swing, isEditMode
         ? <NumberField label={`Swing ${name}`} chars={CHARS.steps} value={s.swing + 50}
             format={asText} parse={swingParse} onCommit={(n) => onEdit({ kind: 'swing', track: t, amount: n - 50 })} />
         : <Value chars={CHARS.steps}>{s.swing + 50}</Value>)}
-      {field('Start silent', isEditMode
+      {field('Start silent', HELP.startSilent, isEditMode
         ? <Select label={`Start silent ${name}`} icon="fa-volume-xmark" chars={CHARS.startSilent} value={s.start_silent}
             options={START_SILENT_OPTIONS.map((o) => ({ value: o.code, text: o.label, icon: START_SILENT_ICONS[o.code] }))}
             onChange={(value) => onEdit({ kind: 'start_silent', track: t, value })} />
         : <Value chars={CHARS.startSilent}>
             {START_SILENT_OPTIONS.find((o) => o.code === s.start_silent)?.label ?? s.start_silent}
           </Value>)}
-      {field('Plays free', <Toggle label={`Plays free ${name}`} on={on} isEditMode={isEditMode}
+      {field('Plays free', HELP.playsFree, <Toggle label={`Plays free ${name}`} on={on} isEditMode={isEditMode}
         onChange={(v) => { setFree(v); onEdit({ kind: 'plays_free', track: t, on: v }) }} />)}
-      {field('1-shot trk', !on ? na(CHARS.yesNo) : (
+      {field('1-shot trk', HELP.oneshotTrack + freeOnly, !on ? na(CHARS.yesNo) : (
         <Toggle label={`1-shot trk ${name}`} on={s.oneshot_trk} isEditMode={isEditMode}
           onChange={(v) => onEdit({ kind: 'oneshot_track', track: t, on: v })} />
       ))}
-      {field('Trig mode', !on ? na(CHARS.trigMode) : isEditMode
+      {field('Trig mode', HELP.trigMode + freeOnly, !on ? na(CHARS.trigMode) : isEditMode
         ? <Select label={`Trig mode ${name}`} icon="fa-bolt" chars={CHARS.trigMode} value={s.trig_mode}
             options={TRIG_MODE_LABELS.map((text, i) => ({ value: i, text }))}
             onChange={(mode) => onEdit({ kind: 'trig_mode', track: t, mode })} />
         : <Value chars={CHARS.trigMode}>{TRIG_MODE_LABELS[s.trig_mode] ?? s.trig_mode}</Value>)}
-      {field('Trig quant', !on ? na(CHARS.trigQuant) : isEditMode
+      {field('Trig quant', HELP.trigQuant + freeOnly, !on ? na(CHARS.trigQuant) : isEditMode
         ? <Select label={`Trig quant ${name}`} icon="fa-magnet" chars={CHARS.trigQuant} value={s.trig_quant}
             options={TRIG_QUANT_OPTIONS.map((o) => ({ value: o.code, text: o.label, group: o.code <= 16 && o.code > 0 ? 'Steps' : undefined }))}
             columns={4}
@@ -377,11 +397,11 @@ export function TrackSettings({ pattern, track: t, isEditMode, onEdit }: {
       {/* Last, so switching the scale mode moves none of the others */}
       {pattern.raw_settings.scale_mode === 1 && (
         <>
-          {field('Len', isEditMode
+          {field('Len', HELP.trackLength, isEditMode
             ? <NumberField label={`Len ${name}`} chars={CHARS.steps} value={s.per_track_len}
                 format={asText} parse={lengthParse} onCommit={(steps) => onEdit({ kind: 'track_length', track: t, steps })} />
             : <Value chars={CHARS.steps}>{s.per_track_len}</Value>)}
-          {field('Speed', isEditMode
+          {field('Speed', HELP.trackSpeed, isEditMode
             ? <Select label={`Speed ${name}`} icon="fa-gauge-high" chars={CHARS.speed} value={s.per_track_scale} options={speedOptions}
                 onChange={(scale) => onEdit({ kind: 'track_speed', track: t, scale })} />
             : <Value chars={CHARS.speed}>{SPEED_LABELS[s.per_track_scale] ?? s.per_track_scale}</Value>)}
@@ -409,7 +429,7 @@ export function PatternSettingsBlock({
   const partTitle = `This pattern uses ${partOptions[raw.part]?.text ?? `Part ${raw.part + 1}`}`
 
   /** `room`: the label it takes in PER TRACK, whose width it keeps in NORMAL */
-  const field = (label: string, control: ReactNode, title?: string, room?: string) => (
+  const field = (label: string, title: string, control: ReactNode, room?: string) => (
     <div className="setting-field" title={title}>
       <span className="setting-label" data-room={room}>{label}</span>
       <div className="setting-controls">{control}</div>
@@ -462,16 +482,16 @@ export function PatternSettingsBlock({
                   value={raw.part} options={partOptions} onChange={(part) => onEdit({ kind: 'part', part })} />
               : <span className="pattern-part" title={partTitle}>{partText(raw.part)}</span>}
           </div>
-          {field('Scale mode', isEditMode
+          {field('Scale mode', HELP.scaleMode, isEditMode
             ? <Select label="Scale mode" icon="fa-ruler-horizontal" chars={CHARS.scaleMode} value={raw.scale_mode}
                 options={[{ value: 0, text: 'NORMAL' }, { value: 1, text: 'PER TRACK' }]}
                 onChange={(m) => onEdit({ kind: 'scale_mode', per_track: m === 1 })} />
             : <Value chars={CHARS.scaleMode}>{perTrack ? 'PER TRACK' : 'NORMAL'}</Value>)}
-          {field(lengthLabel, lengthControl, undefined, 'Master length')}
-          {field(speedLabel, isEditMode
+          {field(lengthLabel, perTrack ? HELP.masterLength : HELP.length, lengthControl, 'Master length')}
+          {field(speedLabel, perTrack ? HELP.masterSpeed : HELP.speed, isEditMode
             ? <Select label={speedLabel} icon="fa-gauge-high" chars={CHARS.speed} value={speedCode} options={speedOptions} onChange={speedEdit} />
-            : <Value chars={CHARS.speed}>{SPEED_LABELS[speedCode] ?? String(speedCode)}</Value>, undefined, 'Master speed')}
-          {field('Tempo', (
+            : <Value chars={CHARS.speed}>{SPEED_LABELS[speedCode] ?? String(speedCode)}</Value>, 'Master speed')}
+          {field('Tempo', patternTempoEnabled ? 'Pattern tempo in use' : 'Project tempo in use', (
             <>
               {isEditMode
                 ? <NumberField label="Tempo" chars={CHARS.tempo} value={raw.tempo_tenths}
@@ -490,12 +510,12 @@ export function PatternSettingsBlock({
                 </span>
               )}
             </>
-          ), patternTempoEnabled ? 'Pattern tempo in use' : 'Project tempo in use')}
-          {field('Use prj set', (
+          ))}
+          {field('Use prj set', HELP.useProjectChain, (
             <Toggle label="Use project chain" on={useProjectChain} isEditMode={isEditMode}
               onChange={(on) => onEdit({ kind: 'chain', value: on ? 255 : 0 })} />
           ))}
-          {field('Chain after', useProjectChain ? na(CHARS.chainAfter) : isEditMode
+          {field('Chain after', HELP.chainAfter + (useProjectChain ? '\nOnly applies while Use prj set is NO' : ''), useProjectChain ? na(CHARS.chainAfter) : isEditMode
             ? (
               <Select label="Chain after" icon="fa-link" chars={CHARS.chainAfter} value={raw.chain}
                 options={CHAIN_VALUES.map((v) => ({ value: v, text: formatChainAfter(v), group: v ? 'Steps' : undefined }))}

@@ -423,6 +423,27 @@ describe('PatternSettingsBlock', () => {
     }
   })
 
+  it('every field says what it does on hover, in both modes and both scale modes', () => {
+    for (const edit of [false, true]) for (const scale_mode of [0, 1]) {
+      const { view } = setup(makePattern({ scale_mode }), { edit })
+      // The Part's own label carries its hover
+      const fields = [...view.container.querySelectorAll('.setting-field, .track-setting')].filter((f) => !f.querySelector('.pattern-part'))
+      expect(fields).toHaveLength(scale_mode ? 14 : 12)
+      for (const f of fields) expect(f.getAttribute('title'), f.textContent!).toBeTruthy()
+      view.unmount()
+    }
+  })
+
+  it('a field that does not apply says why on hover', () => {
+    const title = (label: string) => screen.getByText(label).closest('[title]')!.getAttribute('title')
+    const off = setup(makePattern({ chain: 255 }, { plays_free: false }))
+    for (const label of ['1-shot trk', 'Trig mode', 'Trig quant']) expect(title(label)).toMatch(/\nOnly applies while Plays free is YES$/)
+    expect(title('Chain after')).toMatch(/\nOnly applies while Use prj set is NO$/)
+    off.view.unmount()
+    setup(makePattern({ chain: 0 }, { plays_free: true }))
+    for (const label of ['1-shot trk', 'Trig mode', 'Trig quant', 'Chain after']) expect(title(label)).not.toMatch(/Only applies/)
+  })
+
   it('NORMAL has no Len and Speed columns', () => {
     setup(makePattern())
     expect(screen.queryByLabelText('Len T1')).toBeNull()

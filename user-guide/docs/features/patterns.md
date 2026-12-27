@@ -147,6 +147,8 @@ Each card's header shows, after the pattern's name and the track, that track's o
 
 On/off values read YES or NO, YES lit in orange. Settings are stored per pattern, so each pattern shows its own.
 
+Hover a setting to read what it does, what its values mean and, when it reads a dimmed "-", why it does not apply.
+
 ### Editing patterns
 
 In Edit mode, every value of the block and of the card headers becomes a control in the same place and at the same size, so nothing moves when switching between View and Edit mode. The controls get an amber border: a box that opens a picker for choices (see "Pickers" below), a box that switches with a click for on/off values (YES/NO) and for Scale mode, which has only two, and a number field for lengths, swing and tempo (the tempo takes at most one decimal). A number field writes when Enter is pressed or when the field is left; a value that is out of range or cannot be read is dropped and the stored value is shown again.
