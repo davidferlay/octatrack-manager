@@ -97,9 +97,28 @@ describe('StepEditor: the four trig values', () => {
     expect(onEdit).toHaveBeenCalledExactlyOnceWith({ kind: 'condition', track: 0, steps: [0, 1], condition: 0 })
   })
 
-  it('a step with no trig offers nothing to edit', () => {
-    setup([step(0)])
-    expect(document.querySelectorAll('.param-item')).toHaveLength(0)
+  it.each([
+    ['one step', [step(0)], 'No trig on this step'],
+    ['several steps', [step(0), step(1)], 'No trigs on these steps'],
+    // Step 18 lies past the pattern's end
+    ['one step in the pattern', [step(0), trig(17)], 'No trig on this step'],
+    ['a recorder trig out of view', [step(0, { recorder: true, recorder_sources: ['INAB'] })], 'Only a recorder trig on this step'],
+    ['recorder trigs out of view', [step(0, { recorder: true, recorder_sources: ['INAB'] }), step(1)], 'Only recorder trigs on these steps'],
+  ])('with nothing to show it says so, the same in both modes: %s', (_, steps, message) => {
+    for (const edit of [false, true]) {
+      const { view } = setup(steps, { edit })
+      expect(view.container).toHaveTextContent(new RegExp(`^${message}$`))
+      expect(document.querySelectorAll('.param-item, button')).toHaveLength(0)
+      view.unmount()
+    }
+  })
+
+  it('a step with anything on it has no such message', () => {
+    for (const s of [trig(0), step(0, { slide: true }), step(0, { recorder: true, recorder_sources: ['INAB'] })]) {
+      const { view } = setup([s], { showRec: true })
+      expect(view.container).not.toHaveTextContent(/No trig|Only/)
+      view.unmount()
+    }
   })
 
   it('all of it waits while the step is written', () => {
@@ -279,6 +298,97 @@ describe('StepEditor: parameter locks', () => {
   })
 })
 
+describe('StepEditor: the notes of a MIDI trig', () => {
+  const note = (n: number, midi: Parameters<typeof midiLocks>[0]['midi']) => trig(n, { midi_plocks: midiLocks({ midi }) })
+  const on = midiTrack({ default_note: 48 })
+  const slider = (name: string) => screen.getByRole('slider', { name })
+  const picker = (name: string) => screen.getByRole('dialog', { name })
+  const labels = (el: Element) => [...el.querySelectorAll('.picker-option')].map((c) => c.textContent)
+
+  it('a click on NOTE opens every note, an octave a line, and a pick writes it', async () => {
+    const { onEdit, user } = setup([note(0, { note: 72 }), note(2, { note: 72 })], { on })
+    await user.click(slider('NOTE'))
+    expect(picker('NOTE')).toHaveTextContent('Steps 1, 3')
+    expect(labels(picker('NOTE'))).toHaveLength(128)
+    expect(labels(picker('NOTE')).slice(12, 24)).toEqual(['C0', 'C#0', 'D0', 'D#0', 'E0', 'F0', 'F#0', 'G0', 'G#0', 'A0', 'A#0', 'B0'])
+    expect(picker('NOTE').querySelector<HTMLElement>('.picker-options')!.style.gridTemplateColumns).toMatch(/^repeat\(12,/)
+    expect(within(picker('NOTE')).getAllByRole('button', { pressed: true }).map((b) => b.textContent)).toEqual(['C5'])
+    await user.click(within(picker('NOTE')).getByRole('button', { name: 'F#3' }))
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith({ kind: 'lock', track: 8, steps: [0, 2], position: 0, value: 54 })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    // The pick shows while its write lands
+    expect(slider('NOTE')).toHaveTextContent('F#3')
+  })
+
+  it.each([['NOT2', 'not2', 3], ['NOT3', 'not3', 4], ['NOT4', 'not4', 5]] as const)(
+    '%s opens its offsets from NOTE, 0 apart as no extra note', async (label, key, position) => {
+      const { onEdit, user } = setup([note(0, { [key]: 71 })], { on })
+      await user.click(slider(label))
+      const groups = [...picker(label).querySelectorAll('.picker-group')].map((g) => [g.querySelector('h4')!.textContent, labels(g)] as const)
+      expect(groups.map(([name, of]) => [name, of.length, of[0], of[of.length - 1]])).toEqual([
+        ['No extra note', 1, '0', '0'], ['Above NOTE', 63, '1', '63'], ['Below NOTE', 64, '-1', '-64'],
+      ])
+      expect(within(picker(label)).getByRole('button', { pressed: true })).toHaveTextContent(/^7$/)
+      await user.click(within(picker(label)).getByRole('button', { name: '-12' }))
+      expect(onEdit).toHaveBeenCalledExactlyOnceWith({ kind: 'lock', track: 8, steps: [0], position, value: 52 })
+    })
+
+  it('no card is lit for steps that differ or a default note, so every pick writes', async () => {
+    for (const steps of [[note(0, { note: 72 }), note(1, { note: 60 })], [note(0, { note: 72 }), trig(1)], [trig(0)]]) {
+      const { onEdit, user, view } = setup(steps, { on })
+      await user.click(slider('NOTE'))
+      expect(within(picker('NOTE')).queryByRole('button', { pressed: true })).toBeNull()
+      await user.click(within(picker('NOTE')).getByRole('button', { name: 'C3' }))
+      expect(onEdit).toHaveBeenCalledExactlyOnceWith({ kind: 'lock', track: 8, steps: steps.map((s) => s.step), position: 0, value: 48 })
+      view.unmount()
+    }
+  })
+
+  it('Enter and Space open it from the keyboard, Escape closes it with nothing written', async () => {
+    const { onEdit, user } = setup([note(0, { note: 72 })], { on })
+    for (const key of ['{Enter}', ' ']) {
+      slider('NOTE').focus()
+      await user.keyboard(key)
+      expect(picker('NOTE')).toBeInTheDocument()
+      await user.keyboard('{Escape}')
+      expect(screen.queryByRole('dialog')).toBeNull()
+    }
+    expect(onEdit).not.toHaveBeenCalled()
+  })
+
+  it('a drag still changes the note and opens nothing; a hand shaking in a click changes nothing', () => {
+    HTMLElement.prototype.setPointerCapture = vi.fn()
+    const { onEdit } = setup([note(0, { note: 72 })], { on })
+    const press = (...ys: number[]) => {
+      fireEvent.pointerDown(slider('NOTE'), { button: 0, clientY: 200 })
+      for (const clientY of ys) fireEvent.pointerMove(slider('NOTE'), { clientY })
+      fireEvent.pointerUp(slider('NOTE'))
+      fireEvent.click(slider('NOTE'))
+    }
+    press(190, 180)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    // Counted from where the drag took: 10 px of 100 for 127 notes
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith({ kind: 'lock', track: 8, steps: [0], position: 0, value: 85 })
+    onEdit.mockClear()
+    press(201, 198)
+    expect(onEdit).not.toHaveBeenCalled()
+    expect(picker('NOTE')).toBeInTheDocument()
+  })
+
+  it('opens nothing while the step is written, and other values have no list to open', async () => {
+    const busy = setup([note(0, { note: 72 })], { on, busy: true })
+    await busy.user.click(slider('NOTE'))
+    fireEvent.keyDown(slider('NOTE'), { key: 'Enter' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    busy.view.unmount()
+    const { user } = setup([note(0, { note: 72, vel: 90 })], { on })
+    expect(slider('NOTE')).toHaveAttribute('aria-haspopup', 'dialog')
+    expect(slider('VEL (Velocity)')).not.toHaveAttribute('aria-haspopup')
+    await user.click(slider('VEL (Velocity)'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
 describe('StepEditor: recorder sources', () => {
   const rec = (n: number, ...recorder_sources: string[]) => step(n, { recorder: true, recorder_sources })
   const sources = () => ['INAB', 'INCD', 'SRC3'].map((name) => button(name).getAttribute('aria-pressed'))
@@ -314,8 +424,13 @@ describe('StepEditor: recorder sources', () => {
     expect(onEdit).toHaveBeenCalledExactlyOnceWith({ kind: 'rec_source', track: 0, steps: [0, 1], source: 1, on: true })
   })
 
-  it('steps holding recorder trigs only have the switches and no trig control', () => {
-    setup([rec(0, 'INAB'), rec(1, 'INAB', 'INCD')], { showRec: true })
+  it('steps holding recorder trigs only have the switches and no trig control, and read the same in View mode', () => {
+    const steps = [rec(0, 'INAB'), rec(1, 'INAB', 'INCD')]
+    const viewed = setup(steps, { showRec: true, edit: false })
+    expect(read()).toEqual({ TRIG: ['Recorder Trig: Yes', 'Rec Sources: mixed: INAB, INAB, INCD'] })
+    viewed.view.unmount()
+    setup(steps, { showRec: true })
+    expect(screen.getByText('Recorder Trig:')).toBeInTheDocument()
     expect(screen.getByRole('group', { name: 'Rec Sources' })).toBeInTheDocument()
     expect(screen.queryByLabelText('Condition')).toBeNull()
   })

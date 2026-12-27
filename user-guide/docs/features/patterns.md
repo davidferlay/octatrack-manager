@@ -214,7 +214,7 @@ Parameter locks, trig conditions, micro-timing, trig counts and notes are edited
 
 ### Editing a step
 
-In Edit mode, the values of the step details panel can be changed where they stand: the panel looks as in View mode, and a value that can be written gets the amber border every edit field has. Select a step that holds a trig (a sample or note trig, a lock trig, a trigless trig or a one-shot trig): the Octatrack needs a trig on a step before it takes anything else, so a step without one has nothing to edit: place a trig on it with a brush first.
+In Edit mode, the values of the step details panel can be changed where they stand: the panel looks as in View mode, and a value that can be written gets the amber border every edit field has. Select a step that holds a trig (a sample or note trig, a lock trig, a trigless trig or a one-shot trig): the Octatrack needs a trig on a step before it takes anything else, so a step without one has nothing to edit: place a trig on it with a brush first. In both modes the panel of such a step reads "No trig on this step", or "Only a recorder trig on this step" when Trigs is on Track and leaves that one out.
 
 #### Pickers
 
@@ -231,6 +231,11 @@ Under TRIG, a click on a value opens its picker:
 A parameter lock is named after the machine and effects of the Part the pattern plays. Drag its value up or down, or focus it (Tab) and use the arrow keys, Shift for steps of 10: the value writes when the drag is released, or a moment after the last key, so a whole drag is one write. A parameter the Parts editor shows as a list (an effect's type of filter, say) opens a picker instead. With slices on, STRT moves a slice at a time. A lock is removed with the × in its corner, shown under the pointer.
 
 To lock another parameter, click Add P-Lock in the panel's header: its picker offers every parameter not locked yet, under its page (SRC, AMP, LFO, FX1, FX2 on an audio track). A new lock starts from the value the pattern's Part has for that parameter on the track, as on the Octatrack. On a MIDI track NOTE is edited the same way, locked or not: dragging the default note locks NOTE.
+
+The notes of a MIDI trig can be dragged as the other locks, and a click on one (or Enter, once focused) opens its picker:
+
+- NOTE: every note from C-1 to G9, an octave a line, with a search box
+- NOT2, NOT3 and NOT4: 0, which removes the extra note, then the semitones above NOTE (1 to 63) and below it (-1 to -64), 12 a line
 
 Several steps at once: select them (Ctrl-click, Shift-click or a drag with the Select brush, see "Selecting several steps") and change a value. It is set on every selected step that holds a trig, the same value on all of them; the steps without a trig are left alone. A value the steps do not share reads "mixed" with what they hold; a drag starts from the first selected step's value. Removing a lock removes it from all of them, and Add P-Lock offers what is not yet locked on all of them.
 

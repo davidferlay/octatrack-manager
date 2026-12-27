@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { SampleSlots, TrackInfo, TrigStep } from '../context/ProjectsContext'
-import { clampToSpec, formatSpecValue } from '../utils/partFieldSpecs'
+import { clampToSpec, formatSpecValue, noteName } from '../utils/partFieldSpecs'
 import type { PatternEdit } from '../utils/patternSettings'
-import { REC_SOURCES, SLICE, lockByte, stepDetailGroups, type DetailItem } from '../utils/stepDetails'
+import { REC_SOURCES, SLICE, lockByte, recDetailItems, stepDetailGroups, type DetailItem } from '../utils/stepDetails'
 import {
   CONDITIONS, MICRO_OFFSETS, WAITS_ON_DEVICE, addableLocks, conditionCode, editTargets, isReadOnly,
   microLabel, microOffset, sampleLockOptions, waitsOnDevice,
 } from '../utils/stepEdits'
 import { SOURCE_NAMES } from '../utils/trigBrushes'
-import { PickerButton, type PickerOption } from './PickerModal'
+import { PickerButton, PickerModal, type PickerOption } from './PickerModal'
 import { SlotPickerModal } from './SlotPickerModal'
 
 // The step details panel: the selected trigs' data grouped by page, the same in View and
@@ -86,8 +86,9 @@ function ListValue({ label, title, icon, columns, subtitle, values, options, mix
  * A value dragged up or down, or moved with the arrow keys, and written once: on release,
  * or a moment after the last key. The new value shows until the write settles, then the
  * bank's value again: the new one after the reload, the old one when the write failed.
+ * With a `picker`, a click or Enter opens it too.
  */
-function DragValue({ label, text, value, min, max, format, busy, onCommit }: {
+function DragValue({ label, text, value, min, max, format, busy, onCommit, picker }: {
   label: string
   /** What shows while nothing is dragged */
   text: string
@@ -97,7 +98,12 @@ function DragValue({ label, text, value, min, max, format, busy, onCommit }: {
   format: (value: number) => string
   busy: boolean
   onCommit: (value: number) => void
+  /** Its values as cards; `value` is null when the steps do not all hold the same */
+  picker?: { subtitle: string; options: PickerOption<number>[]; value: number | null }
 }) {
+  const [open, setOpen] = useState(false)
+  /** The press became a drag: the click that ends it opens nothing */
+  const dragged = useRef(false)
   const [drag, setDragState] = useState<number | null>(null)
   const dragRef = useRef<number | null>(null)
   const startRef = useRef<{ y: number; v: number } | null>(null)
@@ -121,6 +127,11 @@ function DragValue({ label, text, value, min, max, format, busy, onCommit }: {
   }
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (busy) return
+    if (picker && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault()
+      setOpen(true)
+      return
+    }
     const now = dragRef.current ?? value
     const by = e.shiftKey ? 10 : 1
     const to = ({
@@ -133,9 +144,10 @@ function DragValue({ label, text, value, min, max, format, busy, onCommit }: {
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(commit, 400)
   }
-  return (
+  return (<>
     <span
       className="step-edit-text step-edit-drag setting-editable" role="slider" tabIndex={busy ? -1 : 0} aria-label={label}
+      aria-haspopup={picker && 'dialog'} title={picker && 'Click to pick a value, or drag up and down'}
       aria-valuemin={min} aria-valuemax={max} aria-valuenow={drag ?? value} aria-valuetext={drag === null ? text : format(drag)}
       aria-disabled={busy}
       onPointerDown={(e) => {
@@ -144,21 +156,36 @@ function DragValue({ label, text, value, min, max, format, busy, onCommit }: {
         e.currentTarget.focus()
         e.currentTarget.setPointerCapture(e.pointerId)
         startRef.current = { y: e.clientY, v: value }
+        dragged.current = false
       }}
       onPointerMove={(e) => {
         const s = startRef.current
-        if (s) setDrag(clamp(s.v + ((s.y - e.clientY) * (max - min)) / 100))
+        if (!s) return
+        // A hand is never quite still in a click: the drag counts from 3 px on
+        if (picker && !dragged.current) {
+          if (Math.abs(s.y - e.clientY) < 3) return
+          s.y = e.clientY
+        }
+        dragged.current = true
+        setDrag(clamp(s.v + ((s.y - e.clientY) * (max - min)) / 100))
       }}
       onPointerUp={() => {
         if (!startRef.current) return
         startRef.current = null
-        commit()
+        if (dragged.current) commit()
       }}
+      onClick={() => { if (picker && !busy && !dragged.current) setOpen(true) }}
       onKeyDown={onKeyDown}
     >
       {drag === null ? text : format(drag)}
     </span>
-  )
+    {open && picker && (
+      <PickerModal
+        title={label} icon="fa-music" columns={12} {...picker}
+        onPick={(v) => { setDrag(v); onCommit(v) }} onClose={() => setOpen(false)}
+      />
+    )}
+  </>)
 }
 
 const Item = ({ label, title, group, children }: { label: string; title?: string; group?: boolean; children: React.ReactNode }) => (
@@ -205,6 +232,17 @@ const COUNT_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ value: String(n), l
 const MICRO_OPTIONS = MICRO_OFFSETS.map((m) => ({ value: String(m), label: microLabel(m) }))
 const DEFAULT_SLOT = 'default'
 
+/** NOTE, NOT2, NOT3, NOT4 in a MIDI track's lock record */
+const NOTES = [0, 3, 4, 5]
+/** 12 a line: NOTE has an octave on each, C to B */
+const NOTE_OPTIONS = Array.from({ length: 128 }, (_, value) => ({ value, label: noteName(value) }))
+/** NOT2-NOT4: semitones from NOTE, stored from 64; at 0 the extra note is gone (manual, 15.4.1) */
+const OFFSET_OPTIONS = [
+  { value: 64, label: '0', group: 'No extra note' },
+  ...Array.from({ length: 63 }, (_, i) => ({ value: 65 + i, label: String(i + 1), group: 'Above NOTE' })),
+  ...Array.from({ length: 64 }, (_, i) => ({ value: 63 - i, label: String(-1 - i), group: 'Below NOTE' })),
+]
+
 /**
  * The header's "Add P-Lock" (Edit mode): every parameter the targets do not all lock yet,
  * under its page, added at the part's value on every target.
@@ -234,10 +272,11 @@ export function StepEditor({ steps, track, length, showRec, sampleSlots, project
   const [slotPicker, setSlotPicker] = useState(false)
   const targets = editTargets(steps, length)
   const groups = stepDetailGroups(steps, track, { showRec, length })
-  const recSources = editable && showRec && recTargets(steps, length).length > 0
+  const recs = recTargets(steps, length)
+  const recSources = editable && showRec && recs.length > 0
     && <RecSources key={REC_SOURCES} steps={steps} track={track} length={length} busy={busy} onEdit={onEdit} />
   // Several steps holding nothing but recorder trigs have no group of their own
-  if (recSources && !groups.length) groups.push({ page: 'TRIG', items: [] })
+  if (showRec && recs.length && !groups.length) groups.push({ page: 'TRIG', items: recDetailItems(recs, length) })
   const on = { track: track.track_id, steps: targets.map((s) => s.step) }
   // A new selection starts every value afresh
   const keyOf = (k: string | number) => `${on.steps.join(',')}:${k}`
@@ -289,6 +328,9 @@ export function StepEditor({ steps, track, length, showRec, sampleSlots, project
         <DragValue
           label={item.label} text={item.text} value={start} min={spec.min} max={spec.max}
           format={(v) => formatSpecValue(v, spec)} busy={busy} onCommit={(v) => write(clampToSpec(v, spec))}
+          picker={midi && NOTES.includes(position)
+            ? { subtitle, options: position ? OFFSET_OPTIONS : NOTE_OPTIONS, value: bytes.every((b) => b === bytes[0]) ? bytes[0] : null }
+            : undefined}
         />
       )
     }
@@ -330,6 +372,12 @@ export function StepEditor({ steps, track, length, showRec, sampleSlots, project
       slots.map((o) => ({ value: o.value === null ? DEFAULT_SLOT : String(o.value), label: o.label })),
       () => {}, { onOpen: () => setSlotPicker(true) }),
   ]
+
+  if (!groups.length) {
+    const one = steps.filter((s) => s.step < length).length === 1
+    // The Trigs view can leave a recorder trig out
+    return <p>{recs.length ? `Only ${one ? 'a recorder trig' : 'recorder trigs'}` : `No trig${one ? '' : 's'}`} on {one ? 'this step' : 'these steps'}</p>
+  }
 
   return (
     <div className="param-grid">

@@ -5257,6 +5257,13 @@ th.col-usage .header-content .sort-indicator {
   cursor: pointer;
 }
 
+/* The notes, 12 a line */
+.picker-options.dense .picker-option {
+  padding-left: 0.2rem;
+  padding-right: 0.2rem;
+  text-align: center;
+}
+
 .picker-option:hover,
 .picker-option:focus-visible {
   background-color: rgba(255, 138, 0, 0.1);

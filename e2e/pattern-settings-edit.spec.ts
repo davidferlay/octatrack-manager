@@ -1175,11 +1175,59 @@ test.describe('Patterns tab - step editing', () => {
     await clearInvokes(page)
   }
 
-  test('a step with no trig shows no control', async ({ page }) => {
+  test('a step with no trig says so and shows no control, in both modes', async ({ page }) => {
+    await openPatterns(page, { lockedSteps: true, recTrigs: { 9: ['INAB'] } })
+    const content = panel(page).locator('.parameter-panel-content')
+    for (const edit of [false, true]) {
+      if (edit) await enterEditMode(page)
+      await stepCell(page, 2).click()
+      await expect(content).toHaveText('No trig on this step')
+      await expect(content.locator('select, input, button, svg')).toHaveCount(0)
+      await stepCell(page, 4).click({ modifiers: ['ControlOrMeta'] })
+      await expect(content).toHaveText('No trigs on these steps')
+      await stepCell(page, 0).click()
+      await expect(content).not.toContainText('No trig')
+    }
+    // A recorder trig the Trigs view leaves out
+    await page.locator('.tri-toggle-option', { hasText: 'Track' }).click()
+    await stepCell(page, 9).click()
+    await expect(content).toHaveText('Only a recorder trig on this step')
+  })
+
+  test('a click on a MIDI note opens its picker, a drag still changes it', async ({ page }) => {
     await openEditor(page)
-    await stepCell(page, 2).click()
-    await expect(panel(page).locator('.parameter-panel-content')).toHaveText('')
-    await expect(panel(page).locator('.parameter-panel-content').locator('select, input, button, svg')).toHaveCount(0)
+    await page.locator('#patterns-track-select').selectOption('8')
+    await stepCell(page, 0).click()
+    const note = panel(page).getByRole('slider', { name: 'NOTE', exact: true })
+    const dialog = page.getByRole('dialog', { name: 'NOTE', exact: true })
+    await expect(note).toHaveText('C5')
+
+    await note.click()
+    await expect(dialog.getByRole('button', { pressed: true })).toHaveText('C5')
+    // An octave a line, no name cut short
+    const cards = await dialog.locator('.picker-option').evaluateAll((es) => es.map((e) => ({
+      top: (e as HTMLElement).offsetTop, left: (e as HTMLElement).offsetLeft, cut: e.scrollWidth > e.clientWidth, name: e.textContent,
+    })))
+    for (const c of cards.filter((c) => c.name!.startsWith('C') && !c.name!.includes('#'))) expect(c.left).toBe(cards[0].left)
+    expect(new Set(cards.slice(0, 12).map((c) => c.top)).size).toBe(1)
+    expect(cards.filter((c) => c.cut)).toEqual([])
+    await dialog.getByRole('button', { name: 'F#3', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect.poll(() => edits(page)).toEqual([{ kind: 'lock', track: 8, steps: [0], position: 0, value: 54 }])
+
+    // The mocked bank still holds C5
+    await expect(note).toHaveText('C5')
+    await clearInvokes(page)
+    const box = (await note.boundingBox())!
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x, y - 10, { steps: 5 })
+    await page.mouse.up()
+    await expect.poll(async () => (await edits(page)).length).toBe(1)
+    expect((await edits(page))[0]).toMatchObject({ kind: 'lock', track: 8, steps: [0], position: 0 })
+    expect((await edits(page))[0].value).toBeGreaterThan(72)
+    await expect(dialog).toHaveCount(0)
   })
 
   test('the condition list writes one edit with every selected trig step', async ({ page }) => {
