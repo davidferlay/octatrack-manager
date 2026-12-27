@@ -327,9 +327,20 @@ test.describe('Patterns tab - step grid indicators', () => {
       await page.mouse.move(0, 0)
       await expect.poll(async () => [await look(recCell(page, 8)), await look(stepCell(page, 8))]).toEqual(rest)
     }
-    // Cells holding a trig keep their own tint, as under the pointer itself
+    // The same on a cell holding a trig
     await stepCell(page, 5).hover()
-    await expect.poll(() => look(recCell(page, 5))).toEqual(['rgb(244, 67, 54)', 'rgb(52, 31, 29)'])
+    await expect.poll(() => look(recCell(page, 5))).toEqual([red, recTint])
+  })
+
+  test('a cell holding a trig has the background of an empty one: its indicators and border tell', async ({ page }) => {
+    const fill = (cell: ReturnType<typeof stepCell>) => cell.evaluate((e) => getComputedStyle(e).backgroundColor)
+    const grid = page.locator('.track-grid').first()
+    for (const kind of ['.pattern-step:not(.rec-step)', '.rec-step']) {
+      const [held, empty] = [grid.locator(`${kind}.has-trig`), grid.locator(`${kind}:not(.has-trig)`)]
+      expect(await held.count()).toBeGreaterThan(0)
+      expect(await fill(held.first())).toBe(await fill(empty.first()))
+      await expect(held.first()).not.toHaveCSS('border-top-color', await empty.first().evaluate((e) => getComputedStyle(e).borderTopColor))
+    }
   })
 
   test("in All, a step's two cells grow as one under the pointer", async ({ page }) => {

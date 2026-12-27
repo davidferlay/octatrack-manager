@@ -4265,10 +4265,8 @@ button.tempo-source-box {
   z-index: 10;
 }
 
-/* Step with trig. This tint and the recorder cells' are opaque (rgba(255, 108, 55, 0.15)
-   on the grid's grey here): the frame of a selected neighbour runs under the cell */
+/* Step with trig: no fill of its own, its indicators and border tell */
 .pattern-step.has-trig {
-  background-color: #3c261e;
   border-color: var(--elektron-orange);
 }
 
@@ -4482,7 +4480,6 @@ button.tempo-source-box {
 }
 
 .pattern-step.rec-step.has-trig {
-  background-color: #341f1d;
   border-color: #f44336;
 }
 
@@ -4505,7 +4502,8 @@ button.tempo-source-box {
   transform-origin: 50% calc(100% + 1px);
 }
 
-.track-grid .rec-step:not(.has-trig) {
+/* Opaque: the frame of a selected neighbour runs under the cell */
+.track-grid .rec-step {
   background-color: #231c1b;
 }
 
@@ -8396,19 +8394,17 @@ th.col-drag-over {
   opacity: 1;
 }
 
-/* .brush-replaces: a main or a recorder trig goes in, so the cell takes the look of
+/* .brush-replaces: a main or a recorder trig goes in, so the cell takes the border of
    .has-trig, and the one already there (.trig-mark) makes room */
 .pattern-step.brush-replaces[data-hover]:not([data-done]),
 .pattern-step.brush-replaces[data-painted],
 .pattern-step.brush-replaces[data-pending] {
-  background-color: #3c261e;
   border-color: var(--elektron-orange);
 }
 
 .pattern-step.rec-step.brush-replaces[data-hover]:not([data-done]),
 .pattern-step.rec-step.brush-replaces[data-painted],
 .pattern-step.rec-step.brush-replaces[data-pending] {
-  background-color: #341f1d;
   border-color: #f44336;
 }
 
@@ -8418,24 +8414,10 @@ th.col-drag-over {
   display: none;
 }
 
-/* .brush-clears: the trig goes, and the look of .has-trig with it */
-.pattern-step.has-trig.brush-clears[data-painted],
-.pattern-step.has-trig.brush-clears[data-pending] {
-  background-color: var(--elektron-black);
+/* .brush-clears: the trig goes, and the border of .has-trig with it, but under the pointer */
+.pattern-step.has-trig.brush-clears[data-painted]:not([data-hover]),
+.pattern-step.has-trig.brush-clears[data-pending]:not([data-hover]) {
   border-color: var(--elektron-border-gray);
-}
-
-.pattern-step.has-trig.brush-clears[data-hover]:not([data-done]),
-.pattern-step.has-trig.brush-clears[data-painted][data-hover],
-.pattern-step.has-trig.brush-clears[data-pending][data-hover] {
-  background-color: var(--elektron-dark-gray);
-  border-color: var(--elektron-orange);
-}
-
-.pattern-step.rec-step.has-trig.brush-clears[data-hover]:not([data-done]),
-.pattern-step.rec-step.has-trig.brush-clears[data-painted],
-.pattern-step.rec-step.has-trig.brush-clears[data-pending] {
-  background-color: #231c1b;
 }
 
 .pattern-step[data-brush="remove"][data-hover]:not([data-done]),

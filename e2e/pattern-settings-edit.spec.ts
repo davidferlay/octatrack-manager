@@ -911,7 +911,7 @@ test.describe('Patterns tab - trig brushes', () => {
     await brushButton(page, 'Trig').click()
     for (const cell of [stepCell(page, 2), recCell(page, 2)]) {
       await cell.hover()
-      await expect.poll(() => look(stepCell(page, 2))).toEqual({ border: ORANGE, tint: 'rgb(60, 38, 30)', opacity: '1', frame: 'none' })
+      await expect.poll(() => look(stepCell(page, 2))).toEqual({ border: ORANGE, tint: 'rgb(26, 26, 26)', opacity: '1', frame: 'none' })
       await expect.poll(() => look(recCell(page, 2))).toEqual({ border: RED, tint: 'rgb(35, 28, 27)', opacity: '1', frame: 'none' })
       expect(await opacity(stepCell(page, 2).locator('.brush-preview'))).toBe('0.5')
       await page.mouse.move(0, 0)
@@ -921,7 +921,7 @@ test.describe('Patterns tab - trig brushes', () => {
     await stepCell(page, 2).hover()
     await expect(recCell(page, 2).locator('.brush-preview .indicator-recorder-oneshot')).toBeVisible()
     await expect(recCell(page, 2).locator('.brush-preview')).toHaveText('R')
-    await expect.poll(() => look(recCell(page, 2))).toEqual({ border: RED, tint: 'rgb(52, 31, 29)', opacity: '1', frame: 'none' })
+    await expect.poll(() => look(recCell(page, 2))).toEqual({ border: RED, tint: 'rgb(35, 28, 27)', opacity: '1', frame: 'none' })
     await expect.poll(() => look(stepCell(page, 2))).toEqual({ border: ORANGE, tint: 'rgb(26, 26, 26)', opacity: '1', frame: 'none' })
     // Slide places no trig: the step takes no trig's tint
     await brushButton(page, 'Slide').click()
@@ -962,18 +962,17 @@ test.describe('Patterns tab - trig brushes', () => {
     }
     const all = { rec: '1', trigger: '1', 'plock-count': '1', condition: '1', slide: '1', repeats: '1', swing: '1' }
     const gone = '0.25'
-    const cases: [string, Record<string, string>, string][] = [
-      ['Trig', { trigger: gone, 'plock-count': gone, condition: gone }, 'rgb(26, 26, 26)'],
-      ['Slide', { slide: gone }, 'rgb(60, 38, 30)'],
-      ['Swing', { swing: gone }, 'rgb(60, 38, 30)'],
-      ['Rec', { rec: gone }, 'rgb(60, 38, 30)'],
-      ['Clear', { rec: gone, trigger: gone, 'plock-count': gone, condition: gone, slide: gone }, 'rgb(26, 26, 26)'],
+    const cases: [string, Record<string, string>][] = [
+      ['Trig', { trigger: gone, 'plock-count': gone, condition: gone }],
+      ['Slide', { slide: gone }],
+      ['Swing', { swing: gone }],
+      ['Rec', { rec: gone }],
+      ['Clear', { rec: gone, trigger: gone, 'plock-count': gone, condition: gone, slide: gone }],
     ]
-    for (const [name, faded, tint] of cases) {
+    for (const [name, faded] of cases) {
       await brushButton(page, name).click()
       await stepCell(page, 5).hover()
       await expect.poll(marks, name).toEqual({ ...all, ...faded })
-      await expect.poll(async () => (await look(stepCell(page, 5))).tint, name).toBe(tint)
     }
   })
 
@@ -985,7 +984,7 @@ test.describe('Patterns tab - trig brushes', () => {
     // The write has landed under the pointer (the mocked card still holds the trig): no word of the next click yet
     await expect(stepCell(page, 0)).toHaveAttribute('data-brush', 'remove')
     const frames = { step: ORANGE, rec: RED }
-    await expect.poll(() => look(stepCell(page, 0))).toEqual({ border: ORANGE, tint: 'rgb(60, 38, 30)', opacity: '1', frame: frames.step })
+    await expect.poll(() => look(stepCell(page, 0))).toEqual({ border: ORANGE, tint: 'rgb(26, 26, 26)', opacity: '1', frame: frames.step })
     await expect.poll(() => look(recCell(page, 0))).toEqual({ border: RED, tint: 'rgb(35, 28, 27)', opacity: '1', frame: frames.rec })
     expect(await opacity(stepCell(page, 0).locator('.trig-mark'))).toBe('1')
     // The step's other cell is the same step

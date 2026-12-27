@@ -5,7 +5,7 @@
 | # | Operation | Test | Steps | Pass Criteria |
 |---|-----------|------|-------|---------------|
 | **Trig Indicators** | | | | |
-| PT1 | Indicators | Trigger glyph | Place a normal sample trig on the device, save, open the pattern | Step shows a solid orange circle |
+| PT1 | Indicators | Trigger glyph | Place a normal sample trig on the device, save, open the pattern | Step shows a solid orange circle and an orange border, on the same background as an empty step |
 | PT2 | Indicators | One-shot glyph | Place a one-shot trig (no normal trigger on the same step) | Step shows a solid yellow circle, no orange circle, no "1" text |
 | PT3 | Indicators | Trigless glyph | Place a trigless trig | Step shows a solid green circle |
 | PT4 | Indicators | Trigless lock glyph | Place a trigless lock (lock trig) | Step shows an outlined green circle (previously displayed nothing) |
