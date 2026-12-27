@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { audioLocks, midiLocks, midiTrack, step, track } from './stepFixtures'
-import { detailsHeader, recDetailItems, stepDetailGroups, stepList } from './stepDetails'
+import { detailsHeader, getStepNotes, recDetailItems, stepDetailGroups, stepList } from './stepDetails'
 
 const opts = { showRec: false, length: 16 }
 type Groups = ReturnType<typeof stepDetailGroups>
@@ -167,3 +167,23 @@ describe('stepDetailGroups: lock positions', () => {
   })
 })
 
+describe('getStepNotes', () => {
+  const on = midiTrack({ default_note: 48 })
+
+  it("a trig with no note plays the track's default one", () => {
+    expect(getStepNotes(step(0, { trigger: true, midi_plocks: midiLocks({}) }), on)).toEqual([48])
+  })
+
+  it('a locked NOTE replaces the default, extra notes alone add to it', () => {
+    const noteLocked = step(0, { trigger: true, notes: [72, 79], midi_plocks: midiLocks({ midi: { note: 72, not2: 71 } }) })
+    expect(getStepNotes(noteLocked, on)).toEqual([72, 79])
+    const extra = step(0, { trigger: true, notes: [55], midi_plocks: midiLocks({ midi: { not2: 71 } }) })
+    expect(getStepNotes(extra, on)).toEqual([48, 55])
+  })
+
+  it('audio tracks and MIDI tracks with no known default have none of their own', () => {
+    const trig = step(0, { trigger: true })
+    expect(getStepNotes(trig, track())).toEqual([])
+    expect(getStepNotes(trig, midiTrack())).toEqual([])
+  })
+})

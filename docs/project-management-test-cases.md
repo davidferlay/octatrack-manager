@@ -139,8 +139,8 @@
 | PM107 | Clipboard | Copy project path | Right-click a project → Copy path to clipboard | The project's absolute folder path is placed on the system clipboard |
 | PM108 | Clipboard | Copy set path | Right-click a Set header → Copy path to clipboard | The Set's absolute folder path is placed on the system clipboard |
 | **Pattern Detail / Overview** | | | | |
-| PM109 | Pattern Detail | Sample Slot shown for normal trigs | Open a pattern, select a step that has a normal sample trig (Trigger) on an audio track | Step details show "Sample Slot: N" = the track's part-assigned slot (1-based), same as for p-locked steps |
-| PM110 | Pattern Detail | Sample p-lock overrides shown slot | Select a step with a sample-lock p-lock | "Sample Slot:" shows the p-locked slot number, not the part-assigned one |
+| PM109 | Pattern Detail | A trig without a sample lock plays the track's slot | Open a pattern, select a step that has a normal sample trig (Trigger) on a Flex or Static track | Step details show "Sample lock: TRK DEFAULT" |
+| PM110 | Pattern Detail | Sample lock names its slot | Select a step with a sample lock | "Sample lock:" shows the number of the locked slot and its file name |
 | PM111 | Overview | Tempo shows one decimal | Open the Overview tab | Tempo displays with one decimal place (e.g. "120.0 BPM", "143.5 BPM") |
 | PM112 | Overview | Soloed audio tracks listed | On the device, solo one or more audio tracks, save project, open Overview tab | Audio Mode section shows a "Soloed" row listing the soloed tracks as badges (like Muted and Cued); "—" when none |
 | PM113 | Overview | Soloed MIDI tracks listed | Solo one or more MIDI tracks on the device, save, open Overview tab | MIDI Mode section shows a "Soloed" row with the soloed MIDI track badges; "—" when none |

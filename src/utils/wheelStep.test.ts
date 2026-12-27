@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook } from '@testing-library/react'
-import { installSelectWheelStepping, installRangeWheelStepping, useWheelStep } from './wheelStep'
+import { installSelectWheelStepping, installRangeWheelStepping, installToggleWheelStepping, useWheelStep } from './wheelStep'
 
 /**
  * The app-wide drop-down stepping. The direction is the one judgement call in here -
@@ -698,5 +698,64 @@ describe('stepping a slider with the wheel', () => {
       wheelAt(20, 120)
       expect(low.value).toBe('9')
     })
+  })
+})
+
+/** A row like Audio / Both / MIDI: a drop-down drawn as buttons */
+describe('stepping a row of pick-one buttons with the wheel', () => {
+  let uninstall: () => void
+  const clicked = vi.fn()
+
+  /** One button a name: `*` marks the chosen ones, `!` the disabled */
+  const build = (...names: string[]) => {
+    document.body.innerHTML = `<div class="tools-toggle-group">${names.map((n) =>
+      `<button class="tools-toggle-btn${n.includes('*') ? ' selected' : ''}"${n.includes('!') ? ' disabled' : ''}>${n.replace(/[*!]/g, '')}</button>`).join('')}</div><p></p>`
+    document.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => clicked(b.textContent)))
+  }
+  const wheel = (deltaY: number, on: Element = document.querySelector('.tools-toggle-group')!) => {
+    const event = new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true })
+    on.dispatchEvent(event)
+    return event
+  }
+
+  beforeEach(() => { clicked.mockClear(); uninstall = installToggleWheelStepping() })
+  afterEach(() => { uninstall(); document.body.innerHTML = '' })
+
+  it('picks the next one on the way up, the one before on the way down, and keeps the page still', () => {
+    build('Audio', 'Both*', 'MIDI')
+    expect(wheel(-100).defaultPrevented).toBe(true)
+    expect(clicked).toHaveBeenLastCalledWith('MIDI')
+    wheel(100)
+    expect(clicked).toHaveBeenLastCalledWith('Audio')
+  })
+
+  it('steps over a disabled one', () => {
+    build('Audio*', 'Both!', 'MIDI')
+    wheel(-100)
+    expect(clicked).toHaveBeenCalledExactlyOnceWith('MIDI')
+  })
+
+  it('hands the wheel back at the ends, and when it is not going anywhere', () => {
+    build('Audio', 'MIDI*')
+    expect(wheel(-100).defaultPrevented).toBe(false)
+    expect(wheel(0).defaultPrevented).toBe(false)
+    expect(clicked).not.toHaveBeenCalled()
+  })
+
+  it('leaves a grid of several choices, a row with none and the rest of the page alone', () => {
+    build('1*', '2*', '3')
+    wheel(-100)
+    build('1', '2')
+    wheel(-100)
+    build('1*', '2')
+    wheel(-100, document.querySelector('p')!)
+    expect(clicked).not.toHaveBeenCalled()
+  })
+
+  it('stops stepping once it is taken off again', () => {
+    build('Audio*', 'MIDI')
+    uninstall()
+    wheel(-100)
+    expect(clicked).not.toHaveBeenCalled()
   })
 })

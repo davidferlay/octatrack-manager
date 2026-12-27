@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { TrigBrushPalette } from './TrigBrushPalette'
 import type { Brush } from '../utils/trigBrushes'
@@ -74,5 +74,62 @@ describe('TrigBrushPalette', () => {
     const lock = screen.getByRole('button', { name: 'Lock' })
     expect(lock).toHaveClass('filtered')
     expect(lock.getAttribute('title')).toMatch(/\nHidden by the Show filter$/)
+  })
+
+  describe('moving it by its handle', () => {
+    const PLACE = 'otm.patterns.brushPlace'
+    afterEach(() => {
+      vi.restoreAllMocks()
+      localStorage.clear()
+    })
+
+    /** A 100 x 200 palette in a 1100 x 1200 area: 1000 px of room each way, at the right and halfway down */
+    function floating() {
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100)
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(200)
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        return this.className === 'trig-brush-area' ? new DOMRect(0, 0, 1100, 1200) : new DOMRect(1000, 500, 100, 200)
+      })
+      // jsdom has no pointer capture
+      HTMLElement.prototype.setPointerCapture = vi.fn()
+      const { unmount } = setup()
+      const bar = screen.getByRole('toolbar')
+      return { unmount, handle: screen.getByText('BRUSHES'), at: () => [bar.style.left, bar.style.top] }
+    }
+
+    it('follows the pointer from where it was grabbed, and is kept for the next visit', () => {
+      const { unmount, handle, at } = floating()
+      expect(at()).toEqual(['100%', '50%'])
+      // Grabbed 10 px in and 5 px down
+      fireEvent.pointerDown(handle, { button: 0, clientX: 1010, clientY: 505 })
+      fireEvent.pointerMove(handle, { clientX: 260, clientY: 105 })
+      expect(at()).toEqual(['25%', '10%'])
+      expect(localStorage.getItem(PLACE)).toBeNull()
+      fireEvent.lostPointerCapture(handle)
+      expect(JSON.parse(localStorage.getItem(PLACE)!)).toEqual({ x: 0.25, y: 0.1 })
+      // Let go: the pointer moves on without it
+      fireEvent.pointerMove(handle, { clientX: 900, clientY: 900 })
+      expect(at()).toEqual(['25%', '10%'])
+      unmount()
+      setup()
+      expect(screen.getByRole('toolbar').style.left).toBe('25%')
+    })
+
+    it('stays in the window however far the pointer goes', () => {
+      const { handle, at } = floating()
+      fireEvent.pointerDown(handle, { button: 0, clientX: 1000, clientY: 500 })
+      fireEvent.pointerMove(handle, { clientX: -500, clientY: 9000 })
+      expect(at()).toEqual(['0%', '100%'])
+    })
+
+    it('only the main button takes it, and a pointer passing over moves nothing', () => {
+      const { handle, at } = floating()
+      fireEvent.pointerMove(handle, { clientX: 100, clientY: 100 })
+      fireEvent.pointerDown(handle, { button: 2, clientX: 1000, clientY: 500 })
+      fireEvent.pointerMove(handle, { clientX: 100, clientY: 100 })
+      fireEvent.lostPointerCapture(handle)
+      expect(at()).toEqual(['100%', '50%'])
+      expect(localStorage.getItem(PLACE)).toBeNull()
+    })
   })
 })

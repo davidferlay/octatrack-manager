@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import type { TrigStep } from '../context/ProjectsContext'
-import { useTrigBrush, type BrushGrid } from './useTrigBrush'
+import { hoverStep, useTrigBrush, type BrushGrid } from './useTrigBrush'
 
 const step = (n: number, overrides: Partial<TrigStep> = {}): TrigStep => ({
   step: n, trigger: false, trigless: false, plock: false, oneshot: false, swing: false, slide: false,
@@ -329,5 +329,35 @@ describe('useTrigBrush', () => {
     act(() => hook.result.current.cellProps(A, all[25], all).onPointerEnter!())
     release()
     expect(onEdit.mock.calls[0][1]).toMatchObject({ steps: [2, 3, 4, 6, 7, 8, 9, 25] })
+  })
+})
+
+describe('hoverStep', () => {
+  it("both cells of the step under the pointer take the hover, one step at a time", () => {
+    const grid = document.createElement('div')
+    // A recorder row over a track row, as in the page
+    grid.innerHTML = [0, 1, 0, 1].map((n) => `<div data-step="${n}"><span></span></div>`).join('')
+    const cells = [...grid.children]
+    const hovered = () => cells.map((c) => c.hasAttribute('data-hover'))
+    // Over a trig drawn in the cell, not the cell itself
+    hoverStep(grid, cells[0].firstElementChild)
+    expect(hovered()).toEqual([true, false, true, false])
+    hoverStep(grid, cells[3])
+    expect(hovered()).toEqual([false, true, false, true])
+    hoverStep(grid, grid)
+    expect(hovered()).toEqual([false, false, false, false])
+  })
+
+  it('a step just painted keeps its mark until the pointer leaves it', () => {
+    const grid = document.createElement('div')
+    grid.innerHTML = '<div data-step="0" data-done=""></div><div data-step="1"></div>'
+    const [first, second] = grid.children
+    hoverStep(grid, first)
+    expect(first).toHaveAttribute('data-done')
+    hoverStep(grid, second)
+    expect(first).not.toHaveAttribute('data-done')
+    first.setAttribute('data-done', '')
+    hoverStep(grid, null)
+    expect(first).not.toHaveAttribute('data-done')
   })
 })

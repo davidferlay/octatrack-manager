@@ -512,7 +512,12 @@ pub fn apply_pattern_edit(
         }
         PatternEdit::Swing { track, amount } => {
             per_track!(p, track, swing_amount = amount);
-            format!("Set pattern {n} {} swing to {amount}", track_name(track))
+            // Stored as 0-30, read as 50-80 on the device and in the app
+            format!(
+                "Set pattern {n} {} swing to {}",
+                track_name(track),
+                amount + 50
+            )
         }
         PatternEdit::StartSilent { track, value } => {
             settings(p, track).start_silent = value;
@@ -1135,6 +1140,54 @@ mod tests {
                     amount: 31,
                 },
             ),
+            (0, MasterSpeed { scale: 7 }),
+            (0, TrackSpeed { track: 0, scale: 7 }),
+            (
+                0,
+                TrackSpeed {
+                    track: 16,
+                    scale: 0,
+                },
+            ),
+            (
+                0,
+                Swing {
+                    track: 16,
+                    amount: 0,
+                },
+            ),
+            (
+                0,
+                StartSilent {
+                    track: 16,
+                    value: 0,
+                },
+            ),
+            (
+                0,
+                PlaysFree {
+                    track: 16,
+                    on: true,
+                },
+            ),
+            (
+                0,
+                OneshotTrack {
+                    track: 16,
+                    on: true,
+                },
+            ),
+            (0, TrigMode { track: 16, mode: 0 }),
+            (
+                0,
+                TrigQuant {
+                    track: 16,
+                    quant: 0,
+                },
+            ),
+            (0, rec_source(&[], 0, true)),
+            (0, rec_source(&[2, 2], 0, true)),
+            (0, rec_source(&[64], 0, true)),
             (0, StartSilent { track: 0, value: 2 }),
             (0, TrigMode { track: 0, mode: 3 }),
             (
@@ -1191,6 +1244,107 @@ mod tests {
         )
         .unwrap();
         assert_eq!(e, trigs(2, vec![0, 1, 2], TrigBrush::RecOneshot, true));
+    }
+
+    /// Every pattern setting as the frontend's `PatternEdit` type spells it, with the label its
+    /// Undo step gets: values as the app shows them (swing 50-80, not the stored 0-30)
+    #[test]
+    fn every_setting_arrives_as_json_and_names_its_undo_step() {
+        for (json, label) in [
+            (r#"{"kind":"part","part":3}"#, "Set pattern 2 to Part 4"),
+            (
+                r#"{"kind":"scale_mode","per_track":true}"#,
+                "Set pattern 2 scale mode to PER TRACK",
+            ),
+            (
+                r#"{"kind":"scale_mode","per_track":false}"#,
+                "Set pattern 2 scale mode to NORMAL",
+            ),
+            (
+                r#"{"kind":"length","steps":24}"#,
+                "Set pattern 2 length to 24",
+            ),
+            (r#"{"kind":"speed","scale":3}"#, "Set pattern 2 speed"),
+            (
+                r#"{"kind":"master_length","steps":300}"#,
+                "Set pattern 2 master length to 300",
+            ),
+            (
+                r#"{"kind":"master_length","steps":null}"#,
+                "Set pattern 2 master length to INF",
+            ),
+            (
+                r#"{"kind":"master_speed","scale":1}"#,
+                "Set pattern 2 master speed",
+            ),
+            (r#"{"kind":"chain","value":255}"#, "Set pattern 2 chain"),
+            (
+                r#"{"kind":"tempo","tenths":1215}"#,
+                "Set pattern 2 tempo to 121.5",
+            ),
+            (
+                r#"{"kind":"track_length","track":0,"steps":12}"#,
+                "Set pattern 2 T1 length to 12",
+            ),
+            (
+                r#"{"kind":"track_speed","track":7,"scale":6}"#,
+                "Set pattern 2 T8 speed",
+            ),
+            (
+                r#"{"kind":"swing","track":8,"amount":15}"#,
+                "Set pattern 2 M1 swing to 65",
+            ),
+            (
+                r#"{"kind":"start_silent","track":0,"value":1}"#,
+                "Set pattern 2 T1 start silent",
+            ),
+            (
+                r#"{"kind":"plays_free","track":15,"on":true}"#,
+                "Set pattern 2 M8 plays free",
+            ),
+            (
+                r#"{"kind":"oneshot_track","track":0,"on":true}"#,
+                "Set pattern 2 T1 one-shot track",
+            ),
+            (
+                r#"{"kind":"trig_mode","track":0,"mode":2}"#,
+                "Set pattern 2 T1 trig mode",
+            ),
+            (
+                r#"{"kind":"trig_quant","track":0,"quant":255}"#,
+                "Set pattern 2 T1 trig quant",
+            ),
+        ] {
+            let edit: PatternEdit = serde_json::from_str(json).expect(json);
+            let mut bank =
+                BankFile::from_bytes(crate::test_fixtures::default_bank_bytes()).unwrap();
+            assert_eq!(
+                apply_pattern_edit(&mut bank, 1, &edit),
+                Ok(label.to_string()),
+                "{json}"
+            );
+        }
+    }
+
+    /// Lengths and speeds of both modes, and the tracks' own, outlive a switch to the other mode
+    #[test]
+    fn switching_the_scale_mode_back_leaves_the_bank_as_it_was() {
+        let mut bank = BankFile::from_bytes(crate::test_fixtures::default_bank_bytes()).unwrap();
+        for edit in [
+            PatternEdit::Length { steps: 24 },
+            PatternEdit::MasterLength { steps: Some(300) },
+            PatternEdit::TrackLength {
+                track: 3,
+                steps: 12,
+            },
+        ] {
+            apply_pattern_edit(&mut bank, 0, &edit).unwrap();
+        }
+        let before = bank.to_bytes().unwrap();
+        for per_track in [true, false] {
+            apply_pattern_edit(&mut bank, 0, &PatternEdit::ScaleMode { per_track }).unwrap();
+        }
+        assert_eq!(bank.to_bytes().unwrap(), before);
     }
 
     #[test]

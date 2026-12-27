@@ -2475,6 +2475,137 @@ mod tests {
             assert_eq!(bank_bytes(&project), before);
         }
 
+        fn undo_label(project: &TestProject) -> Option<String> {
+            write_history::state(&project.path).undo_label
+        }
+
+        /// Bank B's patterns as the app loads them: slow in a debug build, so once per check
+        fn load(project: &TestProject) -> Vec<project_reader::Pattern> {
+            let bank = project_reader::read_single_bank(&project.path, 1)
+                .unwrap()
+                .unwrap();
+            bank.parts[0].patterns.clone()
+        }
+
+        fn json<T: serde::Serialize>(value: &T) -> serde_json::Value {
+            serde_json::to_value(value).unwrap()
+        }
+
+        /// What the app writes is what it then shows, and only where it was asked to
+        #[test]
+        fn every_setting_written_reads_back_in_the_app() {
+            use PatternEdit::*;
+            let project = TestProject::new();
+            let before = load(&project);
+            let mut edits = vec![
+                Part { part: 2 },
+                ScaleMode { per_track: true },
+                Length { steps: 24 },
+                Speed { scale: 6 },
+                MasterLength { steps: Some(300) },
+                MasterSpeed { scale: 1 },
+                Chain { value: 8 },
+                Tempo { tenths: 1215 },
+            ];
+            // T2 and M2
+            for track in [1, 9] {
+                edits.extend([
+                    TrackLength { track, steps: 12 },
+                    TrackSpeed { track, scale: 4 },
+                    Swing { track, amount: 15 },
+                    StartSilent { track, value: 1 },
+                    PlaysFree { track, on: true },
+                    OneshotTrack { track, on: true },
+                    TrigMode { track, mode: 2 },
+                    TrigQuant { track, quant: 16 },
+                ]);
+            }
+            for edit in &edits {
+                edit_pattern_impl(&project.path, "B", 4, edit).unwrap();
+            }
+            let after = load(&project);
+            let edited = &after[4];
+            assert_eq!(
+                json(&edited.raw_settings),
+                serde_json::json!({
+                    "part": 2, "scale_mode": 1, "master_len": 24, "master_scale": 6,
+                    "master_len_per_track": 300, "master_scale_per_track": 1, "chain": 8,
+                    "tempo_tenths": 1215,
+                })
+            );
+            for (t, track) in edited.tracks.iter().enumerate() {
+                let want = if t == 1 || t == 9 {
+                    serde_json::json!({
+                        "per_track_len": 12, "per_track_scale": 4, "swing": 15, "start_silent": 1,
+                        "plays_free": true, "oneshot_trk": true, "trig_mode": 2, "trig_quant": 16,
+                    })
+                } else {
+                    json(&before[4].tracks[t].raw_settings)
+                };
+                assert_eq!(json(&track.raw_settings), want, "track {t}");
+            }
+            // The next pattern keeps its own
+            assert_eq!(json(&after[5]), json(&before[5]));
+        }
+
+        /// The Rec Sources of the step details: each click is one write and one Undo step, and
+        /// the last source cannot go
+        #[test]
+        fn recorder_sources_are_switched_one_by_one_and_undone() {
+            use crate::pattern_edit::TrigBrush;
+            let project = TestProject::new();
+            // Steps 1, 2 and 41: one-shot or not, and what they record from
+            let recs = || {
+                let track = load(&project)[0].tracks[6].clone();
+                [0, 1, 40].map(|n: usize| {
+                    let s = &track.steps[n];
+                    assert_eq!(s.recorder, !s.recorder_sources.is_empty());
+                    (s.recorder_oneshot, s.recorder_sources.join(" "))
+                })
+            };
+            let is = |oneshot: bool, names: &str| (oneshot, names.to_string());
+            let edit = |edit: PatternEdit| edit_pattern_impl(&project.path, "B", 0, &edit);
+            let source = |steps: &[u8], source: u8, on: bool| {
+                edit(PatternEdit::RecSource {
+                    track: 6,
+                    steps: steps.to_vec(),
+                    source,
+                    on,
+                })
+            };
+
+            edit(PatternEdit::Trigs {
+                track: 6,
+                steps: vec![0, 40],
+                brush: TrigBrush::RecOneshot,
+                place: true,
+            })
+            .unwrap();
+            let (all, none) = (is(true, "INAB INCD SRC3"), is(false, ""));
+            source(&[0], 1, false).unwrap();
+            assert_eq!(
+                recs(),
+                [is(true, "INAB SRC3"), none.clone(), all.clone()],
+                "step 1 alone changes"
+            );
+            assert_eq!(
+                undo_label(&project).as_deref(),
+                Some("Stop recording INCD on T7 step 1 of pattern 1")
+            );
+
+            // Down to one source, which stays; a step holding no recorder trig is refused too
+            source(&[0], 0, false).unwrap();
+            assert!(source(&[0], 2, false).is_err());
+            assert!(source(&[0, 1], 0, true).is_err());
+            assert_eq!(recs(), [is(true, "SRC3"), none.clone(), all.clone()]);
+
+            // The refused ones left no Undo step: this one takes the last switch back
+            assert!(write_history::undo(&project.path).unwrap().is_some());
+            // Over both steps at once: the one lacking it gains it, the other keeps it
+            source(&[0, 40], 1, true).unwrap();
+            assert_eq!(recs(), [all.clone(), none, all]);
+        }
+
         #[test]
         fn a_rejected_edit_writes_nothing_and_cannot_be_undone() {
             let project = TestProject::new();

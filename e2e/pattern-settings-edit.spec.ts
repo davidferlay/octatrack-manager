@@ -478,6 +478,42 @@ test.describe('Patterns tab - pattern settings', () => {
     expect(calls[reload].args).toMatchObject({ path: '/test/project', bankIndex: 0 })
   })
 
+  test("with all patterns and tracks shown, an edit names its own card's pattern and track", async ({ page }) => {
+    await openPatterns(page)
+    await enterEditMode(page)
+    await page.locator('#pattern-select-0').selectOption('-1')
+    await page.locator('#patterns-track-select').selectOption({ label: 'All Audio Tracks' })
+    const swing = page.locator('.pattern-header', { hasText: 'Pattern 2' }).getByLabel('Swing T3')
+    await expect(swing).toHaveCount(1)
+    await clearInvokes(page)
+
+    const type = async (field: Locator, text: string) => {
+      await field.fill(text)
+      await field.press('Enter')
+    }
+    await type(swing, '62')
+    await type(page.locator('.pattern-settings-block[data-pattern="2"]').getByLabel('Length', { exact: true }), '24')
+    await page.locator('#patterns-track-select').selectOption({ label: 'All MIDI Tracks' })
+    await type(page.locator('.pattern-header', { hasText: 'Pattern 1' }).first().getByLabel('Swing M1'), '55')
+
+    await expect.poll(async () => (await invokes(page)).filter((c) => c.cmd === 'edit_pattern').map((c) => c.args)).toEqual([
+      { path: '/test/project', bankId: 'A', pattern: 1, edit: { kind: 'swing', track: 2, amount: 12 } },
+      { path: '/test/project', bankId: 'A', pattern: 2, edit: { kind: 'length', steps: 24 } },
+      { path: '/test/project', bankId: 'A', pattern: 0, edit: { kind: 'swing', track: 8, amount: 5 } },
+    ])
+  })
+
+  test("the Pattern settings toggle hides the block and leaves the track's own settings", async ({ page }) => {
+    await openPatterns(page)
+    const toggle = page.locator('label.toggle-switch', { hasText: 'Pattern settings' })
+    await expect(block(page)).toBeVisible()
+    await toggle.click()
+    await expect(page.locator('.pattern-settings-block')).toHaveCount(0)
+    await expect(header(page).locator('.track-setting').first()).toContainText('Swing')
+    await toggle.click()
+    await expect(block(page)).toBeVisible()
+  })
+
   test('the first edit to another bank backs it up once', async ({ page }) => {
     await openPatterns(page)
     // Entering Edit mode on bank A backs bank A up
@@ -1291,6 +1327,25 @@ test.describe('Patterns tab - step editing', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0)
     // The step stays selected: Escape closed the window only
     await expect(panel(page).locator('h4')).toHaveText('Step 2 details')
+    expect(await edits(page)).toEqual([])
+  })
+
+  test('Escape in a picker clears its search, then closes it, and only then reaches the step', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 1).click()
+    await panel(page).getByLabel('Condition', { exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Condition' })
+    await dialog.getByLabel('Search').fill('2:')
+    await expect(dialog.locator('.picker-option')).toHaveText(['2:2', '2:3', '2:4', '2:5', '2:6', '2:7', '2:8'])
+    await page.keyboard.press('Escape')
+    await expect(dialog.getByLabel('Search')).toHaveValue('')
+    await expect(dialog.locator('.picker-option')).toHaveCount(65)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(panel(page).locator('h4')).toHaveText('Step 2 details')
+    await page.keyboard.press('Escape')
+    await expect(panel(page)).toHaveCount(0)
+    await expect(page.locator('.pattern-step').first()).toBeVisible()
     expect(await edits(page)).toEqual([])
   })
 

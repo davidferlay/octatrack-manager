@@ -493,4 +493,69 @@ describe('PatternSettingsBlock', () => {
     await own.user.click(screen.getByLabelText('Use project chain'))
     expect(own.onEdit).toHaveBeenCalledWith({ kind: 'chain', value: 255 })
   })
+
+  it.each([
+    ['Start silent T1', 'YES', {}, { kind: 'start_silent', track: 0, value: 1 }],
+    ['Trig mode T1', 'HOLD', {}, { kind: 'trig_mode', track: 0, mode: 2 }],
+    ['Speed', '3/2x', {}, { kind: 'speed', scale: 1 }],
+    ['Master speed', '1/8x', { scale_mode: 1 }, { kind: 'master_speed', scale: 6 }],
+  ])('a pick in %s is one edit', async (label, option, raw, edit) => {
+    const { onEdit, user } = setup(makePattern(raw))
+    await pick(user, label, option)
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith(edit)
+  })
+
+  it.each([
+    ['Len T1', '64', { kind: 'track_length', track: 0, steps: 64 }, ['65', '1']],
+    ['Master length', '1024', { kind: 'master_length', steps: 1024 }, ['1025', '1']],
+    ['Swing T1', '80', { kind: 'swing', track: 0, amount: 30 }, ['81', '49']],
+  ])('%s takes its last value and refuses what lies past either end', async (label, last, edit, refused) => {
+    const { onEdit, user } = setup(makePattern({ scale_mode: 1 }))
+    const input = screen.getByLabelText<HTMLInputElement>(label)
+    const held = input.value
+    for (const text of refused) {
+      await user.clear(input)
+      await user.type(input, `${text}{Enter}`)
+      expect(input).toHaveValue(held)
+    }
+    expect(onEdit).not.toHaveBeenCalled()
+    await user.clear(input)
+    await user.type(input, `${last}{Enter}`)
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith(edit)
+  })
+
+  it("INF turns the master length's number off, and switched off gives it the NORMAL length", async () => {
+    const inf = makePattern({ scale_mode: 1, master_len: 24, master_len_per_track: null })
+    const viewed = setup(inf, { edit: false })
+    expect(screen.getByText('Master length').closest('.setting-field')).toHaveTextContent('Master length-INF')
+    viewed.view.unmount()
+    const { onEdit, user } = setup(inf)
+    expect(screen.getByLabelText('Master length')).toBeDisabled()
+    expect(screen.getByLabelText('Master length')).toHaveValue('-')
+    expect(screen.getByLabelText('Master length INF')).toBeChecked()
+    await user.click(screen.getByLabelText('Master length INF'))
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith({ kind: 'master_length', steps: 24 })
+  })
+
+  it('the INF of NORMAL writes nothing when clicked', async () => {
+    const { onEdit, user } = setup(makePattern())
+    await user.click(screen.getByText('INF'))
+    expect(onEdit).not.toHaveBeenCalled()
+  })
+
+  it('a stored value the app has no name for shows as its number', () => {
+    const raw = { scale_mode: 1, master_scale_per_track: 9 }
+    const track = { start_silent: 7, trig_mode: 5, trig_quant: 99, per_track_scale: 8 }
+    for (const edit of [false, true]) {
+      const { view } = setup(makePattern(raw, track), { edit })
+      const read = (label: string) => screen.getByText(label).parentElement!.querySelector('.setting-value')!.textContent
+      expect(['Master speed', 'Start silent', 'Trig mode', 'Trig quant', 'Speed'].map(read)).toEqual(['9', '7', '5', '99', '8'])
+      view.unmount()
+    }
+  })
+
+  it('a track the pattern does not hold has no settings', () => {
+    const { container } = render(<TrackSettings pattern={makePattern()} track={3} isEditMode onEdit={vi.fn()} />)
+    expect(container).toBeEmptyDOMElement()
+  })
 })
