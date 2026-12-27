@@ -75,7 +75,7 @@ In **All**, the panel also lists the step's recorder trig, if it has one. In **R
 
 The panel groups the step's data by page, as the device does: TRIG first (trig type, then condition, trig count, micro-timing and sample lock on every step that holds a trig, NONE, 1x, 0 and TRK DEFAULT included), then the parameter pages - SRC, AMP, LFO, FX1 and FX2 on an audio track, NOTE, ARP, LFO, CTRL1 and CTRL2 on a MIDI track. The panel is the same in View and Edit mode; in Edit mode its values can be changed where they stand (see "Editing a step").
 
-- **Notes & Chords:** For MIDI tracks, the panel shows NOTE as a note name (the track's default note, marked as such, when NOTE is not locked) and NOT2 to NOT4 as offsets from it, as the device does. The grid shows the notes the step plays and names common chords.
+- **Notes & Chords:** For MIDI tracks, the panel shows NOTE as a note name (the track's default note, marked as such, when NOTE is not locked) and NOT2 to NOT4 as offsets from it, as the device does; the notes come first, VEL last. The grid shows the notes the step plays and names common chords.
 - **P-Lock Values:** Lists every parameter lock and its exact value, effect, arpeggiator and MIDI CC locks included. Locks are named after the machine and the effects of the Part the pattern is linked to, which may not be the Part shown in the Parts tab.
 - **Slices:** When the track's machine has **SLIC** enabled and its sample is sliced, a **STRT** lock selects a slice - the panel shows the slice number (**STRT (Slice)**) instead of the raw start value.
 - **Micro-timing:** Shows the precise offset (+1/32 for instance).
@@ -232,7 +232,7 @@ A parameter lock is named after the machine and effects of the Part the pattern 
 
 To lock another parameter, click Add P-Lock in the panel's header: its picker offers every parameter not locked yet, under its page (SRC, AMP, LFO, FX1, FX2 on an audio track). A new lock starts from the value the pattern's Part has for that parameter on the track, as on the Octatrack. On a MIDI track NOTE is edited the same way, locked or not: dragging the default note locks NOTE.
 
-The notes of a MIDI trig can be dragged as the other locks, and a click on any of them (or Enter, once focused) opens the Notes window, where the whole chord is set at once: a keyboard from C-1 to G9, and under it a switch and a slider for each of NOTE, NOT2, NOT3 and NOT4, each slider's handle right under its key.
+The notes of a MIDI trig can be dragged as the other locks, each on its own: moving NOTE there leaves the extra notes at their pitch, so their distances from it change (to -64 or +63 at most; an extra note NOTE lands on reads 0, no extra note). It is one write and one Undo step. To move a whole chord, use the Notes window: a click on any of the notes (or Enter, once focused) opens it. The whole chord is set there at once: a keyboard from C-1 to G9, and under it a switch and a slider for each of NOTE, NOT2, NOT3 and NOT4, each slider's handle right under its key.
 
 - Slide a note to change it, or click a key: it sets the note last touched, the highlighted one. The arrow keys move a semitone, Page Up and Page Down an octave
 - NOT2 to NOT4 are extra notes, held as a distance from NOTE (-64 to +63 semitones), so they follow when NOTE moves, unless unlinked (see below). Their switch adds or removes the note; it starts at +4, +7 and +12, a major chord, or below NOTE when NOTE is too high for that. On NOTE itself they are off

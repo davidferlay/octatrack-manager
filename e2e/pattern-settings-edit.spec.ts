@@ -1257,7 +1257,8 @@ test.describe('Patterns tab - step editing', () => {
     await page.mouse.move(x, y - 10, { steps: 5 })
     await page.mouse.up()
     await expect.poll(async () => (await edits(page)).length).toBe(1)
-    expect((await edits(page))[0]).toMatchObject({ kind: 'lock', track: 8, steps: [0], position: 0 })
+    // Alone: the backend leaves the other notes at their pitch
+    expect((await edits(page))[0]).toMatchObject({ kind: 'note', track: 8, steps: [0] })
     expect((await edits(page))[0].value).toBeGreaterThan(72)
     await expect(dialog).toHaveCount(0)
   })

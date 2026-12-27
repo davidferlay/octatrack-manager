@@ -25,6 +25,8 @@ export type PatternEdit =
   | { kind: 'rec_source'; track: number; steps: number[]; source: number; on: boolean }
   /** Per-trig edits (piece (c)) on steps holding a trig: one lock of the track's record (position 0-29, null removes) */
   | { kind: 'lock'; track: number; steps: number[]; position: number; value: number | null }
+  /** NOTE of MIDI trigs moved alone: each step's NOT2-NOT4 keep their pitch */
+  | { kind: 'note'; track: number; steps: number[]; value: number }
   /** The notes of MIDI trigs, one write: [position (0 NOTE, 3-5 NOT2-NOT4), value], null removes */
   | { kind: 'notes'; track: number; steps: number[]; locks: [position: number, value: number | null][] }
   /** Slot 1-128 of the machine's pool, null for TRK DEFAULT */

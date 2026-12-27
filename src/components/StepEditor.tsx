@@ -287,7 +287,8 @@ export function StepEditor({ steps, track, length, showRec, sampleSlots, project
     const bytes = targets.map((s) => lockByte(s, position, midi))
     const held = bytes.some((b) => b !== null)
     const start = bytes.find((b) => b !== null) ?? track.part_values[position]
-    const write = (value: number) => onEdit({ kind: 'lock', ...on, position, value })
+    // NOTE moves alone here, as each value does; the notes window moves a chord
+    const write = (value: number) => onEdit(midi && position === 0 ? { kind: 'note', ...on, value } : { kind: 'lock', ...on, position, value })
     let control: React.ReactNode
     if (spec.widget === 'toggle' || spec.widget === 'selector') {
       const options = (spec.options

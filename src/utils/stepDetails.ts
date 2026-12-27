@@ -110,13 +110,14 @@ export const SLICE = 'STRT (Slice)'
 /**
  * Every labeled lock position of the track's pages, in the panel's page order: audio SRC
  * (from the linked part's machine), AMP, LFO, FX1, FX2 (from its effects); MIDI NOTE, ARP,
- * LFO, CTRL1, CTRL2. Positions follow the lock record (0-5 SRC/NOTE, 6-11 LFO, 12-17
+ * LFO, CTRL1, CTRL2. The NOTE page has its notes first and VEL last. Positions follow the lock record (0-5 SRC/NOTE, 6-11 LFO, 12-17
  * AMP/ARP, 18-23 FX1/CTRL1, 24-29 FX2/CTRL2).
  */
 export function lockSlots(track: TrackInfo, held: TrigStep[]): LockSlot[] {
   if (track.track_type === 'MIDI') {
+    const notes = six('NOTE', 0, NOTE_LABELS, specs('midi_notes', NOTE_KEYS))
     return [
-      ...six('NOTE', 0, NOTE_LABELS, specs('midi_notes', NOTE_KEYS)),
+      ...[0, 3, 4, 5, 2, 1].flatMap((position) => notes.filter((n) => n.position === position)),
       ...six('ARP', 12, upper(ARP_NAMES), specs('midi_arps', ARP_NAMES)),
       ...six('LFO', 6, LFO_LABELS, MIDI_LFO_SPECS),
       ...six('CTRL1', 18, upper(CTRL1_NAMES), specs('midi_ctrl1s', CTRL1_NAMES)),

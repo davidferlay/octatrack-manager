@@ -348,12 +348,29 @@ describe('StepEditor: the notes of a MIDI trig', () => {
     }
     press(190, 180)
     expect(screen.queryByRole('dialog')).toBeNull()
-    // Counted from where the drag took: 10 px of 100 for 127 notes
-    expect(onEdit).toHaveBeenCalledExactlyOnceWith({ kind: 'lock', track: 8, steps: [0], position: 0, value: 85 })
+    // Counted from where the drag took: 10 px of 100 for 127 notes. NOTE alone: the others keep their pitch
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith({ kind: 'note', track: 8, steps: [0], value: 85 })
     onEdit.mockClear()
     press(201, 198)
     expect(onEdit).not.toHaveBeenCalled()
     expect(dialog()).toBeInTheDocument()
+  })
+
+  it('the arrow keys move NOTE alone too; an extra note, VEL and the removal of NOTE stay plain locks', async () => {
+    vi.useFakeTimers()
+    try {
+      const { onEdit } = setup([note(0, { note: 72, not2: 68, vel: 90 }), note(1, { note: 60, not3: 71 })], { on })
+      const press = (name: string, key: string) => { fireEvent.keyDown(value(name), { key }); vi.advanceTimersByTime(400) }
+      press('NOTE', 'ArrowUp')
+      expect(onEdit).toHaveBeenLastCalledWith({ kind: 'note', track: 8, steps: [0, 1], value: 73 })
+      press('NOT2', 'ArrowUp')
+      expect(onEdit).toHaveBeenLastCalledWith({ kind: 'lock', track: 8, steps: [0, 1], position: 3, value: 69 })
+      press('VEL (Velocity)', 'ArrowDown')
+      expect(onEdit).toHaveBeenLastCalledWith({ kind: 'lock', track: 8, steps: [0, 1], position: 1, value: 89 })
+      fireEvent.click(button('Remove NOTE lock'))
+      expect(onEdit).toHaveBeenLastCalledWith({ kind: 'lock', track: 8, steps: [0, 1], position: 0, value: null })
+      expect(onEdit).toHaveBeenCalledTimes(4)
+    } finally { vi.useRealTimers() }
   })
 
   it('opens nothing while the step is written, and other values have no window to open', async () => {

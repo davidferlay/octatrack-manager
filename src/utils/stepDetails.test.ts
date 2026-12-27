@@ -156,6 +156,15 @@ describe('stepDetailGroups: lock positions', () => {
     expect(itemsOf(groups, 'TRIG')?.find((i) => i.label === 'Trig Type')?.position).toBeUndefined()
   })
 
+  it('the MIDI NOTE page has its notes first and VEL last, each at its own position', () => {
+    const s = step(0, { trigger: true, midi_plocks: midiLocks({ midi: { note: 72, vel: 90, len: 9, not2: 71, not3: 52, not4: 88 } }) })
+    const notes = itemsOf(stepDetailGroups([s], midiTrack(), edit), 'NOTE')!
+    expect(notes.map((i) => [i.label, i.position])).toEqual([
+      ['NOTE', 0], ['NOT2', 3], ['NOT3', 4], ['NOT4', 5], ['LEN (Length)', 2], ['VEL (Velocity)', 1],
+    ])
+    expect(notes.find((i) => i.position === 1)?.text).toBe('90')
+  })
+
   it('the MIDI NOTE page is listed by lock', () => {
     const locked = step(0, { trigger: true, midi_plocks: midiLocks({ midi: { note: 72, not2: 71 } }) })
     const notes = itemsOf(stepDetailGroups([locked], midiTrack({ default_note: 48 }), edit), 'NOTE')

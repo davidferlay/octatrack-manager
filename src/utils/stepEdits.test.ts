@@ -65,7 +65,8 @@ describe('addableLocks', () => {
     expect(audio).not.toContain(17)
     expect(audio).toContain(24)
     const midi = addableLocks([s], midiTrack()).map((l) => l.position)
-    expect(midi).toContain(0)
+    // The notes, then VEL; LEN is read-only
+    expect(midi.slice(0, 5)).toEqual([0, 3, 4, 5, 1])
     expect(midi).not.toContain(2)
     expect(midi.filter((p) => p >= 18)).toEqual([])
     const neighbor = addableLocks([s], track({ machine_type: 'Neighbor' }))
