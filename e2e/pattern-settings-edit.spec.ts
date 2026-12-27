@@ -623,7 +623,7 @@ test.describe('Patterns tab - trig brushes', () => {
     expect(Math.abs(left - right)).toBeLessThan(2)
     const box = await boxOf(palette(page))
     expect(box.x + box.width).toBeCloseTo(1300 - 8, 0)
-    const names = ['Select', 'Trig', 'Lock', 'Trigless', 'One-shot', 'Swing', 'Slide', 'Rec', 'Rec 1-shot', 'Erase']
+    const names = ['Select', 'Trig', 'Lock', 'Trigless', 'One-shot', 'Swing', 'Slide', 'Rec', 'Rec 1-shot', 'Clear']
     const brushes = await Promise.all(names.map((name) => boxOf(palette(page).getByRole('button', { name, exact: true }))))
     brushes.forEach((b, i) => {
       expect(b.x, names[i]).toBe(brushes[0].x)
@@ -678,8 +678,8 @@ test.describe('Patterns tab - trig brushes', () => {
     expect(box.y).toBeGreaterThanOrEqual(8)
     // The button: 36 px, 16 px above the bottom
     expect(box.y + box.height).toBeLessThanOrEqual(400 - 52)
-    await palette(page).getByRole('button', { name: 'Erase' }).click()
-    await expect(palette(page).getByRole('button', { name: 'Erase' })).toHaveAttribute('aria-pressed', 'true')
+    await palette(page).getByRole('button', { name: 'Clear' }).click()
+    await expect(palette(page).getByRole('button', { name: 'Clear' })).toHaveAttribute('aria-pressed', 'true')
     expect(await boxOf(page.locator('.trig-brush-handle'))).toMatchObject({ y: expect.closeTo(box.y + 1, 0) })
   })
 
@@ -719,7 +719,7 @@ test.describe('Patterns tab - trig brushes', () => {
       ['One-shot', stepCell(page, 2), { brush: 'oneshot', steps: [2] }],
       ['Swing', stepCell(page, 2), { brush: 'swing', steps: [2] }],
       ['Slide', stepCell(page, 2), { brush: 'slide', steps: [2] }],
-      ['Erase', stepCell(page, 0), { brush: 'erase', place: false }],
+      ['Clear', stepCell(page, 0), { brush: 'erase', place: false }],
       ['Rec', recCell(page, 2), { brush: 'rec', steps: [2] }],
     ]
     for (const [name, cell, e] of cases) {
@@ -908,7 +908,7 @@ test.describe('Patterns tab - trig brushes', () => {
       ['Slide', { slide: gone }, 'rgb(60, 38, 30)'],
       ['Swing', { swing: gone }, 'rgb(60, 38, 30)'],
       ['Rec', { rec: gone }, 'rgb(60, 38, 30)'],
-      ['Erase', { rec: gone, trigger: gone, 'plock-count': gone, condition: gone, slide: gone }, 'rgb(26, 26, 26)'],
+      ['Clear', { rec: gone, trigger: gone, 'plock-count': gone, condition: gone, slide: gone }, 'rgb(26, 26, 26)'],
     ]
     for (const [name, faded, tint] of cases) {
       await brushButton(page, name).click()

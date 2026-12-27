@@ -204,7 +204,7 @@ fn validate(edit: &PatternEdit) -> Result<(), String> {
                 "brush",
             )?;
             if brush == Erase && place {
-                return Err("Erase only removes".into());
+                return Err("Clear only removes".into());
             }
             Ok(())
         }
@@ -906,7 +906,7 @@ fn trigs_label(n: u8, track: u8, steps: &[u8], brush: TrigBrush, place: bool) ->
         Slide => "slide trig",
         Rec => "recorder trig",
         RecOneshot => "one-shot recorder trig",
-        Erase => return format!("Erase trigs on {place_name}"),
+        Erase => return format!("Clear trigs on {place_name}"),
     };
     let verb = if place { "Place" } else { "Remove" };
     let plural = if several { "s" } else { "" };
@@ -1691,7 +1691,7 @@ mod tests {
         );
         assert_eq!(
             trigs_label(16, 7, &[0, 1, 8], Erase, false),
-            "Erase trigs on T8 steps 1-2, 9 of pattern 16"
+            "Clear trigs on T8 steps 1-2, 9 of pattern 16"
         );
         assert_eq!(
             trigs_label(1, 0, &[0, 2], RecOneshot, true),
@@ -1709,7 +1709,7 @@ mod tests {
         assert_eq!(err(tr(0, &[3, 3], TrigBrush::Trig, true)), "duplicate step");
         assert_eq!(
             err(tr(0, &[3], TrigBrush::Erase, true)),
-            "Erase only removes"
+            "Clear only removes"
         );
         let source = |track, source| {
             err(PatternEdit::RecSource {

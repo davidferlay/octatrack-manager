@@ -179,7 +179,7 @@ A pattern's tempo is only played when the project is in PATTERN tempo mode. The 
 
 ### Placing trigs
 
-In Edit mode a palette of brushes stands at the right of the window, each with the icon of its trig: Select, Trig, Lock, Trigless, One-shot, Swing, Slide, Rec, Rec 1-shot and Erase. Select is pressed when Edit mode starts: a click then selects a step and shows its details, as in View mode. Every other brush writes trigs where you click, the way the Octatrack writes them.
+In Edit mode a palette of brushes stands at the right of the window, each with the icon of its trig: Select, Trig, Lock, Trigless, One-shot, Swing, Slide, Rec, Rec 1-shot and Clear. Select is pressed when Edit mode starts: a click then selects a step and shows its details, as in View mode. Every other brush writes trigs where you click, the way the Octatrack writes them.
 
 The palette floats over the page. Drag it by its handle, the BRUSHES strip at its top, to put it anywhere in the window, for instance to reach the steps under it. The app remembers its place.
 
@@ -188,23 +188,23 @@ What a click does with each brush:
 - Trig, Lock, Trigless, One-shot: on a step without a trig, places one of that kind (a sample trig, or a note trig on a MIDI track). On a step holding the same kind, removes it. On a step holding another kind, turns it into the brush's kind, keeping its parameter locks, trig condition, micro-timing and trig count, as the Octatrack does
 - Swing, Slide: switches the step's swing trig or slide trig on or off, leaving its trig alone. A slide trig can sit on a step without a trig
 - Rec, Rec 1-shot: on a step without a recorder trig, places one recording from all three sources, one-shot with Rec 1-shot. On a recorder trig of the same kind, removes it. On one of the other kind, turns it into the brush's, keeping its sources
-- Erase: clears the step's trig, slide trig and recorder trig. The swing trig stays, as it is a timing setting the Octatrack turns on by default on every even step
+- Clear: removes the step's trig, slide trig and recorder trig. The swing trig stays, as it is a timing setting the Octatrack turns on by default on every even step
 
 A new trig starts fresh, with no parameter lock, no condition, no micro-timing and a trig count of 1. Removing a trig clears its parameter locks, sample lock included, and its condition; its trig count and micro-timing stay stored, as on the Octatrack, but a trig placed there later starts fresh.
 
-Under the pointer, a step looks as the click would leave it. A trig to place shows faintly, on the background of a step holding one; a Rec brush shows it in the recorder trig cell. What a click would take away fades, and only that: a trig goes with its locks and its condition, while its swing, slide, trig count and micro-timing stay (Erase takes the slide and the recorder trig too). Once clicked or painted, the step shows the trig in full, and nothing of what a second click would do until the pointer has left it and come back. A click with a brush also selects the step, so its details show the result.
+Under the pointer, a step looks as the click would leave it. A trig to place shows faintly, on the background of a step holding one; a Rec brush shows it in the recorder trig cell. What a click would take away fades, and only that: a trig goes with its locks and its condition, while its swing, slide, trig count and micro-timing stay (Clear takes the slide and the recorder trig too). Once clicked or painted, the step shows the trig in full, and nothing of what a second click would do until the pointer has left it and come back. A click with a brush also selects the step, so its details show the result.
 
 Press on a step and drag across others to paint them all: the first step decides whether the drag places or removes, and the steps that are already right, or that the brush cannot act on, are skipped. A drag stays in the grid it started in: one pattern, one track, one kind of cell. On release, the whole drag is one write and one Undo step, named after what it did, for example "Place lock trigs on T2 steps 1-4 of pattern 3". So is a single click. A step being written takes no click until its write has landed, a moment later; the other steps can be clicked meanwhile. A quick drag still paints the steps the pointer jumps over within a row.
 
 What a recorder trig records from is set in the step details, see "Editing a step" below.
 
-MIDI tracks have no one-shot, slide or recorder trigs: those brushes do nothing there and the pointer shows it. Trig, Lock, Trigless, Swing and Erase work on MIDI tracks as on audio tracks.
+MIDI tracks have no one-shot, slide or recorder trigs: those brushes do nothing there and the pointer shows it. Trig, Lock, Trigless, Swing and Clear work on MIDI tracks as on audio tracks.
 
-The Rec brushes act on recorder trigs, the others on the step's trigs. A step's recorder trig cell and track trig cell both take the click: both light up under the pointer, and the trig to place shows in the one the brush acts on, the recorder trig cell for a Rec brush. Choosing a Rec brush while Trigs is on Track, or another brush while it is on Rec, switches it to All so the brush acts on trigs you can see; so does Erase, which acts on both. With Hide empty on, a track's recorder trig row shows again while a Rec brush is chosen, so the first recorder trig can be placed.
+The Rec brushes act on recorder trigs, the others on the step's trigs. A step's recorder trig cell and track trig cell both take the click: both light up under the pointer, and the trig to place shows in the one the brush acts on, the recorder trig cell for a Rec brush. Choosing a Rec brush while Trigs is on Track, or another brush while it is on Rec, switches it to All so the brush acts on trigs you can see; so does Clear, which acts on both. With Hide empty on, a track's recorder trig row shows again while a Rec brush is chosen, so the first recorder trig can be placed.
 
 Swing trigs do nothing while the track's swing is 50, so the grid hides them. While the Swing brush is chosen they show, dimmed at swing 50, and the Swing chip of the Show filter can hide them again. A brush whose trigs the Show filter hides is struck through in the palette: what it writes would not show.
 
-A step holding two trig kinds at once is not something the Octatrack writes, though such steps turn up in some projects. The trig brushes leave it alone and its tooltip says so; Erase clears it.
+A step holding two trig kinds at once is not something the Octatrack writes, though such steps turn up in some projects. The trig brushes leave it alone and its tooltip says so; Clear removes it.
 
 Esc puts the brush down, back to Select. With Select and a step selected, Esc deselects it; with neither, Esc goes back to the projects list.
 

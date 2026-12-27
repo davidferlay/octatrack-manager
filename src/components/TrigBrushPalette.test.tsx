@@ -18,7 +18,7 @@ function setup(props: { brush?: Brush; hiddenIndicators?: string[]; pinned?: Rea
   return { onBrush, unmount }
 }
 
-const OTHERS = ['Trig', 'Lock', 'Trigless', 'One-shot', 'Swing', 'Slide', 'Rec', 'Rec 1-shot', 'Erase']
+const OTHERS = ['Trig', 'Lock', 'Trigless', 'One-shot', 'Swing', 'Slide', 'Rec', 'Rec 1-shot', 'Clear']
 
 describe('TrigBrushPalette', () => {
   it('Trigless and One-shot say they place on an empty step too', () => {

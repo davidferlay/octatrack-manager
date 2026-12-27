@@ -17,7 +17,7 @@ const GROUPS: [Brush, string, string][][] = [
     ['rec', 'Rec', 'Rec: places a recorder trig, makes a one-shot one plain, or removes it (audio tracks)'],
     ['rec_oneshot', 'Rec 1-shot', 'Rec 1-shot: places a one-shot recorder trig, makes a recorder trig one-shot, or removes it (audio tracks)'],
   ],
-  [['erase', 'Erase', "Erase: removes the step's trigs, swing trigs excepted"]],
+  [['erase', 'Clear', "Clear: removes the step's trigs, swing trigs excepted"]],
 ]
 
 /**

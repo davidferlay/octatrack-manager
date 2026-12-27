@@ -68,7 +68,7 @@ export function stepAction(brush: Brush, step: TrigStep, midi: boolean, pinned: 
 /** Why a brush leaves the step alone, when that is not plain from the cell */
 export function brushNote(brush: Brush, step: TrigStep): string | null {
   return MAIN_BRUSHES.includes(brush) && mainKind(step) === 'unclassified'
-    ? 'Mixed trig: the trig brushes leave it alone, Erase clears it'
+    ? 'Mixed trig: the trig brushes leave it alone, Clear removes it'
     : null
 }
 

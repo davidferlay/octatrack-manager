@@ -100,7 +100,7 @@ describe('trig brushes', () => {
 
   it('mixed steps say why the trig brushes leave them', () => {
     const mixed = step({ trigger: true, oneshot: true })
-    const note = 'Mixed trig: the trig brushes leave it alone, Erase clears it'
+    const note = 'Mixed trig: the trig brushes leave it alone, Clear removes it'
     for (const b of ['trig', 'lock', 'trigless', 'oneshot'] as Brush[]) expect(brushNote(b, mixed), b).toBe(note)
     for (const b of ['erase', 'swing', 'rec'] as Brush[]) expect(brushNote(b, mixed), b).toBeNull()
     expect(brushNote('trig', step({ trigger: true }))).toBeNull()
