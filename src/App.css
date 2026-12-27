@@ -3346,6 +3346,165 @@ button.tempo-source-box {
   z-index: 1;
 }
 
+/* The notes of a MIDI trig: a keyboard over a slider a note, on one scale (see NotesModal) */
+.modal-content.notes-modal {
+  width: 92%;
+  max-width: 860px;
+}
+
+.notes-modal h3 i {
+  margin-right: 0.5rem;
+  color: var(--elektron-orange);
+}
+
+/* The keyboard lines up with the rows' middle column */
+.notes-keyboard {
+  position: relative;
+  height: 62px;
+  margin: 0 9.5rem 0.5rem 7.5rem;
+}
+
+/* Each key centred under its note's thumb: they overhang its travel by half a step each side */
+.notes-keys {
+  position: absolute;
+  top: 0;
+  left: calc(11px - (100% - 22px) / 254);
+  right: calc(11px - (100% - 22px) / 254);
+  height: 44px;
+  display: flex;
+  border-radius: 0 0 2px 2px;
+  overflow: hidden;
+  background-color: #d8d8d8;
+  cursor: pointer;
+}
+
+.notes-key {
+  flex: 1;
+  box-sizing: border-box;
+}
+
+/* Two white keys side by side: B-C and E-F */
+.notes-key:nth-child(12n + 1),
+.notes-key:nth-child(12n + 6) {
+  border-left: 1px solid #8a8a8a;
+}
+
+/* A black key, and below it the line between the two white ones it sits on */
+.notes-key.black {
+  background-image: linear-gradient(#1a1a1a, #1a1a1a), linear-gradient(#8a8a8a, #8a8a8a);
+  background-position: top, center;
+  background-size: 100% 62%, 1px 100%;
+  background-repeat: no-repeat;
+}
+
+.notes-key:not(.black):hover {
+  background-color: #ffb066;
+}
+
+.notes-key.black:hover {
+  background-image: linear-gradient(#ffb066, #ffb066), linear-gradient(#8a8a8a, #8a8a8a);
+}
+
+.notes-key.lit:not(.black) {
+  background-color: var(--elektron-orange);
+}
+
+.notes-key.black.lit {
+  background-image: linear-gradient(var(--elektron-orange), var(--elektron-orange)), linear-gradient(#8a8a8a, #8a8a8a);
+}
+
+.notes-octave {
+  position: absolute;
+  bottom: 0;
+  transform: translateX(-50%);
+  font-family: 'Courier New', monospace;
+  font-size: 0.7rem;
+  color: var(--elektron-text-secondary);
+}
+
+.notes-row {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr) 9rem;
+  grid-column-gap: 0.5rem;
+  align-items: center;
+  padding: 0.35rem 0;
+  border-radius: 4px;
+}
+
+.notes-row.active {
+  background-color: rgba(255, 138, 0, 0.08);
+}
+
+.notes-row .toggle-switch {
+  padding-left: 0.5rem;
+}
+
+.notes-row .tools-dual-range-slider {
+  margin-top: 0;
+}
+
+.notes-row.off .tools-dual-range-slider {
+  opacity: 0.4;
+}
+
+.notes-reach {
+  position: absolute;
+  top: 50%;
+  height: 6px;
+  background-color: var(--elektron-orange);
+  opacity: 0.45;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.notes-value {
+  padding-left: 0.25rem;
+  font-family: 'Courier New', monospace;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--elektron-text-primary);
+}
+
+.notes-value small {
+  margin-left: 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--elektron-text-secondary);
+}
+
+.notes-row.off .notes-value {
+  color: var(--elektron-text-secondary);
+}
+
+/* The steps differ: halfway */
+.notes-row input:indeterminate + .toggle-slider {
+  background: #1a1a1a;
+}
+
+.notes-row input:indeterminate + .toggle-slider:after {
+  opacity: 0;
+}
+
+.notes-row input:indeterminate + .toggle-slider:before {
+  transform: translateX(8px);
+}
+
+/* Green, as it confirms */
+.modal-button.notes-apply:not(:disabled) {
+  border-color: #4caf50;
+  color: #4caf50;
+}
+
+.modal-button.notes-apply:hover:not(:disabled) {
+  background-color: #4caf50;
+  color: var(--elektron-black);
+}
+
+.modal-button.notes-apply:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 /* The slot the thumb points at, in a bubble above it while the slider is hovered or dragged */
 .move-slot-thumb-tip {
   position: absolute;
@@ -5255,13 +5414,6 @@ th.col-usage .header-content .sort-indicator {
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: pointer;
-}
-
-/* The notes, 12 a line */
-.picker-options.dense .picker-option {
-  padding-left: 0.2rem;
-  padding-right: 0.2rem;
-  text-align: center;
 }
 
 .picker-option:hover,

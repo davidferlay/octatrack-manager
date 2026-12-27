@@ -1,0 +1,189 @@
+import { describe, it, expect, vi } from 'vitest'
+import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { NotesModal } from './NotesModal'
+import { midiLocks, midiTrack, step } from '../utils/stepFixtures'
+
+/** The part's NOTE page: C3, no extra note unless said */
+const part = (over: Partial<Record<number, number>> = {}) =>
+  midiTrack({ default_note: 48, part_values: Array.from({ length: 30 }, (_, i) => over[i] ?? (i === 0 ? 48 : 64)) })
+const trig = (n: number, midi: Parameters<typeof midiLocks>[0]['midi'] = {}) => step(n, { trigger: true, midi_plocks: midiLocks({ midi }) })
+
+function setup(steps = [trig(0, { note: 60, not2: 68, not3: 71 })], track = part(), focus = 0) {
+  const onApply = vi.fn()
+  const onClose = vi.fn()
+  const { unmount } = render(<NotesModal steps={steps} track={track} focus={focus} subtitle="Step 1" onApply={onApply} onClose={onClose} />)
+  return { onApply, onClose, unmount, user: userEvent.setup() }
+}
+const slider = (name: string) => screen.getByRole<HTMLInputElement>('slider', { name })
+const toggle = (name: string) => screen.getByRole<HTMLInputElement>('checkbox', { name })
+const slide = (name: string, n: number) => fireEvent.change(slider(name), { target: { value: String(n) } })
+/** What each note reads: on or off, then its text */
+const read = () => [...document.querySelectorAll('.notes-row')].map((r) =>
+  `${r.querySelector('input')!.checked ? 'on' : 'off'} ${r.querySelector('.notes-value')!.textContent}`)
+const lit = () => [...document.querySelectorAll('.notes-key.lit')].map((k) => k.getAttribute('data-note'))
+const apply = () => screen.getByRole('button', { name: 'Apply' })
+
+describe('NotesModal', () => {
+  it('shows the four notes, each at its place on one keyboard of 128 keys', () => {
+    setup()
+    expect(screen.getByRole('dialog', { name: 'Notes' })).toHaveTextContent('Step 1')
+    expect(read()).toEqual(['on C4', 'on E4+4', 'on G4+7', 'off off'])
+    expect(document.querySelectorAll('.notes-key')).toHaveLength(128)
+    expect(lit()).toEqual(['C4', 'E4', 'G4'])
+    // An extra note that is off waits on NOTE
+    expect(['NOTE', 'NOT2', 'NOT3', 'NOT4'].map((n) => slider(n).value)).toEqual(['60', '64', '67', '60'])
+    expect(slider('NOT2')).toHaveAttribute('aria-valuetext', 'E4 +4')
+    expect(apply()).toBeDisabled()
+  })
+
+  it.each([[0, 'NOTE'], [3, 'NOT2'], [4, 'NOT3'], [5, 'NOT4']])('opened from position %i, it starts on %s', (focus, label) => {
+    setup(undefined, undefined, focus)
+    expect(slider(label)).toHaveFocus()
+    expect(document.querySelector('.notes-row.active')).toHaveTextContent(label)
+  })
+
+  it('a chord set with the sliders is one edit, of the notes that changed alone', async () => {
+    const { onApply, onClose, user } = setup()
+    slide('NOT2', 63)
+    slide('NOT4', 48)
+    expect(read()).toEqual(['on C4', 'on D#4+3', 'on G4+7', 'on C3-12'])
+    expect(onApply).not.toHaveBeenCalled()
+    await user.click(apply())
+    expect(onApply).toHaveBeenCalledExactlyOnceWith([[3, 67], [5, 52]])
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('the extra notes follow NOTE, and are not written for it', async () => {
+    const { onApply, user } = setup()
+    slide('NOTE', 62)
+    expect(read()).toEqual(['on D4', 'on F#4+4', 'on A4+7', 'off off'])
+    expect(slider('NOT2').value).toBe('66')
+    await user.click(apply())
+    expect(onApply).toHaveBeenCalledExactlyOnceWith([[0, 62]])
+  })
+
+  it('a toggle takes an extra note out and brings it back where it was', async () => {
+    const { onApply, user } = setup()
+    await user.click(toggle('NOT3'))
+    expect(read()[2]).toBe('off off')
+    expect(lit()).toEqual(['C4', 'E4'])
+    await user.click(toggle('NOT3'))
+    expect(read()[2]).toBe('on G4+7')
+    // Back to what is held: nothing to write
+    expect(apply()).toBeDisabled()
+    await user.click(toggle('NOT3'))
+    await user.click(apply())
+    expect(onApply).toHaveBeenCalledExactlyOnceWith([[4, null]])
+  })
+
+  it('a note never set starts a chord above NOTE, or below it near the top', async () => {
+    const { user, unmount } = setup([trig(0, { note: 60 })])
+    for (const n of ['NOT2', 'NOT3', 'NOT4']) await user.click(toggle(n))
+    expect(read()).toEqual(['on C4', 'on E4+4', 'on G4+7', 'on C5+12'])
+    unmount()
+    const high = setup([trig(0, { note: 120 })])
+    for (const n of ['NOT2', 'NOT3', 'NOT4']) await high.user.click(toggle(n))
+    expect(read()).toEqual(['on C9', 'on G8-5', 'on E8-8', 'on C8-12'])
+  })
+
+  it("NOTE off plays the track's note, and the slider locks it", async () => {
+    const { onApply, user } = setup()
+    await user.click(toggle('NOTE'))
+    expect(read()).toEqual(['off C3default', 'on E3+4', 'on G3+7', 'off off'])
+    expect(lit()).toEqual(['C3', 'E3', 'G3'])
+    await user.click(apply())
+    expect(onApply).toHaveBeenLastCalledWith([[0, null]])
+    slide('NOTE', 50)
+    expect(read()[0]).toBe('on D3')
+  })
+
+  it("an extra note of the track's own shows, and is silenced by a lock at 0", async () => {
+    const { onApply, user } = setup([trig(0, { note: 60 })], part({ 3: 67 }))
+    expect(read()[1]).toBe('on D#4+3 default')
+    await user.click(toggle('NOT2'))
+    expect(read()[1]).toBe('off off')
+    await user.click(apply())
+    expect(onApply).toHaveBeenCalledExactlyOnceWith([[3, 64]])
+  })
+
+  it('an extra note slid onto NOTE is off', async () => {
+    const { onApply, user } = setup()
+    slide('NOT2', 60)
+    expect(read()[1]).toBe('off off')
+    await user.click(apply())
+    expect(onApply).toHaveBeenCalledExactlyOnceWith([[3, null]])
+  })
+
+  it('an extra note stays within its reach of NOTE, -64 to +63', () => {
+    setup([trig(0, { note: 0, not2: 68 })])
+    slide('NOT2', 127)
+    expect(read()[1]).toBe('on D#4+63')
+    slide('NOTE', 127)
+    slide('NOT2', 0)
+    expect(read()[1]).toBe('on D#4-64')
+  })
+
+  it('says so when NOTE takes an extra note past the keyboard', () => {
+    setup([trig(0, { note: 60, not2: 76, not3: 52 })])
+    slide('NOTE', 120)
+    expect(read()[1]).toBe('on > G9+12')
+    slide('NOTE', 5)
+    expect(read()[2]).toBe('on < C-1-12')
+    expect(lit()).toEqual(['F-1', 'F0'])
+  })
+
+  it('a click on a key sets the note last touched', () => {
+    setup()
+    const key = (name: string) => document.querySelector(`.notes-key[data-note="${name}"]`)!
+    fireEvent.click(key('D4'))
+    expect(read()[0]).toBe('on D4')
+    fireEvent.focus(slider('NOT4'))
+    fireEvent.click(key('A4'))
+    expect(read()).toEqual(['on D4', 'on F#4+4', 'on A4+7', 'on A4+7'])
+  })
+
+  it('Page Up and Page Down move an octave', () => {
+    setup()
+    fireEvent.keyDown(slider('NOTE'), { key: 'PageUp' })
+    expect(read()[0]).toBe('on C5')
+    fireEvent.keyDown(slider('NOT2'), { key: 'PageDown' })
+    expect(read()[1]).toBe('on E4-8')
+  })
+
+  it('steps that differ read mixed, and only the notes touched are written on all', async () => {
+    const steps = [trig(0, { note: 60, not2: 68 }), trig(1, { note: 64, not2: 68 }), trig(2, { not2: 68, not3: 71 })]
+    const { onApply, user } = setup(steps)
+    expect(read()).toEqual(['on mixed', 'on +4', 'on mixed', 'off off'])
+    expect(toggle('NOTE').indeterminate).toBe(true)
+    expect(toggle('NOT2').indeterminate).toBe(false)
+    // Off on some, on for others: a click puts it on all
+    await user.click(toggle('NOT3'))
+    expect(read()[2]).toBe('on +7')
+    expect(toggle('NOT3').indeterminate).toBe(false)
+    await user.click(apply())
+    expect(onApply).toHaveBeenCalledExactlyOnceWith([[4, 71]])
+  })
+
+  it('Enter applies from a slider, once something changed', () => {
+    const { onApply, onClose } = setup()
+    fireEvent.keyDown(slider('NOTE'), { key: 'Enter' })
+    expect(onApply).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+    slide('NOTE', 61)
+    fireEvent.keyDown(slider('NOTE'), { key: 'Enter' })
+    expect(onApply).toHaveBeenCalledExactlyOnceWith([[0, 61]])
+  })
+
+  it.each([
+    ['Escape', () => fireEvent.keyDown(slider('NOTE'), { key: 'Escape' })],
+    ['Cancel', () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+    ['a click outside', () => fireEvent.click(document.querySelector('.modal-overlay')!)],
+  ])('%s closes it with nothing written', (_, leave) => {
+    const { onApply, onClose } = setup()
+    slide('NOTE', 61)
+    leave()
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(onApply).not.toHaveBeenCalled()
+  })
+})

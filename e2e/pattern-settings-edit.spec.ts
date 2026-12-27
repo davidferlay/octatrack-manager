@@ -1194,30 +1194,46 @@ test.describe('Patterns tab - step editing', () => {
     await expect(content).toHaveText('Only a recorder trig on this step')
   })
 
-  test('a click on a MIDI note opens its picker, a drag still changes it', async ({ page }) => {
+  test('a click on a MIDI note opens the notes window, a drag still changes it', async ({ page }) => {
     await openEditor(page)
     await page.locator('#patterns-track-select').selectOption('8')
     await stepCell(page, 0).click()
     const note = panel(page).getByRole('slider', { name: 'NOTE', exact: true })
-    const dialog = page.getByRole('dialog', { name: 'NOTE', exact: true })
+    const dialog = page.getByRole('dialog', { name: 'Notes' })
+    const slider = (name: string) => dialog.getByRole('slider', { name })
     await expect(note).toHaveText('C5')
 
+    // A chord: NOTE from the keyboard, NOT2 with the mouse, NOT3 switched to 0; NOT4 is left alone
     await note.click()
-    await expect(dialog.getByRole('button', { pressed: true })).toHaveText('C5')
-    // An octave a line, no name cut short
-    const cards = await dialog.locator('.picker-option').evaluateAll((es) => es.map((e) => ({
-      top: (e as HTMLElement).offsetTop, left: (e as HTMLElement).offsetLeft, cut: e.scrollWidth > e.clientWidth, name: e.textContent,
-    })))
-    for (const c of cards.filter((c) => c.name!.startsWith('C') && !c.name!.includes('#'))) expect(c.left).toBe(cards[0].left)
-    expect(new Set(cards.slice(0, 12).map((c) => c.top)).size).toBe(1)
-    expect(cards.filter((c) => c.cut)).toEqual([])
-    await dialog.getByRole('button', { name: 'F#3', exact: true }).click()
+    await expect(slider('NOTE')).toBeFocused()
+    await dialog.locator('.notes-key[data-note="C4"]').click()
+    await expect(slider('NOTE')).toHaveValue('60')
+    // Every thumb sits under its note's key
+    const key = (await dialog.locator('.notes-key[data-note="G4"]').boundingBox())!
+    const row = (await slider('NOT2').boundingBox())!
+    await page.mouse.click(key.x + key.width / 2, row.y + row.height / 2)
+    await expect(slider('NOT2')).toHaveValue('67')
+    await expect(slider('NOT2')).toHaveAttribute('aria-valuetext', 'G4 +7')
+    // The switch itself is drawn over its checkbox
+    await dialog.locator('.notes-row', { hasText: 'NOT3' }).locator('.toggle-slider').click()
+    await expect(dialog.getByRole('checkbox', { name: 'NOT3' })).not.toBeChecked()
+    expect(await edits(page)).toEqual([])
+    await dialog.getByRole('button', { name: 'Apply' }).click()
     await expect(dialog).toHaveCount(0)
-    await expect.poll(() => edits(page)).toEqual([{ kind: 'lock', track: 8, steps: [0], position: 0, value: 54 }])
+    // The mocked part plays a NOT3 of its own: a lock at 0 silences it
+    await expect.poll(() => edits(page)).toEqual([{ kind: 'notes', track: 8, steps: [0], locks: [[0, 60], [3, 71], [4, 64]] }])
 
-    // The mocked bank still holds C5
+    // Escape leaves the window and the project page as they were
     await expect(note).toHaveText('C5')
     await clearInvokes(page)
+    await note.click()
+    await page.keyboard.press('ArrowUp')
+    await expect(slider('NOTE')).toHaveValue('73')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(note).toHaveText('C5')
+    expect(await edits(page)).toEqual([])
+
     const box = (await note.boundingBox())!
     const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
     await page.mouse.move(x, y)

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { SampleSlots, TrackInfo, TrigStep } from '../context/ProjectsContext'
-import { clampToSpec, formatSpecValue, noteName } from '../utils/partFieldSpecs'
+import { clampToSpec, formatSpecValue } from '../utils/partFieldSpecs'
 import type { PatternEdit } from '../utils/patternSettings'
 import { REC_SOURCES, SLICE, lockByte, recDetailItems, stepDetailGroups, type DetailItem } from '../utils/stepDetails'
 import {
@@ -9,7 +9,8 @@ import {
   microLabel, microOffset, sampleLockOptions, waitsOnDevice,
 } from '../utils/stepEdits'
 import { SOURCE_NAMES } from '../utils/trigBrushes'
-import { PickerButton, PickerModal, type PickerOption } from './PickerModal'
+import { NOTE_POSITIONS, NotesModal } from './NotesModal'
+import { PickerButton, type PickerOption } from './PickerModal'
 import { SlotPickerModal } from './SlotPickerModal'
 
 // The step details panel: the selected trigs' data grouped by page, the same in View and
@@ -86,9 +87,9 @@ function ListValue({ label, title, icon, columns, subtitle, values, options, mix
  * A value dragged up or down, or moved with the arrow keys, and written once: on release,
  * or a moment after the last key. The new value shows until the write settles, then the
  * bank's value again: the new one after the reload, the old one when the write failed.
- * With a `picker`, a click or Enter opens it too.
+ * With `onOpen`, a click or Enter opens a window of the caller's too.
  */
-function DragValue({ label, text, value, min, max, format, busy, onCommit, picker }: {
+function DragValue({ label, text, value, min, max, format, busy, onCommit, onOpen }: {
   label: string
   /** What shows while nothing is dragged */
   text: string
@@ -98,10 +99,8 @@ function DragValue({ label, text, value, min, max, format, busy, onCommit, picke
   format: (value: number) => string
   busy: boolean
   onCommit: (value: number) => void
-  /** Its values as cards; `value` is null when the steps do not all hold the same */
-  picker?: { subtitle: string; options: PickerOption<number>[]; value: number | null }
+  onOpen?: () => void
 }) {
-  const [open, setOpen] = useState(false)
   /** The press became a drag: the click that ends it opens nothing */
   const dragged = useRef(false)
   const [drag, setDragState] = useState<number | null>(null)
@@ -127,9 +126,9 @@ function DragValue({ label, text, value, min, max, format, busy, onCommit, picke
   }
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (busy) return
-    if (picker && (e.key === 'Enter' || e.key === ' ')) {
+    if (onOpen && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault()
-      setOpen(true)
+      onOpen()
       return
     }
     const now = dragRef.current ?? value
@@ -144,10 +143,10 @@ function DragValue({ label, text, value, min, max, format, busy, onCommit, picke
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(commit, 400)
   }
-  return (<>
+  return (
     <span
       className="step-edit-text step-edit-drag setting-editable" role="slider" tabIndex={busy ? -1 : 0} aria-label={label}
-      aria-haspopup={picker && 'dialog'} title={picker && 'Click to pick a value, or drag up and down'}
+      aria-haspopup={onOpen && 'dialog'} title={onOpen && 'Click to set the notes, or drag up and down'}
       aria-valuemin={min} aria-valuemax={max} aria-valuenow={drag ?? value} aria-valuetext={drag === null ? text : format(drag)}
       aria-disabled={busy}
       onPointerDown={(e) => {
@@ -162,7 +161,7 @@ function DragValue({ label, text, value, min, max, format, busy, onCommit, picke
         const s = startRef.current
         if (!s) return
         // A hand is never quite still in a click: the drag counts from 3 px on
-        if (picker && !dragged.current) {
+        if (onOpen && !dragged.current) {
           if (Math.abs(s.y - e.clientY) < 3) return
           s.y = e.clientY
         }
@@ -174,18 +173,12 @@ function DragValue({ label, text, value, min, max, format, busy, onCommit, picke
         startRef.current = null
         if (dragged.current) commit()
       }}
-      onClick={() => { if (picker && !busy && !dragged.current) setOpen(true) }}
+      onClick={() => { if (!busy && !dragged.current) onOpen?.() }}
       onKeyDown={onKeyDown}
     >
       {drag === null ? text : format(drag)}
     </span>
-    {open && picker && (
-      <PickerModal
-        title={label} icon="fa-music" columns={12} {...picker}
-        onPick={(v) => { setDrag(v); onCommit(v) }} onClose={() => setOpen(false)}
-      />
-    )}
-  </>)
+  )
 }
 
 const Item = ({ label, title, group, children }: { label: string; title?: string; group?: boolean; children: React.ReactNode }) => (
@@ -232,17 +225,6 @@ const COUNT_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ value: String(n), l
 const MICRO_OPTIONS = MICRO_OFFSETS.map((m) => ({ value: String(m), label: microLabel(m) }))
 const DEFAULT_SLOT = 'default'
 
-/** NOTE, NOT2, NOT3, NOT4 in a MIDI track's lock record */
-const NOTES = [0, 3, 4, 5]
-/** 12 a line: NOTE has an octave on each, C to B */
-const NOTE_OPTIONS = Array.from({ length: 128 }, (_, value) => ({ value, label: noteName(value) }))
-/** NOT2-NOT4: semitones from NOTE, stored from 64; at 0 the extra note is gone (manual, 15.4.1) */
-const OFFSET_OPTIONS = [
-  { value: 64, label: '0', group: 'No extra note' },
-  ...Array.from({ length: 63 }, (_, i) => ({ value: 65 + i, label: String(i + 1), group: 'Above NOTE' })),
-  ...Array.from({ length: 64 }, (_, i) => ({ value: 63 - i, label: String(-1 - i), group: 'Below NOTE' })),
-]
-
 /**
  * The header's "Add P-Lock" (Edit mode): every parameter the targets do not all lock yet,
  * under its page, added at the part's value on every target.
@@ -270,6 +252,8 @@ export function StepEditor({ steps, track, length, showRec, sampleSlots, project
   editable: boolean
 }) {
   const [slotPicker, setSlotPicker] = useState(false)
+  /** The note the notes window opens on, by position */
+  const [notesFrom, setNotesFrom] = useState<number | null>(null)
   const targets = editTargets(steps, length)
   const groups = stepDetailGroups(steps, track, { showRec, length })
   const recs = recTargets(steps, length)
@@ -328,9 +312,7 @@ export function StepEditor({ steps, track, length, showRec, sampleSlots, project
         <DragValue
           label={item.label} text={item.text} value={start} min={spec.min} max={spec.max}
           format={(v) => formatSpecValue(v, spec)} busy={busy} onCommit={(v) => write(clampToSpec(v, spec))}
-          picker={midi && NOTES.includes(position)
-            ? { subtitle, options: position ? OFFSET_OPTIONS : NOTE_OPTIONS, value: bytes.every((b) => b === bytes[0]) ? bytes[0] : null }
-            : undefined}
+          onOpen={midi && NOTE_POSITIONS.includes(position) ? () => setNotesFrom(position) : undefined}
         />
       )
     }
@@ -394,6 +376,12 @@ export function StepEditor({ steps, track, length, showRec, sampleSlots, project
           </div>
         </div>
       ))}
+      {notesFrom !== null && targets.length > 0 && (
+        <NotesModal
+          steps={targets} track={track} focus={notesFrom} subtitle={subtitle}
+          onApply={(locks) => onEdit({ kind: 'notes', ...on, locks })} onClose={() => setNotesFrom(null)}
+        />
+      )}
       {/* The Parts editor's slot picker, so a sample is heard before it is locked; in the
           page's body, clear of the panel's clipping */}
       {slotPicker && slots && targets.length > 0 && createPortal(

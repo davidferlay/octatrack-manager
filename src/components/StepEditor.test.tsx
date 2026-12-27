@@ -300,56 +300,37 @@ describe('StepEditor: parameter locks', () => {
 
 describe('StepEditor: the notes of a MIDI trig', () => {
   const note = (n: number, midi: Parameters<typeof midiLocks>[0]['midi']) => trig(n, { midi_plocks: midiLocks({ midi }) })
-  const on = midiTrack({ default_note: 48 })
-  const slider = (name: string) => screen.getByRole('slider', { name })
-  const picker = (name: string) => screen.getByRole('dialog', { name })
-  const labels = (el: Element) => [...el.querySelectorAll('.picker-option')].map((c) => c.textContent)
+  const on = midiTrack({ default_note: 48, part_values: Array.from({ length: 30 }, (_, i) => (i ? 64 : 48)) })
+  const value = (name: string) => within(document.querySelector<HTMLElement>('.param-grid')!).getByRole('slider', { name })
+  const dialog = () => screen.getByRole('dialog', { name: 'Notes' })
 
-  it('a click on NOTE opens every note, an octave a line, and a pick writes it', async () => {
-    const { onEdit, user } = setup([note(0, { note: 72 }), note(2, { note: 72 })], { on })
-    await user.click(slider('NOTE'))
-    expect(picker('NOTE')).toHaveTextContent('Steps 1, 3')
-    expect(labels(picker('NOTE'))).toHaveLength(128)
-    expect(labels(picker('NOTE')).slice(12, 24)).toEqual(['C0', 'C#0', 'D0', 'D#0', 'E0', 'F0', 'F#0', 'G0', 'G#0', 'A0', 'A#0', 'B0'])
-    expect(picker('NOTE').querySelector<HTMLElement>('.picker-options')!.style.gridTemplateColumns).toMatch(/^repeat\(12,/)
-    expect(within(picker('NOTE')).getAllByRole('button', { pressed: true }).map((b) => b.textContent)).toEqual(['C5'])
-    await user.click(within(picker('NOTE')).getByRole('button', { name: 'F#3' }))
-    expect(onEdit).toHaveBeenCalledExactlyOnceWith({ kind: 'lock', track: 8, steps: [0, 2], position: 0, value: 54 })
+  it.each(['NOTE', 'NOT2', 'NOT3', 'NOT4'])('a click on %s opens the one notes window, on that note', async (label) => {
+    const { onEdit, user } = setup([note(0, { note: 72, not2: 68, not3: 71, not4: 76 }), step(1), note(2, { note: 72, not2: 68, not3: 71, not4: 76 })], { on })
+    await user.click(value(label))
+    expect(dialog()).toHaveTextContent('Steps 1, 3')
+    expect(within(dialog()).getByRole('slider', { name: label })).toHaveFocus()
+    // Two notes changed, one edit
+    fireEvent.change(within(dialog()).getByRole('slider', { name: 'NOTE' }), { target: { value: '60' } })
+    await user.click(within(dialog()).getByRole('checkbox', { name: 'NOT4' }))
+    await user.click(within(dialog()).getByRole('button', { name: 'Apply' }))
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith({ kind: 'notes', track: 8, steps: [0, 2], locks: [[0, 60], [5, null]] })
     expect(screen.queryByRole('dialog')).toBeNull()
-    // The pick shows while its write lands
-    expect(slider('NOTE')).toHaveTextContent('F#3')
   })
 
-  it.each([['NOT2', 'not2', 3], ['NOT3', 'not3', 4], ['NOT4', 'not4', 5]] as const)(
-    '%s opens its offsets from NOTE, 0 apart as no extra note', async (label, key, position) => {
-      const { onEdit, user } = setup([note(0, { [key]: 71 })], { on })
-      await user.click(slider(label))
-      const groups = [...picker(label).querySelectorAll('.picker-group')].map((g) => [g.querySelector('h4')!.textContent, labels(g)] as const)
-      expect(groups.map(([name, of]) => [name, of.length, of[0], of[of.length - 1]])).toEqual([
-        ['No extra note', 1, '0', '0'], ['Above NOTE', 63, '1', '63'], ['Below NOTE', 64, '-1', '-64'],
-      ])
-      expect(within(picker(label)).getByRole('button', { pressed: true })).toHaveTextContent(/^7$/)
-      await user.click(within(picker(label)).getByRole('button', { name: '-12' }))
-      expect(onEdit).toHaveBeenCalledExactlyOnceWith({ kind: 'lock', track: 8, steps: [0], position, value: 52 })
-    })
-
-  it('no card is lit for steps that differ or a default note, so every pick writes', async () => {
-    for (const steps of [[note(0, { note: 72 }), note(1, { note: 60 })], [note(0, { note: 72 }), trig(1)], [trig(0)]]) {
-      const { onEdit, user, view } = setup(steps, { on })
-      await user.click(slider('NOTE'))
-      expect(within(picker('NOTE')).queryByRole('button', { pressed: true })).toBeNull()
-      await user.click(within(picker('NOTE')).getByRole('button', { name: 'C3' }))
-      expect(onEdit).toHaveBeenCalledExactlyOnceWith({ kind: 'lock', track: 8, steps: steps.map((s) => s.step), position: 0, value: 48 })
-      view.unmount()
-    }
+  it('opens from the default note, so a chord needs no lock added first', async () => {
+    const { onEdit, user } = setup([trig(0)], { on })
+    await user.click(value('NOTE'))
+    await user.click(within(dialog()).getByRole('checkbox', { name: 'NOT2' }))
+    await user.click(within(dialog()).getByRole('button', { name: 'Apply' }))
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith({ kind: 'notes', track: 8, steps: [0], locks: [[3, 68]] })
   })
 
   it('Enter and Space open it from the keyboard, Escape closes it with nothing written', async () => {
     const { onEdit, user } = setup([note(0, { note: 72 })], { on })
     for (const key of ['{Enter}', ' ']) {
-      slider('NOTE').focus()
+      value('NOTE').focus()
       await user.keyboard(key)
-      expect(picker('NOTE')).toBeInTheDocument()
+      expect(dialog()).toBeInTheDocument()
       await user.keyboard('{Escape}')
       expect(screen.queryByRole('dialog')).toBeNull()
     }
@@ -360,10 +341,10 @@ describe('StepEditor: the notes of a MIDI trig', () => {
     HTMLElement.prototype.setPointerCapture = vi.fn()
     const { onEdit } = setup([note(0, { note: 72 })], { on })
     const press = (...ys: number[]) => {
-      fireEvent.pointerDown(slider('NOTE'), { button: 0, clientY: 200 })
-      for (const clientY of ys) fireEvent.pointerMove(slider('NOTE'), { clientY })
-      fireEvent.pointerUp(slider('NOTE'))
-      fireEvent.click(slider('NOTE'))
+      fireEvent.pointerDown(value('NOTE'), { button: 0, clientY: 200 })
+      for (const clientY of ys) fireEvent.pointerMove(value('NOTE'), { clientY })
+      fireEvent.pointerUp(value('NOTE'))
+      fireEvent.click(value('NOTE'))
     }
     press(190, 180)
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -372,19 +353,19 @@ describe('StepEditor: the notes of a MIDI trig', () => {
     onEdit.mockClear()
     press(201, 198)
     expect(onEdit).not.toHaveBeenCalled()
-    expect(picker('NOTE')).toBeInTheDocument()
+    expect(dialog()).toBeInTheDocument()
   })
 
-  it('opens nothing while the step is written, and other values have no list to open', async () => {
+  it('opens nothing while the step is written, and other values have no window to open', async () => {
     const busy = setup([note(0, { note: 72 })], { on, busy: true })
-    await busy.user.click(slider('NOTE'))
-    fireEvent.keyDown(slider('NOTE'), { key: 'Enter' })
+    await busy.user.click(value('NOTE'))
+    fireEvent.keyDown(value('NOTE'), { key: 'Enter' })
     expect(screen.queryByRole('dialog')).toBeNull()
     busy.view.unmount()
     const { user } = setup([note(0, { note: 72, vel: 90 })], { on })
-    expect(slider('NOTE')).toHaveAttribute('aria-haspopup', 'dialog')
-    expect(slider('VEL (Velocity)')).not.toHaveAttribute('aria-haspopup')
-    await user.click(slider('VEL (Velocity)'))
+    expect(value('NOTE')).toHaveAttribute('aria-haspopup', 'dialog')
+    expect(value('VEL (Velocity)')).not.toHaveAttribute('aria-haspopup')
+    await user.click(value('VEL (Velocity)'))
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 })

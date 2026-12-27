@@ -83,8 +83,7 @@ export function PickerModal<T>({ title, icon, subtitle, options, value, onPick, 
           {cross ? <div className="picker-cross">{CROSS.map((n) => options[n] && card(options[n]))}</div> : groups.map((g) => (
             <div key={g} className="picker-group">
               {g && <h4>{g}</h4>}
-              {/* More than 7 a line (the notes): as narrow as the window needs */}
-              <div className={`picker-options${cols > 7 ? ' dense' : ''}`} style={cols ? { gridTemplateColumns: `repeat(${cols}, minmax(${cols > 7 ? 0 : '6rem'}, 1fr))` } : undefined}>
+              <div className="picker-options" style={cols ? { gridTemplateColumns: `repeat(${cols}, minmax(6rem, 1fr))` } : undefined}>
                 {shown.filter((o) => (o.group ?? '') === g).map(card)}
               </div>
             </div>

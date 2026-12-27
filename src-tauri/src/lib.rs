@@ -2548,6 +2548,40 @@ mod tests {
             assert_eq!(json(&after[5]), json(&before[5]));
         }
 
+        /// The notes window: a chord is one write, and one Undo takes it all back
+        #[test]
+        fn a_chord_is_written_at_once_and_undone_at_once() {
+            use crate::pattern_edit::TrigBrush;
+            let project = TestProject::new();
+            let notes = || load(&project)[0].tracks[8].steps[4].notes.clone();
+            let edit = |edit: PatternEdit| edit_pattern_impl(&project.path, "B", 0, &edit);
+            let set = |locks: &[(u8, Option<u8>)]| {
+                edit(PatternEdit::Notes {
+                    track: 8,
+                    steps: vec![4],
+                    locks: locks.to_vec(),
+                })
+            };
+            let c5 = [(0, Some(72)), (3, Some(68)), (4, Some(71)), (5, Some(52))];
+            assert!(set(&c5).is_err(), "a step with no trig takes no note");
+            edit(PatternEdit::Trigs {
+                track: 8,
+                steps: vec![4],
+                brush: TrigBrush::Trig,
+                place: true,
+            })
+            .unwrap();
+            let before = notes();
+            set(&c5).unwrap();
+            assert_eq!(notes(), [72, 76, 79, 60]);
+            assert_eq!(
+                undo_label(&project).as_deref(),
+                Some("Set notes on M1 step 5 of pattern 1")
+            );
+            assert!(write_history::undo(&project.path).unwrap().is_some());
+            assert_eq!(notes(), before);
+        }
+
         /// The Rec Sources of the step details: each click is one write and one Undo step, and
         /// the last source cannot go
         #[test]

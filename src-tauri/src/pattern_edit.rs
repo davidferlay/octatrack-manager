@@ -91,6 +91,13 @@ pub enum PatternEdit {
         position: u8,
         value: Option<u8>,
     },
+    /// The notes of a MIDI trig, set together: locks of NOTE, NOT2, NOT3 and NOT4
+    /// (positions 0, 3, 4, 5), each a value 0-127 or `None` to remove it
+    Notes {
+        track: u8,
+        steps: Vec<u8>,
+        locks: Vec<(u8, Option<u8>)>,
+    },
     /// The sample lock, slot 1-128 or `None` (TRK DEFAULT), on Static and Flex tracks
     SampleLock {
         track: u8,
@@ -228,6 +235,23 @@ fn validate(edit: &PatternEdit) -> Result<(), String> {
             check(position < 30, "lock position")?;
             check(value.is_none_or(|v| v <= 127), "lock value")
         }
+        Notes {
+            track,
+            ref steps,
+            ref locks,
+        } => {
+            check_steps(track, steps)?;
+            check(track >= 8, "track")?;
+            check(!locks.is_empty(), "notes")?;
+            for (i, &(position, value)) in locks.iter().enumerate() {
+                check(matches!(position, 0 | 3..=5), "note")?;
+                check(value.is_none_or(|v| v <= 127), "lock value")?;
+                if locks[..i].iter().any(|l| l.0 == position) {
+                    return Err("duplicate note".into());
+                }
+            }
+            Ok(())
+        }
         SampleLock {
             track,
             ref steps,
@@ -363,6 +387,18 @@ pub fn apply_pattern_edit(
                 Some(_) => format!("Lock {param} on {on}"),
                 None => format!("Remove {param} lock on {on}"),
             }
+        }
+        PatternEdit::Notes {
+            track,
+            ref steps,
+            ref locks,
+        } => {
+            for &st in steps {
+                for &(position, value) in locks {
+                    *lock_byte(p, track, st as usize, position) = value.unwrap_or(255);
+                }
+            }
+            format!("Set notes on {}", steps_of(n, track, steps))
         }
         PatternEdit::SampleLock {
             track,
@@ -775,6 +811,7 @@ fn step_edit(edit: &PatternEdit) -> Option<(u8, &[u8])> {
     use PatternEdit::*;
     match edit {
         Lock { track, steps, .. }
+        | Notes { track, steps, .. }
         | SampleLock { track, steps, .. }
         | Condition { track, steps, .. }
         | TrigCount { track, steps, .. }
@@ -1969,6 +2006,66 @@ mod tests {
         }
     }
 
+    fn notes(track: u8, steps: &[u8], locks: &[(u8, Option<u8>)]) -> PatternEdit {
+        PatternEdit::Notes {
+            track,
+            steps: steps.to_vec(),
+            locks: locks.to_vec(),
+        }
+    }
+
+    #[test]
+    fn a_chord_is_one_edit_and_touches_its_notes_alone() {
+        // M1 s1-2: NOTE C5 and NOT2 +7 set, NOT4 taken out; NOT3 and VEL stay
+        let (_, after, diff) = edited_with(
+            |b| {
+                trig_on(b, 8, &[0, 1]);
+                for s in [0, 1] {
+                    let m = &mut b.patterns.0[0].midi_track_trigs.0[0].plocks[s].midi;
+                    (m.vel, m.not3, m.not4) = (90, 52, 88);
+                }
+            },
+            0,
+            notes(8, &[0, 1], &[(0, Some(72)), (3, Some(71)), (5, None)]),
+        );
+        let mut want = vec![];
+        for s in [0, 1] {
+            let at = record(&after, 8, s);
+            assert_eq!(after[at..at + 6], [72, 90, 255, 71, 52, 255], "step {s}");
+            want.extend([at, at + 3, at + 5]);
+        }
+        assert_eq!(diff, want);
+    }
+
+    #[test]
+    fn notes_are_refused_off_midi_tracks_off_the_notes_and_off_trigs() {
+        let mut bank = BankFile::from_bytes(crate::test_fixtures::default_bank_bytes()).unwrap();
+        trig_on(&mut bank, 0, &[0]);
+        trig_on(&mut bank, 8, &[0]);
+        let before = bank.clone();
+        let c5 = (0, Some(72));
+        for (edit, why) in [
+            (notes(0, &[0], &[c5]), "track out of range"),
+            (notes(16, &[0], &[c5]), "track out of range"),
+            (notes(8, &[64], &[c5]), "step out of range"),
+            (notes(8, &[0], &[]), "notes out of range"),
+            // VEL and LEN are no notes, a page further neither
+            (notes(8, &[0], &[c5, (1, Some(90))]), "note out of range"),
+            (notes(8, &[0], &[(2, None)]), "note out of range"),
+            (notes(8, &[0], &[(6, Some(1))]), "note out of range"),
+            (notes(8, &[0], &[c5, (0, None)]), "duplicate note"),
+            (notes(8, &[0], &[(3, Some(128))]), "lock value out of range"),
+            (notes(8, &[0, 1], &[c5]), "Step 2 has no trig"),
+        ] {
+            assert_eq!(
+                apply_pattern_edit(&mut bank, 0, &edit),
+                Err(why.to_string()),
+                "{edit:?}"
+            );
+        }
+        assert_eq!(bank.patterns, before.patterns);
+    }
+
     #[test]
     fn every_record_position_is_its_own_byte() {
         for track in [3u8, 12] {
@@ -2305,6 +2402,10 @@ mod tests {
             parse(r#"{"kind":"rec_source","track":6,"steps":[2],"source":1,"on":false}"#),
             rec_source(&[2], 1, false)
         );
+        assert_eq!(
+            parse(r#"{"kind":"notes","track":8,"steps":[2],"locks":[[0,72],[3,null]]}"#),
+            notes(8, &[2], &[(0, Some(72)), (3, None)])
+        );
     }
 
     #[test]
@@ -2332,6 +2433,10 @@ mod tests {
         assert_eq!(
             label(0, lk(0, &[0], 24, Some(1))),
             "Lock FX2 1 on T1 step 1 of pattern 1"
+        );
+        assert_eq!(
+            label(0, notes(8, &[1, 2], &[(0, Some(60)), (3, None)])),
+            "Set notes on M1 steps 2-3 of pattern 1"
         );
         assert_eq!(
             label(0, sl(0, &[4], Some(3))),
