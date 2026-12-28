@@ -1225,10 +1225,9 @@ test.describe('Patterns tab - step editing', () => {
     await expect(slider('NOTE')).toBeFocused()
     await dialog.locator('.notes-key[data-note="C4"]').click()
     await expect(slider('NOTE')).toHaveValue('60')
-    // Every thumb sits under its note's key
-    const key = (await dialog.locator('.notes-key[data-note="G4"]').boundingBox())!
+    // Where G4 is: the thumb, 22 px wide, travels from one end to the other
     const row = (await slider('NOT2').boundingBox())!
-    await page.mouse.click(key.x + key.width / 2, row.y + row.height / 2)
+    await page.mouse.click(row.x + 11 + (row.width - 22) * (67 / 127), row.y + row.height / 2)
     await expect(slider('NOT2')).toHaveValue('67')
     await expect(slider('NOT2')).toHaveAttribute('aria-valuetext', 'G4 +7')
     // The switch itself is drawn over its checkbox
@@ -1299,8 +1298,9 @@ test.describe('Patterns tab - step editing', () => {
       const box = (await dialog.locator(selector).boundingBox())!
       return box.x + box.width / 2
     }
-    await dialog.getByRole('button', { name: 'LEDs' }).click()
-    const led = await centre('.notes-key[data-note="C5"]')
+    // The middle of NOTE's thumb, at C5
+    const slider = (await dialog.getByRole('slider', { name: 'NOTE' }).boundingBox())!
+    const thumb = slider.x + 11 + (slider.width - 22) * (72 / 127)
     for (const name of ['Piano', 'Pads']) {
       await dialog.getByRole('button', { name }).click()
       const keys = await dialog.locator('.notes-key').evaluateAll((es) => es.map((e) => {
@@ -1311,15 +1311,98 @@ test.describe('Patterns tab - step editing', () => {
       }))
       expect(keys).toHaveLength(36)
       expect(keys.map((k) => k.hit), name).toEqual(keys.map((k) => k.note))
-      // About 5 px on the keyboards of 128
-      expect(Math.min(...keys.map((k) => k.width)), name).toBeGreaterThan(22)
-      expect(Math.abs((await centre('.notes-mark[data-note="C5"]')) - led), name).toBeLessThan(0.5)
+      // About 6 px on the LEDs
+      expect(Math.min(...keys.map((k) => k.width)), name).toBeGreaterThan(16)
+      // Clear of the strip, and in the middle under it
+      const [strip, keyboard] = (await Promise.all(['.notes-view', '.notes-keys'].map((c) => dialog.locator(c).boundingBox()))).map((b) => b!)
+      expect(keyboard.y - strip.y - strip.height, name).toBeGreaterThan(16)
+      expect(Math.abs((await centre('.notes-keys')) - (await centre('.notes-range'))), name).toBeLessThan(1)
+      expect(Math.abs((await centre('.notes-mark[data-note="C5"]')) - thumb), name).toBeLessThan(0.5)
     }
     // Pressed near its right end, the strip shows the top octaves
     const strip = (await dialog.locator('.notes-range').boundingBox())!
     await page.mouse.click(strip.x + strip.width - 5, strip.y + 8)
     await dialog.locator('.notes-key[data-note="G9"]').click()
     await expect(dialog.getByRole('slider', { name: 'NOTE' })).toHaveValue('127')
+  })
+
+  test('the key under the pointer is light gray, the notes that sound stay orange', async ({ page }) => {
+    await openEditor(page)
+    await page.locator('#patterns-track-select').selectOption('8')
+    await stepCell(page, 0).click()
+    await panel(page).getByRole('slider', { name: 'NOTE', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Notes' })
+    const key = (note: string) => dialog.locator(`.notes-key[data-note="${note}"]`)
+    // The middle of a key, clear of the black ones beside it
+    const over = async (note: string) => {
+      const box = (await key(note).boundingBox())!
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height * (note.includes('#') ? 0.5 : 0.8))
+    }
+    for (const name of ['Outline', 'Piano', 'Pads']) {
+      await dialog.getByRole('button', { name }).click()
+      for (const note of ['A4', 'C#4']) {
+        await over(note)
+        await expect(key(note), name).toHaveCSS('background-color', 'rgb(200, 200, 200)')
+      }
+      await over('C5')
+      await expect(key('C5'), name).toHaveCSS('background-color', 'rgb(255, 102, 0)')
+      await expect(key('C#4'), name).not.toHaveCSS('background-color', 'rgb(200, 200, 200)')
+    }
+  })
+
+  test('the two lines of LEDs and the names under them are evenly spaced', async ({ page }) => {
+    await openEditor(page)
+    await page.locator('#patterns-track-select').selectOption('8')
+    await stepCell(page, 0).click()
+    await panel(page).getByRole('slider', { name: 'NOTE', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Notes' })
+    await dialog.getByRole('button', { name: 'LEDs' }).click()
+    const [black, white, names] = await dialog.evaluate((d) => {
+      const middle = (e: Element) => { const box = e.getBoundingClientRect(); return box.top + box.height / 2 }
+      const led = (note: string) => {
+        const column = d.querySelector(`.notes-key[data-note="${note}"]`)!
+        return column.getBoundingClientRect().top + parseFloat(getComputedStyle(column, '::before').top)
+      }
+      return [led('C#4'), led('C4'), middle(d.querySelector('.notes-octave')!)]
+    })
+    expect(white - black).toBeGreaterThan(20)
+    // A name's capitals sit a little above the middle of its line
+    expect(Math.abs((names - white) - (white - black))).toBeLessThan(2.5)
+  })
+
+  test('the Outline takes the width of the window, larger than the LEDs, then Pads and Piano', async ({ page }) => {
+    await page.setViewportSize({ width: 1300, height: 830 })
+    await openEditor(page)
+    await page.locator('#patterns-track-select').selectOption('8')
+    await stepCell(page, 0).click()
+    await panel(page).getByRole('slider', { name: 'NOTE', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Notes' })
+    const width = async (selector: string) => (await dialog.locator(selector).first().boundingBox())!.width
+    const rows = await width('.notes-row')
+    const widths: Record<string, number> = {}
+    for (const name of ['Outline', 'LEDs', 'Piano', 'Pads']) {
+      await dialog.getByRole('button', { name }).click()
+      widths[name] = await width('.notes-keys')
+    }
+    expect(widths.Outline).toBeGreaterThan(rows - 20)
+    expect(widths.LEDs).toBeLessThan(widths.Outline)
+    expect(widths.Pads).toBeLessThan(widths.LEDs - 20)
+    expect(widths.Piano).toBeLessThan(widths.Pads)
+  })
+
+  test('in a small window the zoomed keyboards still fit', async ({ page }) => {
+    await page.setViewportSize({ width: 700, height: 640 })
+    await openEditor(page)
+    await page.locator('#patterns-track-select').selectOption('8')
+    await stepCell(page, 0).click()
+    await panel(page).getByRole('slider', { name: 'NOTE', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Notes' })
+    for (const name of ['Piano', 'Pads']) {
+      await dialog.getByRole('button', { name }).click()
+      const [keys, rows] = (await Promise.all([dialog.locator('.notes-keys'), dialog.locator('.notes-row').first()].map((l) => l.boundingBox()))).map((b) => b!)
+      expect(keys.x, name).toBeGreaterThanOrEqual(rows.x - 0.5)
+      expect(keys.x + keys.width, name).toBeLessThanOrEqual(rows.x + rows.width + 0.5)
+    }
   })
 
   test('switching the keyboard of the notes window moves nothing else, and the last one is there after a restart', async ({ page }) => {
@@ -1332,16 +1415,20 @@ test.describe('Patterns tab - step editing', () => {
     await open()
     const dialog = page.getByRole('dialog', { name: 'Notes' })
     const button = (name: string) => dialog.getByRole('button', { name })
-    await expect(button('Pads')).toHaveAttribute('aria-pressed', 'true')
+    await expect(button('Piano')).toHaveAttribute('aria-pressed', 'true')
     // It slides in
     await dialog.evaluate((d) => Promise.all(d.getAnimations().map((a) => a.finished)))
     const places = () => Promise.all([dialog, button('LEDs'), dialog.getByRole('slider', { name: 'NOT4' })].map((l) => l.boundingBox()))
     const before = await places()
-    for (const name of ['Outline', 'Piano', 'Pads', 'LEDs']) {
+    for (const name of ['Outline', 'Pads', 'Piano', 'LEDs']) {
       await button(name).click()
       expect(await places(), name).toEqual(before)
       const over = await dialog.locator('.notes-keyboard').evaluate((k) => k.scrollHeight - k.clientHeight)
       expect(over, name).toBeLessThanOrEqual(0)
+      // The keys and their names keep clear of the rows
+      const gap = await dialog.evaluate((d) => d.querySelector('.notes-row')!.getBoundingClientRect().top
+        - Math.max(...[...d.querySelectorAll('.notes-keys, .notes-octave')].map((e) => e.getBoundingClientRect().bottom)))
+      expect(gap, name).toBeGreaterThan(36)
     }
     await page.reload()
     // Still in Edit mode

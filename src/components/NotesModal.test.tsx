@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NotesModal } from './NotesModal'
 import { midiLocks, midiTrack, step } from '../utils/stepFixtures'
@@ -333,29 +333,32 @@ describe('NotesModal keyboards', () => {
   afterEach(() => vi.restoreAllMocks())
 
   const display = (name: string) => screen.getByRole('button', { name })
-  const shown = () => ['Outline', 'LEDs', 'Piano', 'Pads'].filter((n) => display(n).getAttribute('aria-pressed') === 'true')
+  const shown = () => ['Piano', 'Pads', 'LEDs', 'Outline'].filter((n) => display(n).getAttribute('aria-pressed') === 'true')
   /** The first and last key drawn, and how many */
   const view = () => {
     const keys = [...document.querySelectorAll('.notes-key')].map((k) => k.getAttribute('data-note'))
     return [keys[0], keys[keys.length - 1], keys.length]
   }
 
-  it('starts on the pads: 3 octaves around the notes', () => {
+  it('starts on the piano, the first of the displays: 3 octaves around the notes', () => {
     setup()
-    expect(shown()).toEqual(['Pads'])
+    const names = within(screen.getByRole('group', { name: 'Keyboard display' })).getAllByRole('button').map((b) => b.textContent)
+    expect(names).toEqual(['Piano', 'Pads', 'LEDs', 'Outline'])
+    expect(shown()).toEqual(['Piano'])
     expect(view()).toEqual(['C3', 'B5', 36])
     expect(lit()).toEqual(['C4', 'E4', 'G4'])
   })
 
-  it('every pad is named, black keys too: with its octave on a C and on the notes that sound', () => {
-    setup([trig(0, { note: 61, not2: 68 })])
+  it('every pad is named, black keys too: with its octave on a C and on the notes that sound', async () => {
+    const { user } = setup([trig(0, { note: 61, not2: 68 })])
+    await user.click(display('Pads'))
     const names = [...document.querySelectorAll('.notes-key')].map((k) => k.textContent)
     expect(names.slice(0, 12)).toEqual(['C3', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'])
     expect(names.slice(12, 18)).toEqual(['C4', 'C#4', 'D', 'D#', 'E', 'F4'])
   })
 
   it.each([
-    ['Outline', ['C-1', 'G9', 128]], ['LEDs', ['C-1', 'G9', 128]], ['Piano', ['C3', 'B5', 36]], ['Pads', ['C3', 'B5', 36]],
+    ['Piano', ['C3', 'B5', 36]], ['Pads', ['C3', 'B5', 36]], ['LEDs', ['C-1', 'G9', 128]], ['Outline', ['C-1', 'G9', 128]],
   ])('%s shows its keys with the same notes lit, and is what the window opens on next', async (name, keys) => {
     const { user, unmount, onApply } = setup()
     await user.click(display(name))
@@ -374,16 +377,16 @@ describe('NotesModal keyboards', () => {
   it('switching keeps the notes set so far and the note being set', async () => {
     const { user } = setup(undefined, undefined, 3)
     slide('NOT2', 63)
-    await user.click(display('Piano'))
+    await user.click(display('Pads'))
     expect(read()).toEqual(['on C4', 'on D#4+3', 'on G4+7', 'off off'])
     fireEvent.click(document.querySelector('.notes-key[data-note="F4"]')!)
     expect(read()[1]).toBe('on F4+5')
   })
 
-  it('a kept choice it does not know falls back to the pads', () => {
+  it('a kept choice it does not know falls back to the piano', () => {
     localStorage.setItem(KEPT, 'harp')
     setup()
-    expect(shown()).toEqual(['Pads'])
+    expect(shown()).toEqual(['Piano'])
   })
 
   it('with no storage to keep the choice in, it still switches', async () => {
@@ -391,7 +394,7 @@ describe('NotesModal keyboards', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(refuse)
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(refuse)
     const { user } = setup()
-    expect(shown()).toEqual(['Pads'])
+    expect(shown()).toEqual(['Piano'])
     await user.click(display('LEDs'))
     expect(shown()).toEqual(['LEDs'])
     expect(view()).toEqual(['C-1', 'G9', 128])

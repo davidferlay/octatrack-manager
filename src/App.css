@@ -3339,7 +3339,7 @@ button.tempo-source-box {
   z-index: 1;
 }
 
-/* The notes of a MIDI trig: a keyboard over a slider a note, on one scale (see NotesModal) */
+/* The notes of a MIDI trig: a keyboard over a slider a note (see NotesModal) */
 .modal-content.notes-modal {
   width: 92%;
   max-width: 900px;
@@ -3358,12 +3358,12 @@ button.tempo-source-box {
 
 /* One height for every keyboard: switching moves nothing else */
 .notes-keyboard {
-  height: 122px;
-  margin-bottom: 0.75rem;
+  height: 125px;
+  margin-bottom: 2.75rem;
   cursor: pointer;
 }
 
-/* What shows the whole range lines up with the rows' middle column */
+/* The strip lines up with the rows' middle column; Outline and LEDs are drawn larger */
 .notes-scale {
   position: relative;
   margin: 0 8.75rem 0 7.5rem;
@@ -3374,7 +3374,17 @@ button.tempo-source-box {
   height: 100%;
 }
 
-/* Each note centred under its thumb: the first and last overhang its travel by half a step */
+.notes-keyboard.outline .notes-scale {
+  top: 12px;
+  height: calc(100% - 12px);
+  margin: 0;
+}
+
+.notes-keyboard.leds .notes-scale {
+  margin: 0 3.75rem;
+}
+
+/* On the strip each note is centred over its thumb: the first and last overhang its travel by half a step */
 .notes-scale .notes-keys,
 .notes-range {
   position: absolute;
@@ -3384,14 +3394,14 @@ button.tempo-source-box {
 }
 
 .notes-scale .notes-keys {
-  height: 102px;
+  height: 78px;
   display: flex;
 }
 
 .notes-octave {
   position: absolute;
-  bottom: 0;
-  transform: translateX(-50%);
+  top: 91px;
+  transform: translate(-50%, -50%);
   font-family: 'Courier New', monospace;
   font-size: 0.7rem;
   color: var(--elektron-text-secondary);
@@ -3420,16 +3430,6 @@ button.tempo-source-box {
   border-left-width: 0;
 }
 
-/* Shorter than the others, in the middle of the same height */
-.outline .notes-scale .notes-keys {
-  top: 21px;
-  height: 60px;
-}
-
-.outline .notes-octave {
-  bottom: 21px;
-}
-
 .outline .notes-key {
   flex: 1 1 0;
 }
@@ -3456,18 +3456,24 @@ button.tempo-source-box {
 .leds .notes-key::before {
   content: '';
   position: absolute;
-  top: 68px;
+  top: 65px;
   left: 50%;
-  width: 5px;
-  height: 5px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background-color: #5a5a5a;
   transform: translate(-50%, -50%);
 }
 
 .leds .notes-key.black::before {
-  top: 34px;
+  top: 33px;
   background-color: #383838;
+}
+
+/* 2 px low: capitals sit above the middle of their line */
+.leds .notes-octave {
+  top: 99px;
+  font-size: 0.85rem;
 }
 
 /* C keys are yellow on the device too, in its CHROMATIC mode */
@@ -3504,12 +3510,24 @@ button.tempo-source-box {
   border-radius: 4px;
 }
 
-/* Piano and Pads: as wide as the window, placed by zoomedKey */
+/* Piano and Pads: 21 white keys placed by zoomedKey, in the middle under the strip */
 .piano .notes-keys,
 .pads .notes-keys {
   position: relative;
-  top: 30px;
-  height: 92px;
+  top: 37px;
+  left: -0.625rem;
+  max-width: calc(100% - 1.25rem);
+  margin: 0 auto;
+}
+
+.piano .notes-keys {
+  width: 609px;
+  height: 88px;
+}
+
+.pads .notes-keys {
+  width: 714px;
+  height: 78px;
 }
 
 .piano .notes-key,
@@ -3524,13 +3542,17 @@ button.tempo-source-box {
   width: calc(100% / 21);
   height: 100%;
   align-items: flex-end;
-  padding-bottom: 6px;
-  border-radius: 0 0 6px 6px;
+  padding-bottom: 5px;
+  border-radius: 0 0 5px 5px;
+  font-size: 0.7rem;
 }
 
 .piano .notes-key.black {
   width: calc(100% / 21 * 0.62);
-  border-radius: 0 0 5px 5px;
+  /* "D#-1" as wide as the key */
+  font-size: 0.65rem;
+  letter-spacing: -1px;
+  border-radius: 0 0 4px 4px;
   transform: translateX(-50%);
   z-index: 1;
 }
@@ -3538,7 +3560,7 @@ button.tempo-source-box {
 .pads .notes-key {
   bottom: 0;
   width: calc(100% / 21 - 5px);
-  height: 43px;
+  height: 36px;
   margin-left: 2.5px;
   align-items: center;
   border: 1px solid #474747;
@@ -3556,11 +3578,16 @@ button.tempo-source-box {
   transform: translateX(-50%);
 }
 
-.outline .notes-key:hover,
-.piano .notes-key:hover,
-.pads .notes-key:hover,
 .leds .notes-key:hover::before {
   background-color: #ffb066;
+}
+
+/* No shade of orange: it would read as a note that sounds */
+.outline .notes-key:hover,
+.piano .notes-key:hover,
+.pads .notes-key:hover {
+  background-color: #c8c8c8;
+  color: var(--elektron-black);
 }
 
 .outline .notes-key.lit,
@@ -3577,8 +3604,8 @@ button.tempo-source-box {
 
 .leds .notes-key.lit::before {
   z-index: 1;
-  width: 10px;
-  height: 10px;
+  width: 14px;
+  height: 14px;
   background-color: #ff8a3d;
   box-shadow: 0 0 0 1px var(--elektron-orange), 0 0 12px 3px rgba(255, 102, 0, 0.75);
 }

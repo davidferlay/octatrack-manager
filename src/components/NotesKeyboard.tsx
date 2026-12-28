@@ -1,22 +1,22 @@
 import { type MouseEvent, useState } from 'react'
 import { noteName } from '../utils/partFieldSpecs'
 
-/** The ways to draw the keyboard: every note on the sliders' own scale, or 3 octaves with keys wide enough to aim at */
+/** The ways to draw the keyboard: every note, or 3 octaves with keys wide enough to aim at */
 const KEYBOARDS = [
-  { id: 'outline', label: 'Outline', title: 'All 128 keys, each above its place on the sliders', zoomed: false },
-  { id: 'leds', label: 'LEDs', title: 'All 128 notes as LEDs, each above its place on the sliders', zoomed: false },
   { id: 'piano', label: 'Piano', title: '3 octaves of a piano, under a strip of the whole range', zoomed: true },
   { id: 'pads', label: 'Pads', title: '3 octaves of pads laid out as the trig keys in CHROMATIC mode, under a strip of the whole range', zoomed: true },
+  { id: 'leds', label: 'LEDs', title: 'All 128 notes as LEDs', zoomed: false },
+  { id: 'outline', label: 'Outline', title: 'All 128 keys', zoomed: false },
 ] as const
 export type KeyboardId = (typeof KEYBOARDS)[number]['id']
 const KEPT_KEY = 'otm.patterns.notesKeyboard'
 
-/** The keyboard chosen last, kept across restarts */
+/** The keyboard chosen last, kept across restarts; the piano until one is */
 export function keptKeyboard(): KeyboardId {
   try {
     const kept = localStorage.getItem(KEPT_KEY)
-    return KEYBOARDS.find((k) => k.id === kept)?.id ?? 'pads'
-  } catch { return 'pads' }
+    return KEYBOARDS.find((k) => k.id === kept)?.id ?? 'piano'
+  } catch { return 'piano' }
 }
 
 export function KeyboardSwitch({ value, onChange }: { value: KeyboardId; onChange: (id: KeyboardId) => void }) {
@@ -42,7 +42,7 @@ const isBlack = (n: number) => [1, 3, 6, 8, 10].includes(n % 12)
 const outlineKey = (n: number) => (isBlack(n) ? { left: `${(n / 128) * 100}%` }
   : { flexGrow: 1 + (n > 0 && isBlack(n - 1) ? 0.5 : 0) + (n < 127 && isBlack(n + 1) ? 0.5 : 0) })
 // Where note n sits along a slider, as in Move to slot: the thumb's centre travels from half a
-// thumb in from each end. The keys are as wide as its steps, so every thumb is under its key.
+// thumb in from each end. The strip has the same scale, so every thumb is under its mark.
 export const along = (n: number) => `calc(11px + (100% - 22px) * ${n / 127})`
 
 /** The zoomed keyboards: 3 octaves from a C. The last view stops at G9, 4 notes short */
