@@ -2578,6 +2578,20 @@ mod tests {
                 undo_label(&project).as_deref(),
                 Some("Set notes on M1 step 5 of pattern 1")
             );
+            // NOTE dragged alone: the others keep their pitch, and one Undo brings the chord back
+            edit(PatternEdit::Note {
+                track: 8,
+                steps: vec![4],
+                value: 74,
+            })
+            .unwrap();
+            assert_eq!(notes(), [74, 76, 79, 60]);
+            assert_eq!(
+                undo_label(&project).as_deref(),
+                Some("Set NOTE on M1 step 5 of pattern 1")
+            );
+            assert!(write_history::undo(&project.path).unwrap().is_some());
+            assert_eq!(notes(), [72, 76, 79, 60]);
             assert!(write_history::undo(&project.path).unwrap().is_some());
             assert_eq!(notes(), before);
         }

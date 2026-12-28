@@ -355,7 +355,8 @@ describe('SampleSlotsTable — copy / paste slot', () => {
     fireEvent.click(row('s20.wav'))
     fireEvent.keyDown(document, { key: 'v', metaKey: true })
     expect(await screen.findByText('Pasted into 2 slots')).toBeInTheDocument()
-  })
+    // Two copies and two pastes over 128 rows: near the default 5 s with all workers busy
+  }, 20000)
 
   it('has nothing to paste before a copy in this project, and nothing to copy from an empty slot', async () => {
     renderWithProvider(

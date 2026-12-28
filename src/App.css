@@ -3422,12 +3422,12 @@ button.tempo-source-box {
 
 /* Shorter than the others, in the middle of the same height */
 .outline .notes-scale .notes-keys {
-  top: 12px;
-  height: 78px;
+  top: 21px;
+  height: 60px;
 }
 
 .outline .notes-octave {
-  bottom: 12px;
+  bottom: 21px;
 }
 
 .outline .notes-key {

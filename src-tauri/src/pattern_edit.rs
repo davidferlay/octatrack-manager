@@ -2120,6 +2120,98 @@ mod tests {
     }
 
     #[test]
+    fn note_alone_counts_from_the_part_its_pattern_is_linked_to() {
+        // The last step of the last track. Part 3 plays D3 and +3, Part 1 other notes
+        let (_, after, diff) = edited_with(
+            |b| {
+                b.patterns.0[0].part_assignment = 2;
+                trig_on(b, 15, &[63]);
+                for (part, note, not2) in [(0, 60, 76), (2, 50, 67)] {
+                    let own = &mut b.parts.unsaved.0[part].midi_track_params_values[7].midi;
+                    (own.note, own.not2, own.not3, own.not4) = (note, not2, 64, 64);
+                }
+            },
+            0,
+            PatternEdit::Note {
+                track: 15,
+                steps: vec![63],
+                value: 52,
+            },
+        );
+        let at = record(&after, 15, 63);
+        assert_eq!(after[at..at + 6], [52, 255, 255, 65, 255, 255]);
+        assert_eq!(diff, [at, at + 3]);
+    }
+
+    #[test]
+    fn note_alone_keeps_the_other_notes_within_reach_at_both_ends() {
+        for (from, to, held, want) in [
+            // Up 127: 54 below becomes 64 below, as far as it goes
+            (0, 127, 10, 0),
+            // Down 127: 56 above becomes 63 above
+            (127, 0, 120, 127),
+            // The last distances that fit
+            (60, 124, 64 + 1, 1),
+            (60, 0, 64 + 3, 127),
+        ] {
+            let (_, after, _) = edited_with(
+                |b| {
+                    trig_on(b, 8, &[0]);
+                    let m = &mut b.patterns.0[0].midi_track_trigs.0[0].plocks[0].midi;
+                    (m.note, m.not2) = (from, held);
+                },
+                0,
+                PatternEdit::Note {
+                    track: 8,
+                    steps: vec![0],
+                    value: to,
+                },
+            );
+            let at = record(&after, 8, 0);
+            assert_eq!(
+                (after[at], after[at + 3]),
+                (to, want),
+                "{from} to {to}, held {held}"
+            );
+        }
+    }
+
+    #[test]
+    fn note_alone_set_where_it_is_changes_nothing() {
+        let (_, _, diff) = edited_with(
+            |b| {
+                trig_on(b, 8, &[0]);
+                let m = &mut b.patterns.0[0].midi_track_trigs.0[0].plocks[0].midi;
+                (m.note, m.not2, m.not3, m.not4) = (72, 71, 64, 52);
+            },
+            0,
+            PatternEdit::Note {
+                track: 8,
+                steps: vec![0],
+                value: 72,
+            },
+        );
+        assert_eq!(diff, [0usize; 0]);
+    }
+
+    #[test]
+    fn a_chord_taken_away_leaves_the_steps_other_locks() {
+        let (_, after, diff) = edited_with(
+            |b| {
+                trig_on(b, 15, &[63]);
+                let m = &mut b.patterns.0[0].midi_track_trigs.0[7].plocks[63].midi;
+                (m.note, m.vel, m.len) = (72, 90, 9);
+                (m.not2, m.not3, m.not4) = (71, 52, 88);
+            },
+            0,
+            notes(15, &[63], &[(0, None), (3, None), (4, None), (5, None)]),
+        );
+        let at = record(&after, 15, 63);
+        assert_eq!(after[at..at + 6], [255, 90, 9, 255, 255, 255]);
+        assert_eq!(diff, [at, at + 3, at + 4, at + 5]);
+    }
+
+    #[test]
     fn note_alone_is_refused_off_midi_tracks_and_off_trigs() {
         let mut bank = BankFile::from_bytes(crate::test_fixtures::default_bank_bytes()).unwrap();
         trig_on(&mut bank, 0, &[0]);

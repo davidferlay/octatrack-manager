@@ -207,6 +207,13 @@ describe('StepEditor: parameter locks', () => {
     expect(onEdit).toHaveBeenCalledExactlyOnceWith({ kind: 'lock', track: 0, steps: [0], position: ATK, value })
   })
 
+  it("an audio track's first lock is a plain one, where a MIDI track has NOTE", () => {
+    const { onEdit } = setup([trig(0, { audio_plocks: audioLocks({ machine: { param1: 64 } }) })])
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'PTCH (Pitch)' }), { key: 'ArrowUp' })
+    vi.advanceTimersByTime(400)
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith({ kind: 'lock', track: 0, steps: [0], position: 0, value: 65 })
+  })
+
   it('stops at the ends of its range, and coming back to the value held writes nothing', () => {
     const { onEdit } = setup([atk(0, 125)])
     fireEvent.keyDown(slider(), { key: 'PageUp' })
@@ -371,6 +378,39 @@ describe('StepEditor: the notes of a MIDI trig', () => {
       expect(onEdit).toHaveBeenLastCalledWith({ kind: 'lock', track: 8, steps: [0, 1], position: 0, value: null })
       expect(onEdit).toHaveBeenCalledTimes(4)
     } finally { vi.useRealTimers() }
+  })
+
+  it('the panel lists the notes first, then LEN, and VEL last, the same in both modes', () => {
+    for (const edit of [false, true]) {
+      const { view } = setup([note(0, { note: 72, vel: 90, len: 9, not2: 68, not3: 71, not4: 76 })], { on, edit })
+      const labels = read().NOTE.map((text: string) => text.split(/[ :]/)[0])
+      expect(labels).toEqual(['NOTE', 'NOT2', 'NOT3', 'NOT4', 'LEN', 'VEL'])
+      view.unmount()
+    }
+  })
+
+  it('View mode reads the notes as text, with no window to open', async () => {
+    const { user } = setup([note(0, { note: 72, not2: 68 })], { on, edit: false })
+    expect(screen.queryAllByRole('slider')).toEqual([])
+    await user.click(screen.getByText('NOTE:').parentElement!)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('a value with a window says so on hover, one without does not', () => {
+    setup([note(0, { note: 72, not4: 76, vel: 90 })], { on })
+    for (const name of ['NOTE', 'NOT4']) expect(value(name)).toHaveAttribute('title', 'Click to set the notes, or drag up and down')
+    expect(value('VEL (Velocity)')).not.toHaveAttribute('title')
+  })
+
+  it('a drag that comes back to where it started writes nothing and opens nothing', () => {
+    HTMLElement.prototype.setPointerCapture = vi.fn()
+    const { onEdit } = setup([note(0, { note: 72 })], { on })
+    fireEvent.pointerDown(value('NOTE'), { button: 0, clientY: 200 })
+    for (const clientY of [190, 170, 190]) fireEvent.pointerMove(value('NOTE'), { clientY })
+    fireEvent.pointerUp(value('NOTE'))
+    fireEvent.click(value('NOTE'))
+    expect(onEdit).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('opens nothing while the step is written, and other values have no window to open', async () => {

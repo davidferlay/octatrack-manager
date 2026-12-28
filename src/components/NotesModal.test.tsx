@@ -1,4 +1,4 @@
-import { beforeEach, describe, it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NotesModal } from './NotesModal'
@@ -194,6 +194,24 @@ describe('NotesModal', () => {
     expect(onApply).toHaveBeenCalledExactlyOnceWith([[3, 64]])
   })
 
+  it("an extra note of the track's own, silenced on the step, comes back as the track has it", async () => {
+    const { onApply, user } = setup([trig(0, { note: 60, not2: 64 })], part({ 3: 67 }))
+    expect(read()[1]).toBe('off off')
+    await user.click(toggle('NOT2'))
+    expect(read()[1]).toBe('on D#4+3')
+    await user.click(apply())
+    expect(onApply).toHaveBeenCalledExactlyOnceWith([[3, 67]])
+  })
+
+  it("NOTE switched on locks the track's own note", async () => {
+    const { onApply, user } = setup([trig(0)])
+    expect(read()[0]).toBe('off C3default')
+    await user.click(toggle('NOTE'))
+    expect(read()[0]).toBe('on C3')
+    await user.click(apply())
+    expect(onApply).toHaveBeenCalledExactlyOnceWith([[0, 48]])
+  })
+
   it('an extra note slid onto NOTE is off', async () => {
     const { onApply, user } = setup()
     slide('NOT2', 60)
@@ -236,6 +254,22 @@ describe('NotesModal', () => {
     expect(read()[0]).toBe('on C5')
     fireEvent.keyDown(slider('NOT2'), { key: 'PageDown' })
     expect(read()[1]).toBe('on E4-8')
+    // No further than the ends of the range
+    slide('NOTE', 120)
+    fireEvent.keyDown(slider('NOTE'), { key: 'PageUp' })
+    expect(read()[0]).toBe('on G9')
+    slide('NOTE', 5)
+    fireEvent.keyDown(slider('NOTE'), { key: 'PageDown' })
+    expect(read()[0]).toBe('on C-1')
+  })
+
+  it("a click on a key gives steps that differ one NOTE, and leaves the notes it doesn't set", async () => {
+    const { onApply, user } = setup([trig(0, { note: 60, not2: 68 }), trig(1, { note: 64, not2: 71 })])
+    expect(read().slice(0, 2)).toEqual(['on mixed', 'on mixed'])
+    fireEvent.click(document.querySelector('.notes-key[data-note="D4"]')!)
+    expect(read().slice(0, 2)).toEqual(['on D4', 'on mixed'])
+    await user.click(apply())
+    expect(onApply).toHaveBeenCalledExactlyOnceWith([[0, 62]])
   })
 
   it('steps that differ read mixed, and only the notes touched are written on all', async () => {
@@ -262,8 +296,27 @@ describe('NotesModal', () => {
     expect(onApply).toHaveBeenCalledExactlyOnceWith([[0, 61]])
   })
 
+  it('Enter on a button presses that button, and applies nothing', async () => {
+    const { onApply, onClose, user } = setup()
+    slide('NOTE', 61)
+    link('NOT2').focus()
+    await user.keyboard('{Enter}')
+    expect(link('NOT2')).toHaveAttribute('aria-pressed', 'false')
+    expect(onApply).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('a click inside the window leaves it open', () => {
+    const { onClose } = setup()
+    fireEvent.click(screen.getByRole('dialog', { name: 'Notes' }))
+    fireEvent.click(document.querySelector('.modal-header h3')!)
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
   it.each([
     ['Escape', () => fireEvent.keyDown(slider('NOTE'), { key: 'Escape' })],
+    ['Escape from a button', () => { link('NOT2').focus(); fireEvent.keyDown(link('NOT2'), { key: 'Escape' }) }],
+    ['the ×', () => fireEvent.click(screen.getByRole('button', { name: 'Close' }))],
     ['Cancel', () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
     ['a click outside', () => fireEvent.click(document.querySelector('.modal-overlay')!)],
   ])('%s closes it with nothing written', (_, leave) => {
@@ -277,6 +330,7 @@ describe('NotesModal', () => {
 
 describe('NotesModal keyboards', () => {
   beforeEach(() => localStorage.clear())
+  afterEach(() => vi.restoreAllMocks())
 
   const display = (name: string) => screen.getByRole('button', { name })
   const shown = () => ['Outline', 'LEDs', 'Piano', 'Pads'].filter((n) => display(n).getAttribute('aria-pressed') === 'true')
@@ -332,6 +386,54 @@ describe('NotesModal keyboards', () => {
     expect(shown()).toEqual(['Pads'])
   })
 
+  it('with no storage to keep the choice in, it still switches', async () => {
+    const refuse = () => { throw new Error('storage is off') }
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(refuse)
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(refuse)
+    const { user } = setup()
+    expect(shown()).toEqual(['Pads'])
+    await user.click(display('LEDs'))
+    expect(shown()).toEqual(['LEDs'])
+    expect(view()).toEqual(['C-1', 'G9', 128])
+  })
+
+  it('a press on the keys or on the display buttons leaves the focus on the slider', () => {
+    setup()
+    // Not prevented, a press moves the focus
+    for (const pressed of [display('Piano'), document.querySelector('.notes-key')!, document.querySelector('.notes-range')!]) {
+      expect(fireEvent.mouseDown(pressed), pressed.className).toBe(false)
+    }
+    expect(slider('NOTE')).toHaveFocus()
+  })
+
+  it.each(['Piano', 'Pads'])('%s: white keys share the width, a black one stands between its two', async (name) => {
+    const { user } = setup()
+    await user.click(display(name))
+    // In white keys from the left end
+    const at = [...document.querySelectorAll<HTMLElement>('.notes-key')].map((k) => Math.round(parseFloat(k.style.left) * 21) / 100)
+    const octave = [0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6]
+    expect(at).toEqual([0, 7, 14].flatMap((c) => octave.map((x) => c + x)))
+  })
+
+  it('a key says its name and the note a click sets', () => {
+    setup()
+    const title = () => document.querySelector('.notes-key[data-note="C#4"]')!.getAttribute('title')
+    expect(title()).toBe('C#4: click to set NOTE')
+    fireEvent.focus(slider('NOT3'))
+    expect(title()).toBe('C#4: click to set NOT3')
+  })
+
+  it('Piano names its Cs and the notes that sound; the keyboards of 128 keys have no room for names', async () => {
+    const { user } = setup([trig(0, { note: 61, not2: 68 })])
+    const names = () => [...document.querySelectorAll('.notes-key')].map((k) => k.textContent).filter(Boolean)
+    await user.click(display('Piano'))
+    expect(names()).toEqual(['C3', 'C4', 'C#4', 'F4', 'C5'])
+    for (const name of ['Outline', 'LEDs']) {
+      await user.click(display(name))
+      expect(names()).toEqual([])
+    }
+  })
+
   it('the 3 octaves hold the note being set, and as many of the others as they can', () => {
     // NOT2 two octaves under NOTE
     const { unmount } = setup([trig(0, { note: 60, not2: 40 })])
@@ -359,6 +461,22 @@ describe('NotesModal keyboards', () => {
     expect(view()).toEqual(['C-1', 'B1', 36])
   })
 
+  it('they go to another note once it is the one being set', () => {
+    setup([trig(0, { note: 60, not2: 104 })])
+    expect(view()).toEqual(['C3', 'B5', 36])
+    fireEvent.focus(slider('NOT2'))
+    expect(lit()).toEqual(['E7'])
+    fireEvent.focus(slider('NOTE'))
+    expect(lit()).toEqual(['C4'])
+  })
+
+  it('a note past G9 is on neither the keys nor the strip', () => {
+    setup([trig(0, { note: 120, not2: 76 })])
+    expect(read()[1]).toBe('on > G9+12')
+    expect(lit()).toEqual(['C9'])
+    expect([...document.querySelectorAll('.notes-mark')].map((m) => m.getAttribute('data-note'))).toEqual(['C9'])
+  })
+
   it('the strip above shows every note of the range, and moves the 3 octaves', () => {
     setup([trig(0, { note: 60, not2: 104 })])
     const strip = document.querySelector('.notes-range')!
@@ -373,6 +491,12 @@ describe('NotesModal keyboards', () => {
     expect(view()).toEqual(['C-1', 'B1', 36])
     fireEvent.mouseMove(strip, { clientX: 1100, buttons: 0 })
     expect(view()).toEqual(['C-1', 'B1', 36])
+    // The other mouse button is not a drag either
+    fireEvent.mouseMove(strip, { clientX: 1100, buttons: 2 })
+    expect(view()).toEqual(['C-1', 'B1', 36])
+    // Past the right end
+    fireEvent.mouseMove(strip, { clientX: 1500, buttons: 1 })
+    expect(view()).toEqual(['C7', 'G9', 32])
     // No note moved, and the next one that does brings the view back to it
     expect(read()[0]).toBe('on C4')
     slide('NOTE', 61)

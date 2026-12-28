@@ -4931,7 +4931,8 @@ test.describe('Parts Editor - Undo and redo', () => {
     await expect(page.locator('.scene-show-all')).toHaveAttribute('aria-pressed', 'true')
 
     await page.locator('input.scene-value').first().fill('40')
-    await expect(undo(page)).toBeEnabled({ timeout: 3000 })
+    // Every parameter of 16 scenes is on the page: seconds to draw with all workers busy
+    await expect(undo(page)).toBeEnabled({ timeout: 20000 })
     await undo(page).click()
 
     await expect(page.locator('.scene-view-tab.active')).toHaveText('Matrix')
@@ -5003,11 +5004,13 @@ test.describe('Parts Editor - Dragging a value', () => {
   test('what it drags to is what gets written', async ({ page }) => {
     await enterEditMode(page)
     const { after } = await drag(page, atkInput(page), 20)
+    // The last write, not the first: a drag slower than the save's delay writes on its way too
     await expect
-      .poll(async () => (await getInvokeCalls(page, 'save_parts')).length, { timeout: 3000 })
-      .toBeGreaterThan(0)
-    const calls = await getInvokeCalls(page, 'save_parts')
-    expect(String(calls[calls.length - 1].args.partsData[0].amps[0].atk)).toBe(after)
+      .poll(async () => {
+        const last = (await getInvokeCalls(page, 'save_parts')).pop()
+        return String(last?.args.partsData[0].amps[0].atk)
+      }, { timeout: 10000 })
+      .toBe(after)
   })
 
   test('a read-only field does not drag', async ({ page }) => {

@@ -1351,6 +1351,83 @@ test.describe('Patterns tab - step editing', () => {
     await expect(dialog.locator('.notes-key')).toHaveCount(128)
   })
 
+  test('the strip of the zoomed keyboards is dragged, and the keyboard still moves the note', async ({ page }) => {
+    await openEditor(page)
+    await page.locator('#patterns-track-select').selectOption('8')
+    await stepCell(page, 0).click()
+    await panel(page).getByRole('slider', { name: 'NOTE', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Notes' })
+    const note = dialog.getByRole('slider', { name: 'NOTE' })
+    const first = () => dialog.locator('.notes-key').first().getAttribute('data-note')
+    await dialog.getByRole('button', { name: 'Piano' }).click()
+    const before = await first()
+    const strip = (await dialog.locator('.notes-range').boundingBox())!
+    const y = strip.y + strip.height / 2
+    await page.mouse.move(strip.x + strip.width / 2, y)
+    await page.mouse.down()
+    await page.mouse.move(strip.x + 4, y, { steps: 8 })
+    expect(await first()).toBe('C-1')
+    await page.mouse.move(strip.x + strip.width - 4, y, { steps: 8 })
+    expect(await first()).toBe('C7')
+    await page.mouse.up()
+    // Released: the pointer moves nothing
+    await page.mouse.move(strip.x + 4, y, { steps: 4 })
+    expect(await first()).toBe('C7')
+    // No note moved, and neither the buttons nor the strip took the focus from NOTE
+    await expect(note).toHaveValue('72')
+    await expect(note).toBeFocused()
+    await page.keyboard.press('ArrowUp')
+    await expect(note).toHaveValue('73')
+    expect(await first()).toBe(before)
+  })
+
+  test('an LED takes the click on its whole column, and every display sets the same note', async ({ page }) => {
+    await openEditor(page)
+    await page.locator('#patterns-track-select').selectOption('8')
+    await stepCell(page, 0).click()
+    await panel(page).getByRole('slider', { name: 'NOTE', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Notes' })
+    const note = dialog.getByRole('slider', { name: 'NOTE' })
+    await dialog.getByRole('button', { name: 'LEDs' }).click()
+    const column = (await dialog.locator('.notes-key[data-note="D5"]').boundingBox())!
+    for (const [y, away] of [[column.y + 3, 'E5'], [column.y + column.height - 3, 'F5']] as const) {
+      await page.mouse.click(column.x + column.width / 2, y)
+      await expect(note).toHaveValue('74')
+      await dialog.locator(`.notes-key[data-note="${away}"]`).click()
+      await expect(note).not.toHaveValue('74')
+    }
+    for (const [name, key, value] of [['Outline', 'D#5', '75'], ['Piano', 'C5', '72'], ['Pads', 'F#5', '78']]) {
+      await dialog.getByRole('button', { name }).click()
+      // Low on a white key, clear of the black ones
+      const box = (await dialog.locator(`.notes-key[data-note="${key}"]`).boundingBox())!
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height - 5)
+      await expect(note, name).toHaveValue(value)
+      await expect(dialog.locator(`.notes-key.lit[data-note="${key}"]`), name).toHaveCount(1)
+    }
+  })
+
+  test('over two steps the notes window writes one chord on both, in View mode the notes open nothing', async ({ page }) => {
+    await openPatterns(page, { lockedSteps: true })
+    await page.locator('#patterns-track-select').selectOption('8')
+    await stepCell(page, 0).click()
+    const dialog = page.getByRole('dialog', { name: 'Notes' })
+    await expect(panel(page)).toContainText('NOTE: C5')
+    await expect(panel(page).getByRole('slider')).toHaveCount(0)
+    await panel(page).getByText('NOTE:').click()
+    await expect(dialog).toHaveCount(0)
+
+    await enterEditMode(page)
+    await clearInvokes(page)
+    await stepCell(page, 0).click()
+    await stepCell(page, 1).click({ modifiers: ['Shift'] })
+    await panel(page).getByRole('slider', { name: 'NOTE', exact: true }).click()
+    await expect(dialog).toContainText('2 steps selected')
+    await dialog.getByRole('slider', { name: 'NOTE' }).fill('60')
+    await dialog.getByRole('slider', { name: 'NOT2' }).fill('64')
+    await dialog.getByRole('button', { name: 'Apply' }).click()
+    await expect.poll(() => edits(page)).toEqual([{ kind: 'notes', track: 8, steps: [0, 1], locks: [[0, 60], [3, 68]] }])
+  })
+
   test('an extra note unlinked from NOTE keeps its pitch, a linked one its distance', async ({ page }) => {
     await openEditor(page)
     await page.locator('#patterns-track-select').selectOption('8')
@@ -1483,7 +1560,7 @@ test.describe('Patterns tab - step editing', () => {
     await page.mouse.up()
   }
 
-  test('a knob drag writes one lock edit on release', async ({ page }) => {
+  test('a drag on a lock writes one edit on release', async ({ page }) => {
     await openEditor(page)
     await stepCell(page, 0).click()
     await dragUp(page, 'PTCH (Pitch)')
@@ -1573,7 +1650,7 @@ test.describe('Patterns tab - step editing', () => {
     await expect(panel(page).getByRole('button', { name: /^Remove (PB|LEN \(Length\)) lock$/ })).toHaveCount(0)
   })
 
-  test('arrow keys on a focused knob leave the selection alone', async ({ page }) => {
+  test('arrow keys on a focused lock leave the selection alone', async ({ page }) => {
     await openEditor(page)
     await stepCell(page, 0).click()
     await lock(page, 'PTCH (Pitch)').getByRole('slider').focus()
@@ -1687,7 +1764,7 @@ test.describe('Patterns tab - step editing', () => {
     await expect(stepCell(page, 2)).not.toHaveAttribute('data-pending', /./, { timeout: 5000 })
   })
 
-  test('a failed write puts the knob back', async ({ page }) => {
+  test('a failed write puts the value back', async ({ page }) => {
     await openEditor(page, { editFails: true })
     await stepCell(page, 0).click()
     const value = lock(page, 'PTCH (Pitch)').getByRole('slider')
