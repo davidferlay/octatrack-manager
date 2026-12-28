@@ -91,12 +91,13 @@ pub enum PatternEdit {
         position: u8,
         value: Option<u8>,
     },
-    /// NOTE of a MIDI trig (0-127) moved alone: NOT2, NOT3 and NOT4, held as distances from
-    /// it, are locked anew on each step so they keep their pitch, as near as 64 semitones allow
+    /// NOTE of a MIDI trig moved alone, to 0-127 or back to the track's own (`None` removes
+    /// its lock): NOT2, NOT3 and NOT4, held as distances from it, are locked anew on each step
+    /// so they keep their pitch, as near as 64 semitones allow
     Note {
         track: u8,
         steps: Vec<u8>,
-        value: u8,
+        value: Option<u8>,
     },
     /// The notes of a MIDI trig, set together: locks of NOTE, NOT2, NOT3 and NOT4
     /// (positions 0, 3, 4, 5), each a value 0-127 or `None` to remove it
@@ -249,7 +250,7 @@ fn validate(edit: &PatternEdit) -> Result<(), String> {
         } => {
             check_steps(track, steps)?;
             check(track >= 8, "track")?;
-            check(value <= 127, "lock value")
+            check(value.is_none_or(|v| v <= 127), "lock value")
         }
         Notes {
             track,
@@ -415,7 +416,12 @@ pub fn apply_pattern_edit(
                 let m = &mut p.midi_track_trigs.0[track as usize - 8].plocks[st as usize].midi;
                 // What plays: the step's lock, or else the track's own value
                 let plays = |lock: u8, own: u8| if lock == 255 { own } else { lock };
-                let moved = value as i16 - plays(m.note, own.note) as i16;
+                let to = value.unwrap_or(own.note);
+                let moved = to as i16 - plays(m.note, own.note) as i16;
+                m.note = value.unwrap_or(255);
+                if moved == 0 {
+                    continue;
+                }
                 for (lock, own) in [
                     (&mut m.not2, own.not2),
                     (&mut m.not3, own.not3),
@@ -427,9 +433,12 @@ pub fn apply_pattern_edit(
                         *lock = (held as i16 - moved).clamp(0, 127) as u8;
                     }
                 }
-                m.note = value;
             }
-            format!("Set NOTE on {}", steps_of(n, track, steps))
+            let on = steps_of(n, track, steps);
+            match value {
+                Some(_) => format!("Set NOTE on {on}"),
+                None => format!("Remove NOTE lock on {on}"),
+            }
         }
         PatternEdit::Notes {
             track,
@@ -2101,7 +2110,7 @@ mod tests {
             PatternEdit::Note {
                 track: 8,
                 steps: vec![0, 1, 2, 3],
-                value: 62,
+                value: Some(62),
             },
         );
         let of = |s: usize| after[record(&after, 8, s)..][..6].to_vec();
@@ -2135,7 +2144,7 @@ mod tests {
             PatternEdit::Note {
                 track: 15,
                 steps: vec![63],
-                value: 52,
+                value: Some(52),
             },
         );
         let at = record(&after, 15, 63);
@@ -2164,7 +2173,7 @@ mod tests {
                 PatternEdit::Note {
                     track: 8,
                     steps: vec![0],
-                    value: to,
+                    value: Some(to),
                 },
             );
             let at = record(&after, 8, 0);
@@ -2188,10 +2197,43 @@ mod tests {
             PatternEdit::Note {
                 track: 8,
                 steps: vec![0],
-                value: 72,
+                value: Some(72),
             },
         );
         assert_eq!(diff, [0usize; 0]);
+    }
+
+    #[test]
+    fn note_taken_away_alone_leaves_the_other_notes_at_their_pitch() {
+        // The part: C4, a NOT4 of its own at +12. s1: NOTE C5, NOT2 +7; s2: no NOTE lock, NOT2
+        // +7; s3: NOTE locked at the part's own C4; s4: NOTE G9, NOT2 +60, out of reach from C4
+        let (_, after, diff) = edited_with(
+            |b| {
+                trig_on(b, 8, &[0, 1, 2, 3]);
+                let own = &mut b.parts.unsaved.0[0].midi_track_params_values[0].midi;
+                (own.note, own.not2, own.not3, own.not4) = (60, 64, 64, 76);
+                let steps = &mut b.patterns.0[0].midi_track_trigs.0[0].plocks;
+                (steps[0].midi.note, steps[0].midi.not2) = (72, 71);
+                steps[0].midi.vel = 90;
+                steps[1].midi.not2 = 71;
+                (steps[2].midi.note, steps[2].midi.not2) = (60, 71);
+                (steps[3].midi.note, steps[3].midi.not2) = (127, 124);
+            },
+            0,
+            PatternEdit::Note {
+                track: 8,
+                steps: vec![0, 1, 2, 3],
+                value: None,
+            },
+        );
+        let of = |s: usize| after[record(&after, 8, s)..][..6].to_vec();
+        // NOTE, VEL, LEN, NOT2, NOT3, NOT4: G5 and C6 as before, counted from C4
+        assert_eq!(of(0), [255, 90, 255, 83, 255, 88]);
+        // NOTE did not move: nothing is written, the part's NOT4 is no lock
+        assert_eq!(of(1), [255, 255, 255, 71, 255, 255]);
+        assert_eq!(of(2), [255, 255, 255, 71, 255, 255]);
+        assert_eq!(of(3), [255, 255, 255, 127, 255, 127]);
+        assert!(!diff.contains(&record(&after, 8, 1)));
     }
 
     #[test]
@@ -2227,7 +2269,7 @@ mod tests {
             let edit = PatternEdit::Note {
                 track,
                 steps,
-                value,
+                value: Some(value),
             };
             assert_eq!(
                 apply_pattern_edit(&mut bank, 0, &edit),
@@ -2608,7 +2650,16 @@ mod tests {
             PatternEdit::Note {
                 track: 8,
                 steps: vec![2],
-                value: 60
+                value: Some(60)
+            }
+        );
+        // The x on NOTE
+        assert_eq!(
+            parse(r#"{"kind":"note","track":8,"steps":[2],"value":null}"#),
+            PatternEdit::Note {
+                track: 8,
+                steps: vec![2],
+                value: None
             }
         );
         assert_eq!(
@@ -2650,9 +2701,15 @@ mod tests {
         let note = PatternEdit::Note {
             track: 8,
             steps: vec![1],
-            value: 60,
+            value: Some(60),
         };
         assert_eq!(label(0, note), "Set NOTE on M1 step 2 of pattern 1");
+        let note = PatternEdit::Note {
+            track: 8,
+            steps: vec![1],
+            value: None,
+        };
+        assert_eq!(label(0, note), "Remove NOTE lock on M1 step 2 of pattern 1");
         assert_eq!(
             label(0, sl(0, &[4], Some(3))),
             "Lock sample slot 3 on T1 step 5 of pattern 1"

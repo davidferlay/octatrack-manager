@@ -2078,6 +2078,12 @@ button.pattern-part {
   gap: 0.3rem;
 }
 
+/* The brush palette floats over the right end of the row: a double share of the spare room
+   after the last field keeps its value clear, in a window of 1280 px too */
+.pattern-settings-global > .setting-field:last-child {
+  flex-grow: 2;
+}
+
 .setting-controls {
   display: flex;
   align-items: center;

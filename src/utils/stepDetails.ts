@@ -28,10 +28,10 @@ export interface LockSlot { page: DetailPage; label: string; position: number; s
 export function getStepNotes(step: TrigStep, track: TrackInfo): number[] {
   const allNotes = [...step.notes]
   if (track.track_type === 'MIDI' && track.default_note !== null) {
-    const noteIsLocked = step.midi_plocks?.midi?.note !== null && step.midi_plocks?.midi?.note !== undefined
-    const hasAdditionalNotes = step.midi_plocks?.midi?.not2 !== null ||
-      step.midi_plocks?.midi?.not3 !== null ||
-      step.midi_plocks?.midi?.not4 !== null
+    // A step with no lock has no record at all
+    const locks = step.midi_plocks?.midi
+    const noteIsLocked = locks?.note != null
+    const hasAdditionalNotes = locks?.not2 != null || locks?.not3 != null || locks?.not4 != null
     // The default note plays on a trig with no note, or under extra notes when NOTE itself is not locked
     if ((allNotes.length === 0 && step.trigger) || (hasAdditionalNotes && !noteIsLocked)) {
       allNotes.unshift(track.default_note)

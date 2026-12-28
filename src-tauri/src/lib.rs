@@ -2582,7 +2582,7 @@ mod tests {
             edit(PatternEdit::Note {
                 track: 8,
                 steps: vec![4],
-                value: 74,
+                value: Some(74),
             })
             .unwrap();
             assert_eq!(notes(), [74, 76, 79, 60]);

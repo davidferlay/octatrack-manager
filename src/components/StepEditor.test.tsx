@@ -363,7 +363,7 @@ describe('StepEditor: the notes of a MIDI trig', () => {
     expect(dialog()).toBeInTheDocument()
   })
 
-  it('the arrow keys move NOTE alone too; an extra note, VEL and the removal of NOTE stay plain locks', async () => {
+  it('the arrow keys move NOTE alone too; so does its ×; an extra note and VEL stay plain locks', async () => {
     vi.useFakeTimers()
     try {
       const { onEdit } = setup([note(0, { note: 72, not2: 68, vel: 90 }), note(1, { note: 60, not3: 71 })], { on })
@@ -375,8 +375,10 @@ describe('StepEditor: the notes of a MIDI trig', () => {
       press('VEL (Velocity)', 'ArrowDown')
       expect(onEdit).toHaveBeenLastCalledWith({ kind: 'lock', track: 8, steps: [0, 1], position: 1, value: 89 })
       fireEvent.click(button('Remove NOTE lock'))
-      expect(onEdit).toHaveBeenLastCalledWith({ kind: 'lock', track: 8, steps: [0, 1], position: 0, value: null })
-      expect(onEdit).toHaveBeenCalledTimes(4)
+      expect(onEdit).toHaveBeenLastCalledWith({ kind: 'note', track: 8, steps: [0, 1], value: null })
+      fireEvent.click(button('Remove NOT2 lock'))
+      expect(onEdit).toHaveBeenLastCalledWith({ kind: 'lock', track: 8, steps: [0, 1], position: 3, value: null })
+      expect(onEdit).toHaveBeenCalledTimes(5)
     } finally { vi.useRealTimers() }
   })
 

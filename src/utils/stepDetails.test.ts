@@ -190,6 +190,12 @@ describe('getStepNotes', () => {
     expect(getStepNotes(extra, on)).toEqual([48, 55])
   })
 
+  it('a step with no note trig plays none: empty, a lock trig, a trigless one', () => {
+    for (const over of [{}, { plock: true }, { trigless: true }, { trigless: true, midi_plocks: midiLocks({ arp: [70, null, null, null, null, null] }) }]) {
+      expect(getStepNotes(step(0, over), on), JSON.stringify(over)).toEqual([])
+    }
+  })
+
   it('audio tracks and MIDI tracks with no known default have none of their own', () => {
     const trig = step(0, { trigger: true })
     expect(getStepNotes(trig, track())).toEqual([])

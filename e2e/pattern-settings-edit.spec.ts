@@ -24,7 +24,7 @@ interface MockOptions {
    * Trigs carrying locks, on Flex tracks (FX1 FILTER, FX2 DELAY) with flex slots 1 kick.wav,
    * 2 snare.wav, 3 empty. T1: step 1 sample trig with PTCH 4, VOL 100 and FILL; step 2 sample
    * trig with VOL 50 and sample lock 1; step 3 empty; step 4 lock trig. M1: step 1 note trig
-   * with NOTE 72; step 2 note trig with LEN 9 and CTRL1 PB 63
+   * with NOTE 72; step 2 note trig with LEN 9 and CTRL1 PB 63; the MIDI tracks' own note is C3
    */
   lockedSteps?: boolean
   /** T1 step 6 holds one of everything a brush acts on: a sample trig with a condition, two locks and a trig count, slide, swing and a recorder trig */
@@ -82,7 +82,7 @@ async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
         steps[3] = { ...steps[3], plock: true, sample_slot: 130 }
       }
       if (k === 8) {
-        steps[0] = { ...steps[0], trigger: true, midi_plocks: midiLocks({ note: 72 }) }
+        steps[0] = { ...steps[0], trigger: true, notes: [72], midi_plocks: midiLocks({ note: 72 }) }
         steps[1] = { ...steps[1], trigger: true, midi_plocks: midiLocks({ len: 9 }, { 0: 63 }) }
       }
       return steps
@@ -91,7 +91,7 @@ async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
       track_id: k,
       track_type: k < 8 ? 'Audio' : 'MIDI',
       steps: seeded(k, Array(64).fill(null).map((_, i) => emptyStep(i))),
-      swing_amount: 0, per_track_len: null, per_track_scale: null, default_note: null,
+      swing_amount: 0, per_track_len: null, per_track_scale: null, default_note: o.lockedSteps && k >= 8 ? 48 : null,
       ...(o.lockedSteps && { machine_type: k < 8 ? 'Flex' : null, fx1_type: k < 8 ? 4 : null, fx2_type: k < 8 ? 8 : null }),
       assigned_sample_slot: null, slice_count: o.lockedSteps && k === 0 ? 64 : null,
       part_values: Array.from({ length: 30 }, (_, i) => 40 + i),
@@ -777,6 +777,18 @@ test.describe('Patterns tab - trig brushes', () => {
       .toBe(await color(page.locator('.indicator-filters .indicator-recorder-oneshot')))
   })
 
+  test('the palette leaves Chain after in full view from 1280 px on', async ({ page }) => {
+    await openPatterns(page, { perTrackFree: true })
+    // The system font changes the widths, and is not the same on every machine
+    await page.addStyleTag({ content: 'body, button { font-family: "Liberation Sans", Arial, sans-serif !important }' })
+    await enterEditMode(page)
+    for (const width of [1280, 1366, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 800 })
+      const [chain, over] = [await boxOf(page.getByRole('button', { name: 'Chain after' })), await boxOf(palette(page))]
+      expect(chain.x + chain.width, `${width} px`).toBeLessThan(over.x)
+    }
+  })
+
   test('its handle moves the palette, which keeps its place', async ({ page }) => {
     await page.setViewportSize({ width: 1300, height: 830 })
     await openPatterns(page)
@@ -1265,6 +1277,24 @@ test.describe('Patterns tab - step editing', () => {
     await expect(dialog).toHaveCount(0)
   })
 
+  test('× on NOTE gives the track its note back, the extra notes left to their pitch', async ({ page }) => {
+    await openEditor(page)
+    await page.locator('#patterns-track-select').selectOption('8')
+    await stepCell(page, 0).click()
+    const note = panel(page).getByRole('group', { name: 'NOTE' })
+    await note.hover()
+    await note.getByRole('button', { name: 'Remove NOTE lock' }).click()
+    await expect.poll(() => edits(page)).toEqual([{ kind: 'note', track: 8, steps: [0], value: null }])
+  })
+
+  test('hovering a MIDI step names a note only where one plays', async ({ page }) => {
+    await openPatterns(page, { lockedSteps: true })
+    await page.locator('#patterns-track-select').selectOption('8')
+    await expect(stepCell(page, 0)).toHaveAttribute('title', /\nNotes: C5$/)
+    await expect(stepCell(page, 1)).toHaveAttribute('title', /\nNotes: C3$/)
+    await expect(stepCell(page, 2)).toHaveAttribute('title', 'Step 3')
+  })
+
   test('a key of the notes window fills its whole shape: a white one down to its neighbours, below the black ones', async ({ page }) => {
     await openEditor(page)
     await page.locator('#patterns-track-select').selectOption('8')
@@ -1735,7 +1765,8 @@ test.describe('Patterns tab - step editing', () => {
     await page.locator('#patterns-track-select').selectOption('8')
     await stepCell(page, 1).click()
     await expect(panel(page).locator('[title="Not editable yet: waits on a device check"]')).toHaveText([/^LEN \(Length\):/, /^PB:/])
-    await expect(panel(page).getByRole('slider')).toHaveCount(0)
+    // The track's own note, which the trig plays, is all there is to drag
+    await expect(panel(page).getByRole('slider')).toHaveAccessibleName('NOTE')
     await expect(panel(page).getByRole('button', { name: /^Remove (PB|LEN \(Length\)) lock$/ })).toHaveCount(0)
   })
 
