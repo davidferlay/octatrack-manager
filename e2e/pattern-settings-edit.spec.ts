@@ -380,6 +380,8 @@ test.describe('Patterns tab - pattern settings', () => {
     // 1300 px, less a scrollbar. PER TRACK and playing free show every setting
     await page.setViewportSize({ width: 1280, height: 830 })
     await openPatterns(page, { perTrackFree: true })
+    // The app takes the system's font: Arial's widths, wider than most, on every machine that runs this
+    await page.addStyleTag({ content: ':root { font-family: "Liberation Sans", Arial !important }' })
     await page.locator('[id^=pattern-select]').first().selectOption('15')
     await expect(header(page).locator('.pattern-name')).toHaveText('Pattern 16')
     const middles = () => header(page).evaluate((h) => [...h.children].map((c) => {

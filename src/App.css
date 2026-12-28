@@ -2233,9 +2233,10 @@ button.tempo-source-box {
   border-radius: 4px;
 }
 
+/* Close letters keep the longest header to one line in fonts as wide as Arial */
 .track-setting .setting-label {
   font-size: 0.8rem;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   color: #ff9966;
 }
 
