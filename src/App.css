@@ -840,6 +840,20 @@ h1 {
   opacity: 0.8;
 }
 
+/* Its full width at the window's edge too, where a fixed box would shrink to what is left */
+.context-menu[role="menu"] {
+  width: max-content;
+}
+
+/* The keys doing the same as the line, at its end */
+.context-menu-keys {
+  margin-left: auto;
+  padding-left: 1rem;
+  font-family: inherit;
+  font-size: 0.75rem;
+  color: var(--elektron-muted-text);
+}
+
 .context-menu-separator {
   height: 1px;
   background-color: var(--elektron-border-gray);
@@ -1963,6 +1977,28 @@ h1 {
 /* The track stands a little apart from the pattern's name and from its settings */
 .pattern-header .track-badge {
   margin: 0 4px;
+}
+
+/* Copy, paste and clear: by the track's badge, clear of the brush palette on the right. It
+   sits in the gap before the settings (4px and two of 9px), as the longest header has only
+   5px to spare in the default window */
+.pattern-menu-button {
+  flex: none;
+  margin: 0 -9px 0 -13px;
+  width: 17px;
+  height: 1.75rem;
+  padding: 0;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  color: var(--elektron-text-secondary);
+  cursor: pointer;
+}
+
+.pattern-menu-button:hover,
+.pattern-menu-button:focus-visible {
+  border-color: var(--elektron-border-gray);
+  color: var(--elektron-orange);
 }
 
 .pattern-name {

@@ -21,23 +21,22 @@ interface Field { page: DetailPage; label: string; read: (step: TrigStep) => Val
 /** A lockable parameter: its page, name, position in the track's lock record (0-29) and spec */
 export interface LockSlot { page: DetailPage; label: string; position: number; spec: FieldSpec | null }
 
+/** NOT2-NOT4 hold semitones from NOTE, stored from 64: at 0 the extra note is gone (manual, 15.4.1) */
+export const NO_NOTE = 64
+
 /**
- * All notes for a step, the MIDI default note included when it applies. `step.notes`
- * already holds NOTE and NOT2-NOT4 as the reader resolved them.
+ * All notes for a step. On a MIDI track a note trig plays NOTE and NOT2-NOT4, each its lock
+ * or else the track's own; any other step names only the notes it locks.
  */
 export function getStepNotes(step: TrigStep, track: TrackInfo): number[] {
-  const allNotes = [...step.notes]
-  if (track.track_type === 'MIDI' && track.default_note !== null) {
-    // A step with no lock has no record at all
-    const locks = step.midi_plocks?.midi
-    const noteIsLocked = locks?.note != null
-    const hasAdditionalNotes = locks?.not2 != null || locks?.not3 != null || locks?.not4 != null
-    // The default note plays on a trig with no note, or under extra notes when NOTE itself is not locked
-    if ((allNotes.length === 0 && step.trigger) || (hasAdditionalNotes && !noteIsLocked)) {
-      allNotes.unshift(track.default_note)
-    }
-  }
-  return allNotes
+  if (track.track_type !== 'MIDI' || track.default_note === null) return [...step.notes]
+  const [note, ...extras] = [0, 3, 4, 5].map((p) => ({ lock: lockByte(step, p, true), own: track.part_values[p] }))
+  if (!step.trigger && [note, ...extras].every((n) => n.lock === null)) return []
+  const root = note.lock ?? track.default_note
+  return [root, ...extras
+    .map(({ lock, own }) => lock ?? (step.trigger ? own : NO_NOTE))
+    .filter((byte) => byte !== NO_NOTE)
+    .map((byte) => Math.min(127, Math.max(0, root + byte - NO_NOTE)))]
 }
 
 const yes = (on: boolean): Value => (on ? { text: 'Yes' } : null)

@@ -12,6 +12,11 @@ import { BRUSH_INDICATOR, MAIN_BRUSHES, SOURCE_NAMES, brushNote, type Brush } fr
 import { hoverStep, useTrigBrush, type BrushGrid } from "../hooks/useTrigBrush";
 import { TrigBrushPalette } from "./TrigBrushPalette";
 import { isModalOpen } from "../hooks/useEscapeClose";
+import { PatternMenu, clearStepsEdit } from "./PatternMenu";
+import {
+  keyPlace, kindsIn, landing, pasteEdit, pasteRefusal, trackName,
+  type Clip, type CopyWhat, type Held, type Kinds, type Level, type Place,
+} from "../utils/patternClipboard";
 import { NO_STEPS, arrowOrigin, clickSelection, rangeSelection, singleSelection, type StepSelection } from "../utils/stepSelection";
 
 // The Patterns tab: banks, patterns and tracks as step grids, with each pattern's settings.
@@ -137,6 +142,8 @@ export function usePatternsView() {
   const [showPatternSettings, setShowPatternSettings] = useState<boolean>(true); // Show the pattern settings block in patterns tab
   const [showPatternSettingsVisual, setShowPatternSettingsVisual] = useState<boolean>(true); // Immediate visual state for toggle
   const [trigView, setTrigView] = useState<'track' | 'both' | 'rec'>('both'); // Which trig grids to display
+  // The last copy, of steps, a track or a pattern: kept until the project is closed
+  const [held, setHeld] = useState<Held | null>(null);
   return {
     selection,
     setSelection,
@@ -155,6 +162,8 @@ export function usePatternsView() {
     setShowPatternSettingsVisual,
     trigView,
     setTrigView,
+    held,
+    setHeld,
   };
 }
 
@@ -178,6 +187,8 @@ export interface PatternsPanelProps {
   setSelectedPatternIndex: (pattern: number) => void;
   isEditMode: boolean;
   editPattern: (bankIndex: number, patternIndex: number, edit: PatternEdit) => Promise<void>;
+  /** Reads what a paste takes back, once the edits before it have landed */
+  copyPatternData: (bankIndex: number, patternIndex: number, what: CopyWhat) => Promise<Clip>;
   setPatternTempoMode: (enabled: boolean) => Promise<void>;
   /** ProjectDetail's transition: also pending while banks load in the background */
   isPending: boolean;
@@ -201,6 +212,7 @@ export function PatternsPanel({
   setSelectedPatternIndex,
   isEditMode,
   editPattern,
+  copyPatternData,
   setPatternTempoMode,
   isPending,
   startTransition,
@@ -223,21 +235,29 @@ export function PatternsPanel({
     setShowPatternSettingsVisual,
     trigView,
     setTrigView,
+    held,
+    setHeld,
   } = view;
 
   // The selected steps, in step order
   const selectedSteps = selection.steps;
   const clearSelection = () => setSelection(NO_STEPS);
   // A click on a step: Ctrl (Cmd) adds or removes it, Shift selects from the last clicked one
-  const clickStep = (e: React.MouseEvent, step: number) =>
+  const clickStep = (e: React.MouseEvent, step: number, place: Place) => {
+    setLastPlace(place);
     setSelection((sel) => clickSelection(sel, step, { toggle: e.ctrlKey || e.metaKey, range: e.shiftKey }));
+  };
+  // The card whose step was clicked last: where the copy, paste and clear keys act
+  const [lastPlace, setLastPlace] = useState<Place | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; place: Place } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
 
   // Steps a brush write is still landing on: their cells show the old trigs until the
   // write's bank reload, so they take no click meanwhile; other steps do
   const [writingSteps, setWritingSteps] = useState<ReadonlySet<string>>(new Set());
-  const stepKey = (g: BrushGrid, step: number) => `${g.bank}:${g.pattern}:${g.track}:${step}`;
-  const onBrushEdit = useCallback((grid: BrushGrid, edit: PatternEdit) => {
-    const keys = 'steps' in edit && Array.isArray(edit.steps) ? edit.steps.map((s) => stepKey(grid, s)) : [];
+  const stepKey = (g: Place, step: number) => `${g.bank}:${g.pattern}:${g.track}:${step}`;
+  const onBrushEdit = useCallback((grid: Place, edit: PatternEdit) => {
+    const keys = 'steps' in edit && Array.isArray(edit.steps) ? edit.steps.map((s) => stepKey(grid, typeof s === 'number' ? s : s.step)) : [];
     const mark = (on: boolean) => setWritingSteps((prev) => {
       const next = new Set(prev);
       keys.forEach((k) => (on ? next.add(k) : next.delete(k)));
@@ -249,7 +269,10 @@ export function PatternsPanel({
   const trigBrush = useTrigBrush({
     isEditMode,
     onEdit: onBrushEdit,
-    onSelectRange: (_grid, from, to) => setSelection(rangeSelection(from, to)),
+    onSelectRange: ({ bank, pattern, track }, from, to) => {
+      setLastPlace({ bank, pattern, track });
+      setSelection(rangeSelection(from, to));
+    },
     busy: (g, step) => writingSteps.has(stepKey(g, step)),
   });
   const brushHeld = trigBrush.brush !== 'select';
@@ -273,6 +296,95 @@ export function PatternsPanel({
       : b !== 'select' && trigView === 'rec';
     if (needsAll) setTrigView('both');
   };
+  const patternAt = ({ bank, pattern }: Place) =>
+    (loadedBankIndices.has(bank) ? banks[bank]?.parts[0]?.patterns[pattern] : undefined);
+  const copyAt = (place: Place, level: Level) => {
+    const pattern = patternAt(place);
+    if (!pattern) return;
+    const { track } = place;
+    const steps = level === 'steps' ? selectedSteps.filter((n) => n < pattern.length) : [];
+    if (level === 'steps' && !steps.length) return;
+    const own = pattern.tracks[track].steps;
+    const copied = level === 'steps' ? steps.map((n) => own[n]) : level === 'track' ? own : pattern.tracks.flatMap((t) => t.steps);
+    const clip = copyPatternData(place.bank, place.pattern,
+      level === 'steps' ? { level, track, steps } : level === 'track' ? { level, track } : { level });
+    const copy: Held = { level, from: place, steps, kinds: kindsIn(copied), clip };
+    setHeld(copy);
+    // Nothing read, nothing held: the header says why
+    clip.catch(() => setHeld((now) => (now === copy ? null : now)));
+  };
+  // An edit whose trigs the Trigs view hides brings them in sight, as the Clear brush does
+  const showKinds = ({ main, rec }: Kinds) => {
+    if ((trigView === 'track' && rec) || (trigView === 'rec' && main)) setTrigView('both');
+  };
+  const pasteAt = (place: Place) => {
+    const pattern = patternAt(place);
+    if (!held || !pattern || pasteRefusal(held, held.level, place.track)) return;
+    const own = pattern.tracks[place.track].steps;
+    const under = held.level === 'steps' ? landing(held.steps, selectedSteps, pattern.length).map(({ to }) => own[to])
+      : held.level === 'track' ? own : pattern.tracks.flatMap((t) => t.steps);
+    if (!under.length) return;
+    const gone = kindsIn(under);
+    showKinds({ main: held.kinds.main || gone.main, rec: held.kinds.rec || gone.rec });
+    void held.clip.then((clip) => {
+      const edit = pasteEdit(held, clip, place, selectedSteps, pattern.length);
+      return edit && onBrushEdit(place, edit);
+    }, () => {});
+  };
+  const clearAt = (place: Place, edit: PatternEdit) => {
+    const pattern = patternAt(place);
+    if (!pattern) return;
+    const own = pattern.tracks[place.track].steps;
+    showKinds(kindsIn(edit.kind === 'trigs' ? edit.steps.map((n) => own[n])
+      : edit.kind === 'clear_track' ? own : pattern.tracks.flatMap((t) => t.steps)));
+    void onBrushEdit(place, edit);
+  };
+  // Right-click on a step outside the selection selects it first, as file managers do
+  const openMenu = (e: React.MouseEvent, place: Place) => {
+    e.preventDefault();
+    const at = (e.target as Element).closest('[data-step]')?.getAttribute('data-step');
+    if (at != null && !selectedSteps.includes(Number(at))) setSelection(singleSelection(Number(at)));
+    setLastPlace(place);
+    setMenu({ x: e.clientX, y: e.clientY, place });
+  };
+
+  // Ctrl+C, Ctrl+V and Delete on the selected steps. On every render: it reads most of the view
+  useEffect(() => {
+    if (!selectedSteps.length) return;
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as Element | null;
+      if (e.altKey || e.shiftKey || ['INPUT', 'SELECT', 'TEXTAREA'].includes(target?.tagName ?? '')) return;
+      if (isModalOpen() || document.querySelector('.context-menu')) return;
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      const act = mod ? { c: 'copy', v: 'paste' }[key] : { delete: 'clear', backspace: 'clear' }[key];
+      if (!act) return;
+      // Text selected on the page is what a copy is for; Delete on a value of the step
+      // details is not meant for its step
+      if (act === 'copy' && String(window.getSelection())) return;
+      if (act === 'clear' && target?.closest('.parameter-details-panel')) return;
+      const place = keyPlace(lastPlace, {
+        bank: selectedBankIndex === ALL_BANKS ? null : selectedBankIndex,
+        pattern: selectedPatternIndex === ALL_PATTERNS ? null : selectedPatternIndex,
+        tracks: selectedTrackIndex === ALL_AUDIO_TRACKS ? [0, 1, 2, 3, 4, 5, 6, 7]
+          : selectedTrackIndex === ALL_MIDI_TRACKS ? [8, 9, 10, 11, 12, 13, 14, 15] : [selectedTrackIndex],
+      });
+      const pattern = place && patternAt(place);
+      if (!pattern) return;
+      e.preventDefault();
+      if (act === 'copy') copyAt(place, 'steps');
+      if (!isEditMode || act === 'copy') return;
+      if (act === 'paste') {
+        if (held?.level === 'steps') pasteAt(place);
+        return;
+      }
+      const edit = clearStepsEdit(pattern, place.track, selectedSteps);
+      if (edit) clearAt(place, edit);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  });
+
   // Indicator keys present somewhere in the currently displayed bank/pattern/track
   // selection. Global filter chips for absent indicators are disabled.
   const swingBrush = trigBrush.brush === 'swing';
@@ -573,6 +685,18 @@ export function PatternsPanel({
                   <div className="pattern-header">
                     <span className="pattern-name">{pattern.name}</span>
                     <TrackBadge trackId={trackData.track_id} />
+                    <button
+                      type="button" className="pattern-menu-button" title="Copy, paste and clear" aria-haspopup="menu"
+                      aria-label={`Copy, paste and clear ${trackName(trackIndex)} of ${pattern.name}`}
+                      onClick={(e) => {
+                        const { left, bottom } = e.currentTarget.getBoundingClientRect();
+                        const place = { bank: bankIndex, pattern: patternIndex, track: trackIndex };
+                        setLastPlace(place);
+                        setMenu({ x: left, y: bottom + 4, place });
+                      }}
+                    >
+                      <i className="fas fa-ellipsis-v" />
+                    </button>
                     {/* The track's own settings; the pattern-wide ones are in the block above the cards */}
                     <TrackSettings
                       pattern={pattern} track={trackIndex} isEditMode={isEditMode}
@@ -670,7 +794,7 @@ export function PatternsPanel({
                               {...brushProps}
                               className={`pattern-step rec-step ${step.recorder ? 'has-trig' : ''} ${selectedSteps.includes(step.step) ? 'selected' : ''}${brushTrig(brushProps)}`}
                               title={step.recorder ? `Step ${step.step + 1}\n${recTrigLabel(step)}` : `Step ${step.step + 1}`}
-                              onClick={(e) => clickStep(e, step.step)}
+                              onClick={(e) => clickStep(e, step.step, brushGrid('track'))}
                               style={{ cursor: 'pointer' }}
                             >
                               <div className="step-number">{step.step + 1}</div>
@@ -685,7 +809,7 @@ export function PatternsPanel({
                             {showTrackGrid && (
                             <>
                             {/* Grid */}
-                            <div className={`pattern-grid track-grid${recRows ? ' with-rec' : ''}`} {...stepHover}>
+                            <div className={`pattern-grid track-grid${recRows ? ' with-rec' : ''}`} {...stepHover} onContextMenu={(e) => openMenu(e, brushGrid('track'))}>
                               {steps.flatMap((step, i) => {
                                 const hasTrig = step.trigger || step.trigless || step.oneshot || step.plock;
                                 const trigTypes = [];
@@ -737,7 +861,7 @@ export function PatternsPanel({
                               {...brushProps}
                               className={`pattern-step ${hasTrig ? 'has-trig' : ''} ${trigTypes.join(' ')} ${selectedSteps.includes(step.step) ? 'selected' : ''}${brushTrig(brushProps)}`}
                               title={tooltipParts.join('\n')}
-                              onClick={(e) => clickStep(e, step.step)}
+                              onClick={(e) => clickStep(e, step.step, brushGrid('track'))}
                               // A row starts at the first column even after a short rec row
                               style={{ cursor: 'pointer', gridColumnStart: i % 16 === 0 ? 1 : undefined }}
                             >
@@ -838,7 +962,7 @@ export function PatternsPanel({
                       {/* Rec view: recorder trigs on their own grid, as on the hardware */}
                       {trigView === 'rec' && showRecGrid && (
                         <>
-                          <div className="pattern-grid rec-grid" {...stepHover}>
+                          <div className="pattern-grid rec-grid" {...stepHover} onContextMenu={(e) => openMenu(e, brushGrid('rec'))}>
                             {steps.map((step) => recCell(step))}
                           </div>
                           {INDICATOR_DEFS.some((def) => usedIndicators.has(def.key) && REC_INDICATOR_KEYS.includes(def.key)) && (
@@ -923,6 +1047,19 @@ export function PatternsPanel({
 });
         })()}
       </div>
+      )}
+      {menu && patternAt(menu.place) && (
+        <PatternMenu
+          {...menu}
+          pattern={patternAt(menu.place)!}
+          selected={selectedSteps}
+          held={held}
+          isEditMode={isEditMode}
+          onCopy={(level) => copyAt(menu.place, level)}
+          onPaste={() => pasteAt(menu.place)}
+          onClear={(edit) => clearAt(menu.place, edit)}
+          onClose={closeMenu}
+        />
       )}
       {isEditMode && (
         <TrigBrushPalette

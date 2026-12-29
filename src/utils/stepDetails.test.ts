@@ -177,7 +177,8 @@ describe('stepDetailGroups: lock positions', () => {
 })
 
 describe('getStepNotes', () => {
-  const on = midiTrack({ default_note: 48 })
+  // The track's own notes: C3 alone
+  const on = midiTrack({ default_note: 48, part_values: [48, 100, 6, 64, 64, 64, ...Array<number>(24).fill(0)] })
 
   it("a trig with no note plays the track's default one", () => {
     expect(getStepNotes(step(0, { trigger: true, midi_plocks: midiLocks({}) }), on)).toEqual([48])
@@ -194,6 +195,28 @@ describe('getStepNotes', () => {
     for (const over of [{}, { plock: true }, { trigless: true }, { trigless: true, midi_plocks: midiLocks({ arp: [70, null, null, null, null, null] }) }]) {
       expect(getStepNotes(step(0, over), on), JSON.stringify(over)).toEqual([])
     }
+  })
+
+  it("the track's own NOT2-NOT4 play with every note trig that does not lock them", () => {
+    // The part: C3, NOT2 +4, NOT3 +7, no NOT4
+    const own = Array<number>(30).fill(0)
+    own.splice(0, 6, 48, 100, 6, 68, 71, 64)
+    const chord = midiTrack({ default_note: 48, part_values: own })
+    const notes = (over: Parameters<typeof step>[1]) => getStepNotes(step(0, over), chord)
+    expect(notes({ trigger: true })).toEqual([48, 52, 55])
+    // They follow a locked NOTE; a lock of their own replaces them, one at 0 silences them
+    expect(notes({ trigger: true, notes: [60], midi_plocks: midiLocks({ midi: { note: 60 } }) })).toEqual([60, 64, 67])
+    expect(notes({ trigger: true, notes: [51, 48], midi_plocks: midiLocks({ midi: { not2: 67, not3: 64 } }) })).toEqual([48, 51])
+    // A trig that plays no note names only what it locks
+    expect(notes({ plock: true })).toEqual([])
+    expect(notes({ plock: true, notes: [60], midi_plocks: midiLocks({ midi: { note: 60 } }) })).toEqual([60])
+  })
+
+  it('a note past either end of the range stops there', () => {
+    const own = Array<number>(30).fill(64)
+    own[0] = 120
+    const high = midiTrack({ default_note: 120, part_values: own })
+    expect(getStepNotes(step(0, { trigger: true, notes: [127], midi_plocks: midiLocks({ midi: { not2: 84 } }) }), high)).toEqual([120, 127])
   })
 
   it('audio tracks and MIDI tracks with no known default have none of their own', () => {

@@ -23,6 +23,7 @@ import { isModalOpen } from "../hooks/useEscapeClose";
 import { paramLocation } from "../utils/partLocks";
 import { carryUsage } from "../utils/slotMoves";
 import type { PatternEdit } from "../utils/patternSettings";
+import type { Clip, CopyWhat } from "../utils/patternClipboard";
 import { PatternsPanel, usePatternsView } from "../components/PatternsPanel";
 import "../App.css";
 
@@ -600,6 +601,21 @@ export function ProjectDetail() {
     editQueue.current = done.catch(() => {});
     return done;
   }, [projectPath, handleWriteStatusChange, reloadBank]);
+
+  // Queued with the edits: it reads the bank after those before it, and before those after it
+  const copyPatternData = useCallback((bankIndex: number, patternIndex: number, what: CopyWhat): Promise<Clip> => {
+    const done = editQueue.current.then(() => invoke<Clip>("copy_pattern_data", {
+      path: projectPath,
+      bankId: String.fromCharCode(65 + bankIndex),
+      pattern: patternIndex,
+      what,
+    }));
+    editQueue.current = done.then(() => {}, (err) => {
+      handleWriteStatusChange(writeStatus.error(String(err)));
+      setTimeout(() => handleWriteStatusChange(writeStatus.idle()), 3000);
+    });
+    return done;
+  }, [projectPath, handleWriteStatusChange]);
 
   // Undo or Redo waits for the pattern writes still queued: run before them, it would take
   // back the step before, and their late write would then drop Redo
@@ -1651,6 +1667,7 @@ export function ProjectDetail() {
                 setSelectedPatternIndex={setSelectedPatternIndex}
                 isEditMode={isEditMode}
                 editPattern={editPattern}
+                copyPatternData={copyPatternData}
                 setPatternTempoMode={setPatternTempoMode}
                 isPending={isPending}
                 startTransition={startTransition}

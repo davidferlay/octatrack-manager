@@ -1,6 +1,9 @@
 //! One pattern-settings edit applied to an in-memory bank.
 
-use ot_tools_io::patterns::{Pattern, TrackPatternSettings};
+use ot_tools_io::patterns::{
+    AudioTrackParameterLocks, AudioTrackTrigs, MidiTrackParameterLocks, MidiTrackTrigs, Pattern,
+    TrackPatternSettings,
+};
 use ot_tools_io::BankFile;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -130,9 +133,73 @@ pub enum PatternEdit {
         steps: Vec<u8>,
         offset: i8,
     },
+    /// Copied steps, each onto its own `step`: trigs, locks, condition, count, micro-timing.
+    /// The swing trigs stay with their place
+    PasteSteps {
+        track: u8,
+        steps: Vec<StepData>,
+    },
+    /// A copied track's trigs and settings; `from` names it in the Undo list
+    PasteTrack {
+        track: u8,
+        data: TrackData,
+        from: String,
+    },
+    /// A copied pattern but for the part it is linked to, which stays (manual 12.9.1)
+    PastePattern {
+        data: Box<Pattern>,
+        from: String,
+    },
+    /// Every trig of the track, those past its end included; its settings stay
+    ClearTrack {
+        track: u8,
+    },
+    /// As `ClearTrack`, on the 16 tracks
+    ClearPattern,
 }
 
 /// A brush of the Patterns tab palette. Select never reaches the backend.
+/// What to copy of a pattern
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "level", rename_all = "snake_case")]
+pub enum CopyWhat {
+    Steps { track: u8, steps: Vec<u8> },
+    Track { track: u8 },
+    Pattern,
+}
+
+/// A copy, as the bank stores it: the frontend holds it, and hands it back in a paste
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "level", rename_all = "snake_case")]
+pub enum Clip {
+    Steps { steps: Vec<StepData> },
+    Track { data: TrackData },
+    Pattern { data: Box<Pattern> },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StepData {
+    pub step: u8,
+    /// One bit per mask of `step_masks`
+    pub trigs: u16,
+    pub bytes: [u8; 2],
+    pub locks: StepLocks,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepLocks {
+    Audio(Box<AudioTrackParameterLocks>),
+    Midi(Box<MidiTrackParameterLocks>),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrackData {
+    Audio(Box<AudioTrackTrigs>),
+    Midi(Box<MidiTrackTrigs>),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TrigBrush {
@@ -182,6 +249,15 @@ fn check_steps(track: u8, steps: &[u8]) -> Result<(), String> {
         seen[step as usize] = true;
     }
     check(!steps.is_empty(), "steps")
+}
+
+/// Audio and MIDI tracks hold different data: neither takes the other's
+fn same_kind(track: u8, audio: bool) -> Result<(), String> {
+    match (track < 8, audio) {
+        (false, true) => Err("An audio track cannot go on a MIDI track".into()),
+        (true, false) => Err("A MIDI track cannot go on an audio track".into()),
+        _ => Ok(()),
+    }
 }
 
 fn settings(pattern: &mut Pattern, track: u8) -> &mut TrackPatternSettings {
@@ -337,6 +413,23 @@ fn validate(edit: &PatternEdit) -> Result<(), String> {
             check_track(track)?;
             check(quant <= 16 || quant == 255, "trig quant")
         }
+        PasteSteps { track, ref steps } => {
+            let to: Vec<u8> = steps.iter().map(|s| s.step).collect();
+            check_steps(track, &to)?;
+            for s in steps {
+                check(s.trigs >> step_masks(track).len() == 0, "trigs")?;
+                same_kind(track, matches!(s.locks, StepLocks::Audio(_)))?;
+            }
+            Ok(())
+        }
+        PasteTrack {
+            track, ref data, ..
+        } => {
+            check_track(track)?;
+            same_kind(track, matches!(data, TrackData::Audio(_)))
+        }
+        ClearTrack { track } => check_track(track),
+        PastePattern { .. } | ClearPattern => Ok(()),
     }
 }
 
@@ -627,6 +720,47 @@ pub fn apply_pattern_edit(
             settings(p, track).trig_quant = quant;
             format!("Set pattern {n} {} trig quant", track_name(track))
         }
+        PatternEdit::PasteSteps { track, ref steps } => {
+            for data in steps {
+                paste_step(p, track, data);
+            }
+            let to: Vec<u8> = steps.iter().map(|s| s.step).collect();
+            format!("Paste on {}", steps_of(n, track, &to))
+        }
+        PatternEdit::PasteTrack {
+            track,
+            ref data,
+            ref from,
+        } => {
+            // The block holds its track's number: the destination keeps its own
+            match data {
+                TrackData::Audio(data) => {
+                    let to = &mut p.audio_track_trigs.0[track as usize];
+                    to.clone_from(data);
+                    to.track_id = track;
+                }
+                TrackData::Midi(data) => {
+                    let to = &mut p.midi_track_trigs.0[track as usize - 8];
+                    to.clone_from(data);
+                    to.track_id = track - 8;
+                }
+            }
+            format!("Paste {from} on {} of pattern {n}", track_name(track))
+        }
+        PatternEdit::PastePattern { ref data, ref from } => {
+            let part = p.part_assignment;
+            p.clone_from(data);
+            p.part_assignment = part;
+            format!("Paste {from} on pattern {n}")
+        }
+        PatternEdit::ClearTrack { track } => {
+            clear_trigs(p, track);
+            format!("Clear {} of pattern {n}", track_name(track))
+        }
+        PatternEdit::ClearPattern => {
+            (0..16).for_each(|track| clear_trigs(p, track));
+            format!("Clear pattern {n}")
+        }
     };
     Ok(label)
 }
@@ -723,6 +857,99 @@ fn get(p: &Pattern, track: u8, mask: Mask, step: usize) -> bool {
         }
     };
     mask_get(m, step)
+}
+
+/// The trigs a step carries when copied, by the bits of `StepData::trigs`. Swing is not one:
+/// it stays with the place
+fn step_masks(track: u8) -> &'static [Mask] {
+    const ALL: [Mask; 9] = [
+        Mask::Trigger,
+        Mask::Plock,
+        Mask::Trigless,
+        Mask::Oneshot,
+        Mask::Slide,
+        Mask::Rec(0),
+        Mask::Rec(1),
+        Mask::Rec(2),
+        Mask::Rec(3),
+    ];
+    if track < 8 {
+        &ALL
+    } else {
+        &ALL[..3]
+    }
+}
+
+/// What a paste takes back, read from the bank as it stands
+pub fn copy_pattern_data(bank: &BankFile, pattern: u8, what: &CopyWhat) -> Result<Clip, String> {
+    check(pattern < 16, "pattern")?;
+    let p = &bank.patterns.0[pattern as usize];
+    Ok(match *what {
+        CopyWhat::Steps { track, ref steps } => {
+            check_steps(track, steps)?;
+            Clip::Steps {
+                steps: steps.iter().map(|&st| copy_step(p, track, st)).collect(),
+            }
+        }
+        CopyWhat::Track { track } => {
+            check_track(track)?;
+            let t = track as usize;
+            Clip::Track {
+                data: if track < 8 {
+                    TrackData::Audio(Box::new(p.audio_track_trigs.0[t].clone()))
+                } else {
+                    TrackData::Midi(Box::new(p.midi_track_trigs.0[t - 8].clone()))
+                },
+            }
+        }
+        CopyWhat::Pattern => Clip::Pattern {
+            data: Box::new(p.clone()),
+        },
+    })
+}
+
+fn copy_step(p: &Pattern, track: u8, step: u8) -> StepData {
+    let (t, st) = (track as usize, step as usize);
+    let (bytes, locks) = if track < 8 {
+        let t = &p.audio_track_trigs.0[t];
+        let locks = StepLocks::Audio(Box::new(t.plocks.0[st]));
+        (t.trig_offsets_repeats_conditions[st], locks)
+    } else {
+        let t = &p.midi_track_trigs.0[t - 8];
+        let locks = StepLocks::Midi(Box::new(t.plocks[st]));
+        (t.trig_offsets_repeats_conditions[st], locks)
+    };
+    let trigs = step_masks(track)
+        .iter()
+        .enumerate()
+        .fold(0, |bits, (i, &m)| bits | (get(p, track, m, st) as u16) << i);
+    StepData {
+        step,
+        trigs,
+        bytes,
+        locks,
+    }
+}
+
+fn paste_step(p: &mut Pattern, track: u8, data: &StepData) {
+    let st = data.step as usize;
+    for (i, &m) in step_masks(track).iter().enumerate() {
+        mask_set(mask_of(p, track, m), st, data.trigs >> i & 1 == 1);
+    }
+    *step_bytes(p, track, st) = data.bytes;
+    match &data.locks {
+        StepLocks::Audio(l) => p.audio_track_trigs.0[track as usize].plocks.0[st] = **l,
+        StepLocks::Midi(l) => p.midi_track_trigs.0[track as usize - 8].plocks[st] = **l,
+    }
+}
+
+/// The Clear brush on each step holding something
+fn clear_trigs(p: &mut Pattern, track: u8) {
+    for st in 0..64 {
+        if step_from(p, track, st, TrigBrush::Erase).is_some() {
+            apply_trig(p, track, st, TrigBrush::Erase, false);
+        }
+    }
 }
 
 /// The main trig kinds and their masks, as the device writes them: one bit each
@@ -2730,5 +2957,343 @@ mod tests {
             label(0, mt(0, &[4], 1)),
             "Set micro-timing on T1 step 5 of pattern 1"
         );
+    }
+
+    // -- copy, paste, clear (piece (d)) -----------------------------------------------
+
+    /// T1 and M1 of pattern 0 with one of everything on step 1, a lock trig on step 3 and a
+    /// trig past the pattern's end on step 40; T2 and M2 with other values on step 9
+    fn filled(bank: &mut BankFile) {
+        for (track, other) in [(0u8, 1u8), (8, 9)] {
+            let p = &mut bank.patterns.0[0];
+            for (st, mask) in [(0, Mask::Trigger), (2, Mask::Plock), (39, Mask::Trigger)] {
+                mask_set(mask_of(p, track, mask), st, true);
+            }
+            for pos in 0..30 {
+                *lock_byte(p, track, 0, pos) = 10 + pos;
+                *lock_byte(p, other, 8, pos) = 90 + pos;
+            }
+            *lock_byte(p, track, 2, 7) = 77;
+            *step_bytes(p, track, 0) = [3 << 5 | 6, 0x80 | 31];
+            *step_bytes(p, other, 8) = [1 << 5, 2];
+            mask_set(mask_of(p, other, Mask::Trigless), 8, true);
+            // Swing trigs off the default, to tell the tracks apart
+            mask_of(p, track, Mask::Swing).copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+            settings(p, track).trig_mode = 2;
+        }
+        let a = audio(bank, 0);
+        a.plocks.0[0].flex_slot_id = 5;
+        a.swing_amount = 12;
+        a.scale_per_track_mode.per_track_len = 12;
+        mask_set(&mut a.trig_masks.slide, 0, true);
+        for k in [1, 3] {
+            mask_set(&mut a.trig_masks.recorder[8 * k..8 * k + 8], 0, true);
+        }
+        let m = &mut bank.patterns.0[0].midi_track_trigs.0[0];
+        m.swing_amount = 13;
+    }
+
+    fn filled_bank() -> BankFile {
+        let mut bank = BankFile::from_bytes(crate::test_fixtures::default_bank_bytes()).unwrap();
+        filled(&mut bank);
+        bank
+    }
+
+    fn copied_steps(track: u8, steps: &[u8]) -> Vec<StepData> {
+        let what = CopyWhat::Steps {
+            track,
+            steps: steps.to_vec(),
+        };
+        match copy_pattern_data(&filled_bank(), 0, &what).unwrap() {
+            Clip::Steps { steps } => steps,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn copied_track(track: u8) -> TrackData {
+        match copy_pattern_data(&filled_bank(), 0, &CopyWhat::Track { track }).unwrap() {
+            Clip::Track { data } => data,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Whether `step` is in the 8-byte mask at `at`, by the device's byte order
+    fn raw_bit(raw: &[u8], at: usize, step: usize) -> bool {
+        raw[at + 7 - step / 8] >> (step % 8) & 1 == 1
+    }
+
+    /// Where a track's masks start in its block, the swing mask left out
+    fn masks_at(track: u8) -> Vec<usize> {
+        if track < 8 {
+            // Trig, trigless, lock, one-shot, INAB, INCD, SRC3, rec one-shot, then slide
+            vec![9, 17, 25, 33, 41, 49, 57, 65, 81]
+        } else {
+            vec![9, 17, 25]
+        }
+    }
+
+    #[test]
+    fn a_pasted_step_is_the_copied_one_byte_for_byte() {
+        // Onto the other track's step 9, which holds other values
+        for (from, to) in [(0u8, 1u8), (8, 9)] {
+            let mut steps = copied_steps(from, &[0]);
+            steps[0].step = 8;
+            let (before, after, diff) =
+                edited_with(filled, 0, PatternEdit::PasteSteps { track: to, steps });
+            let (src, dst) = (record(&before, from, 0), record(&after, to, 8));
+            assert_eq!(after[dst..dst + 32], before[src..src + 32]);
+            let (src2, dst2) = (
+                step_bytes_at(&before, from, 0),
+                step_bytes_at(&after, to, 8),
+            );
+            assert_eq!(after[dst2..dst2 + 2], [3 << 5 | 6, 0x80 | 31]);
+            assert_eq!(after[dst2..dst2 + 2], before[src2..src2 + 2]);
+            let (a, b) = (track_block(&before, 0, from), track_block(&after, 0, to));
+            for m in masks_at(from) {
+                assert_eq!(raw_bit(&after, b + m, 8), raw_bit(&before, a + m, 0), "{m}");
+            }
+            // Nothing else moves: not the swing trigs, not another step, not another track
+            let own = |i: usize| {
+                (dst..dst + 32).contains(&i)
+                    || (dst2..dst2 + 2).contains(&i)
+                    || masks_at(to).iter().any(|m| i == b + m + 6)
+            };
+            assert!(diff.iter().all(|&i| own(i)), "{diff:?}");
+        }
+    }
+
+    #[test]
+    fn a_copied_step_without_a_trig_empties_the_one_it_lands_on() {
+        let mut steps = copied_steps(0, &[1, 2]);
+        (steps[0].step, steps[1].step) = (0, 39);
+        let (_, after, _) = edited_with(filled, 0, PatternEdit::PasteSteps { track: 0, steps });
+        let block = track_block(&after, 0, 0);
+        assert!(masks_at(0).iter().all(|m| !raw_bit(&after, block + m, 0)));
+        assert_eq!(after[record(&after, 0, 0)..][..32], [255; 32]);
+        assert_eq!(after[step_bytes_at(&after, 0, 0)..][..2], [0, 0]);
+        // The lock trig took the sample trig's place on step 40
+        assert!(!raw_bit(&after, block + 9, 39) && raw_bit(&after, block + 25, 39));
+        assert_eq!(after[record(&after, 0, 39) + 7], 77);
+    }
+
+    #[test]
+    fn a_pasted_track_is_the_copied_one_but_for_its_number() {
+        // Swing trigs, settings and the trigs past the end included
+        for (from, to, size) in [(0u8, 5u8, 2338), (8, 13, 2233)] {
+            let edit = PatternEdit::PasteTrack {
+                track: to,
+                data: copied_track(from),
+                from: "T1 of A01".into(),
+            };
+            let (before, after, diff) = edited_with(filled, 3, edit);
+            let src = track_block(&before, 0, from);
+            let dst = track_block(&after, 3, to);
+            assert_eq!(after[dst + 8], to % 8);
+            assert_eq!(after[dst + 9..dst + size], before[src + 9..src + size]);
+            assert!(diff.iter().all(|i| (dst + 9..dst + size).contains(i)));
+            assert!(!diff.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_pasted_pattern_is_the_copied_one_but_for_its_part() {
+        let mut bank = filled_bank();
+        bank.patterns.0[0].part_assignment = 2;
+        bank.patterns.0[0].scale.master_len = 32;
+        bank.patterns.0[0].tempo_1 = 9;
+        bank.patterns.0[0].chain_behaviour.use_pattern_setting = 4;
+        bank.patterns.0[6].part_assignment = 1;
+        let Clip::Pattern { data } = copy_pattern_data(&bank, 0, &CopyWhat::Pattern).unwrap()
+        else {
+            panic!("a pattern")
+        };
+        let before = bank.to_bytes().unwrap();
+        let edit = PatternEdit::PastePattern {
+            data,
+            from: "A01".into(),
+        };
+        assert_eq!(
+            apply_pattern_edit(&mut bank, 6, &edit).unwrap(),
+            "Paste A01 on pattern 7"
+        );
+        let after = bank.to_bytes().unwrap();
+        let starts = pattern_block_starts(&before);
+        let (src, dst) = (starts[0], starts[6]);
+        let part = 36588 - 5;
+        assert_eq!(after[dst + part], 1);
+        assert_eq!(after[dst..dst + part], before[src..src + part]);
+        assert_eq!(
+            after[dst + part + 1..dst + 36588],
+            before[src + part + 1..src + 36588]
+        );
+        assert_eq!(after[..dst], before[..dst]);
+        let n = before.len() - 2;
+        assert_eq!(after[dst + 36588..n], before[dst + 36588..n]);
+    }
+
+    #[test]
+    fn a_cleared_track_loses_its_trigs_and_keeps_its_settings() {
+        for track in [0u8, 8] {
+            let (before, after, diff) = edited_with(filled, 0, PatternEdit::ClearTrack { track });
+            let block = track_block(&after, 0, track);
+            for m in masks_at(track) {
+                assert_eq!(after[block + m..block + m + 8], [0; 8], "{m}");
+            }
+            for st in [0, 2, 39] {
+                assert_eq!(after[record(&after, track, st)..][..32], [255; 32], "{st}");
+            }
+            // As the Clear brush: the condition goes, count and micro-timing stay
+            assert_eq!(
+                after[step_bytes_at(&after, track, 0)..][..2],
+                [3 << 5 | 6, 0x80]
+            );
+            let kept = |i: usize| {
+                let at = i - block;
+                let swing = if track < 8 { 73..81 } else { 33..41 };
+                // Swing trigs, then what lies between the masks and the lock records
+                let settings = if track < 8 { 89..98 } else { 49..57 };
+                swing.contains(&at) || settings.contains(&at)
+            };
+            assert!(diff.iter().all(|&i| i > block && !kept(i)), "{diff:?}");
+            // The neighbour is left alone
+            let next = track_block(&after, 0, track + 1);
+            assert!(diff.iter().all(|&i| i < next));
+            assert_eq!(after[next..next + 2000], before[next..next + 2000]);
+        }
+    }
+
+    #[test]
+    fn a_cleared_pattern_loses_the_trigs_of_its_16_tracks_and_nothing_else() {
+        let mut bank = filled_bank();
+        for t in [7u8, 15] {
+            trig_on(&mut bank, t, &[63]);
+        }
+        bank.patterns.0[0].part_assignment = 2;
+        bank.patterns.0[0].scale.master_len = 32;
+        bank.patterns.0[1] = bank.patterns.0[0].clone();
+        apply_pattern_edit(&mut bank, 0, &PatternEdit::ClearPattern).unwrap();
+        let p = &bank.patterns.0[0];
+        for t in 0..16 {
+            for st in 0..64 {
+                assert_eq!(main_kind(p, t, st), "none", "track {t} step {st}");
+            }
+        }
+        assert_eq!((p.part_assignment, p.scale.master_len), (2, 32));
+        assert_eq!(p.audio_track_trigs.0[0].swing_amount, 12);
+        assert_eq!(main_kind(&bank.patterns.0[1], 0, 0), "trig");
+    }
+
+    #[test]
+    fn a_paste_that_does_not_fit_writes_nothing() {
+        let audio_steps = copied_steps(0, &[0, 2]);
+        let at = |steps: &[StepData], to: [u8; 2]| {
+            let mut steps = steps.to_vec();
+            (steps[0].step, steps[1].step) = (to[0], to[1]);
+            steps
+        };
+        let mut unknown_trig = copied_steps(8, &[0]);
+        unknown_trig[0].trigs = 1 << 3; // one-shot: no such mask on MIDI tracks
+        let track = |track, from| PatternEdit::PasteTrack {
+            track,
+            data: copied_track(from),
+            from: String::new(),
+        };
+        let steps = |track, steps| PatternEdit::PasteSteps { track, steps };
+        for edit in [
+            steps(8, audio_steps.clone()),
+            steps(0, copied_steps(8, &[0])),
+            steps(0, at(&audio_steps, [3, 64])),
+            steps(0, at(&audio_steps, [3, 3])),
+            steps(0, vec![]),
+            steps(16, audio_steps),
+            steps(8, unknown_trig),
+            track(8, 0),
+            track(0, 8),
+            track(16, 8),
+            PatternEdit::ClearTrack { track: 16 },
+        ] {
+            let mut bank = filled_bank();
+            let before = bank.to_bytes().unwrap();
+            assert!(apply_pattern_edit(&mut bank, 0, &edit).is_err(), "{edit:?}");
+            assert_eq!(bank.to_bytes().unwrap(), before, "{edit:?}");
+        }
+        let bank = filled_bank();
+        for (pattern, what) in [
+            (16, CopyWhat::Pattern),
+            (0, CopyWhat::Track { track: 16 }),
+            (
+                0,
+                CopyWhat::Steps {
+                    track: 0,
+                    steps: vec![64],
+                },
+            ),
+        ] {
+            assert!(copy_pattern_data(&bank, pattern, &what).is_err());
+        }
+    }
+
+    #[test]
+    fn copies_go_through_the_frontend_unchanged() {
+        // The frontend holds the copy as JSON and hands it back in the edit
+        let bank = filled_bank();
+        for json in [
+            r#"{"level":"steps","track":0,"steps":[0,2]}"#,
+            r#"{"level":"steps","track":8,"steps":[0]}"#,
+            r#"{"level":"track","track":0}"#,
+            r#"{"level":"track","track":8}"#,
+            r#"{"level":"pattern"}"#,
+        ] {
+            let what: CopyWhat = serde_json::from_str(json).unwrap();
+            let clip = copy_pattern_data(&bank, 0, &what).unwrap();
+            let sent = serde_json::to_string(&clip).unwrap();
+            assert_eq!(serde_json::from_str::<Clip>(&sent).unwrap(), clip, "{json}");
+            let edit = match clip {
+                Clip::Steps { steps } => PatternEdit::PasteSteps { track: 0, steps },
+                Clip::Track { data } => PatternEdit::PasteTrack {
+                    track: 0,
+                    data,
+                    from: "T1 of A01".into(),
+                },
+                Clip::Pattern { data } => PatternEdit::PastePattern {
+                    data,
+                    from: "A01".into(),
+                },
+            };
+            let sent = serde_json::to_string(&edit).unwrap();
+            assert_eq!(serde_json::from_str::<PatternEdit>(&sent).unwrap(), edit);
+        }
+        assert_eq!(
+            serde_json::from_str::<PatternEdit>(r#"{"kind":"clear_track","track":3}"#).unwrap(),
+            PatternEdit::ClearTrack { track: 3 }
+        );
+        assert_eq!(
+            serde_json::from_str::<PatternEdit>(r#"{"kind":"clear_pattern"}"#).unwrap(),
+            PatternEdit::ClearPattern
+        );
+    }
+
+    #[test]
+    fn copy_paste_and_clear_labels_name_what_they_did() {
+        let label = |edit| apply_pattern_edit(&mut filled_bank(), 2, &edit).unwrap();
+        let mut steps = copied_steps(0, &[0, 2]);
+        (steps[0].step, steps[1].step) = (4, 6);
+        assert_eq!(
+            label(PatternEdit::PasteSteps { track: 1, steps }),
+            "Paste on T2 steps 5, 7 of pattern 3"
+        );
+        assert_eq!(
+            label(PatternEdit::PasteTrack {
+                track: 9,
+                data: copied_track(8),
+                from: "M1 of A01".into(),
+            }),
+            "Paste M1 of A01 on M2 of pattern 3"
+        );
+        assert_eq!(
+            label(PatternEdit::ClearTrack { track: 8 }),
+            "Clear M1 of pattern 3"
+        );
+        assert_eq!(label(PatternEdit::ClearPattern), "Clear pattern 3");
     }
 }

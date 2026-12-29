@@ -66,11 +66,13 @@ export function ContextMenu({ x, y, onClose, children }: {
 }
 
 /** Closes the menu, then acts. */
-export function MenuItem({ label, icon, enabled, title, onSelect }: {
+export function MenuItem({ label, icon, enabled, title, keys, onSelect }: {
   label: string;
   icon: string;
   enabled: boolean;
   title?: string;
+  /** The keys doing the same, at the end of the line */
+  keys?: string;
   onSelect: () => void;
 }) {
   const close = useContext(CloseContext);
@@ -83,6 +85,7 @@ export function MenuItem({ label, icon, enabled, title, onSelect }: {
       onClick={() => { close(); onSelect(); }}
     >
       <i className={`fas ${icon}`} /> {label}
+      {keys && <kbd className="context-menu-keys">{keys}</kbd>}
     </button>
   );
 }

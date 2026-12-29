@@ -265,6 +265,18 @@ fn edit_pattern_impl(
         .map_err(|e| format!("Failed to write bank file: {:?}", e))
 }
 
+fn copy_pattern_data_impl(
+    path: &str,
+    bank_id: &str,
+    pattern: u8,
+    what: &pattern_edit::CopyWhat,
+) -> Result<pattern_edit::Clip, String> {
+    let _files = slot_files_lock();
+    let bank = BankFile::from_data_file(&project_reader::bank_file_path(path, bank_id)?)
+        .map_err(|e| format!("Failed to read bank file: {:?}", e))?;
+    pattern_edit::copy_pattern_data(&bank, pattern, what)
+}
+
 fn set_pattern_tempo_mode_impl(path: &str, enabled: bool) -> Result<(), String> {
     let _files = slot_files_lock();
     make_project_undoable(
@@ -445,6 +457,21 @@ async fn edit_pattern(
     tauri::async_runtime::spawn_blocking(move || edit_pattern_impl(&path, &bank_id, pattern, &edit))
         .await
         .unwrap()
+}
+
+/// Steps, a track or a pattern as the bank holds them, for a later paste
+#[tauri::command]
+async fn copy_pattern_data(
+    path: String,
+    bank_id: String,
+    pattern: u8,
+    what: pattern_edit::CopyWhat,
+) -> Result<pattern_edit::Clip, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        copy_pattern_data_impl(&path, &bank_id, pattern, &what)
+    })
+    .await
+    .unwrap()
 }
 
 #[tauri::command]
@@ -2233,6 +2260,7 @@ pub fn run() {
             load_scenes,
             save_scene,
             edit_pattern,
+            copy_pattern_data,
             set_pattern_tempo_mode,
             save_crossfader,
             save_scene_mute,
@@ -2477,6 +2505,41 @@ mod tests {
 
         fn undo_label(project: &TestProject) -> Option<String> {
             write_history::state(&project.path).undo_label
+        }
+
+        #[test]
+        fn a_copy_pastes_in_another_bank_and_undo_takes_it_back() {
+            use pattern_edit::{Clip, CopyWhat, TrigBrush};
+            let project = TestProject::new();
+            let trig = PatternEdit::Trigs {
+                track: 9,
+                steps: vec![4],
+                brush: TrigBrush::Trig,
+                place: true,
+            };
+            edit_pattern_impl(&project.path, "A", 2, &trig).unwrap();
+            let source = bank_bytes(&project);
+            let clip = copy_pattern_data_impl(&project.path, "A", 2, &CopyWhat::Pattern).unwrap();
+            assert_eq!(bank_bytes(&project), source, "a copy writes nothing");
+            let Clip::Pattern { data } = clip else {
+                panic!("a pattern")
+            };
+            let bank_b = project_reader::bank_file_path(&project.path, "B").unwrap();
+            let before = std::fs::read(&bank_b).unwrap();
+            let paste = PatternEdit::PastePattern {
+                data,
+                from: "A03".into(),
+            };
+            edit_pattern_impl(&project.path, "B", 7, &paste).unwrap();
+            assert_eq!(undo_label(&project).unwrap(), "Paste A03 on pattern 8");
+            assert!(load(&project)[7].tracks[9].steps[4].trigger);
+            assert_eq!(
+                bank_bytes(&project),
+                source,
+                "the source bank is left alone"
+            );
+            assert!(write_history::undo(&project.path).unwrap().is_some());
+            assert_eq!(std::fs::read(&bank_b).unwrap(), before);
         }
 
         /// Bank B's patterns as the app loads them: slow in a debug build, so once per check

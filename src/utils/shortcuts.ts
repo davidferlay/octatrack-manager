@@ -58,6 +58,15 @@ const SCENES = group('Scenes', [
   ['Ctrl + click', 'Matrix: add or remove one scene'],
 ]);
 
+const PATTERNS = group('Patterns', [
+  ['Left / Right', 'Select the previous / next step'],
+  ['Up / Down', 'Move the selection by a row of 16 steps'],
+  ['Shift + click', 'Select a range of steps'],
+  ['Ctrl + click', 'Add or remove one step'],
+  ['Ctrl + C / Ctrl + V', 'Copy the selected steps / Edit mode: paste them'],
+  ['Delete', 'Edit mode: clear the selected steps'],
+]);
+
 const SLOTS = group('Sample slots', [
   ['Ctrl + F', 'Search the slots'],
   ['Up / Down', 'Move through the slots'],
@@ -103,6 +112,7 @@ const AUDIO_POOL = group('Audio Pool', [
 const TABS: Record<string, ShortcutGroup[]> = {
   parts: [PARTS, LFO_DESIGN],
   scenes: [SCENES],
+  patterns: [PATTERNS],
   'flex-slots': [SLOTS, PREVIEW],
   'static-slots': [SLOTS, PREVIEW],
   tools: [TOOLS],

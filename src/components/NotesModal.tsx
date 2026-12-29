@@ -3,15 +3,13 @@ import { createPortal } from 'react-dom'
 import type { TrackInfo, TrigStep } from '../context/ProjectsContext'
 import { useEscapeClose } from '../hooks/useEscapeClose'
 import { noteName } from '../utils/partFieldSpecs'
-import { lockByte } from '../utils/stepDetails'
+import { NO_NOTE, lockByte } from '../utils/stepDetails'
 import { KeyboardSwitch, NotesKeyboard, along, keptKeyboard } from './NotesKeyboard'
 
 /** The notes of a MIDI trig, by position in its lock record */
 const NOTES = [{ position: 0, label: 'NOTE' }, { position: 3, label: 'NOT2' }, { position: 4, label: 'NOT3' }, { position: 5, label: 'NOT4' }]
 export const NOTE_POSITIONS = NOTES.map((n) => n.position)
 
-/** NOT2-NOT4 hold semitones from NOTE, stored from 64: at 0 the extra note is gone (manual, 15.4.1) */
-const NO_NOTE = 64
 /** Where an extra note never set starts: a major chord above NOTE, or below it near the top */
 const CHORD: Record<number, [number, number]> = { 3: [4, -5], 4: [7, -8], 5: [12, -12] }
 

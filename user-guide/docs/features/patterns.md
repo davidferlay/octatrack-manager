@@ -75,7 +75,7 @@ In **All**, the panel also lists the step's recorder trig, if it has one. In **R
 
 The panel groups the step's data by page, as the device does: TRIG first (trig type, then condition, trig count, micro-timing and sample lock on every step that holds a trig, NONE, 1x, 0 and TRK DEFAULT included), then the parameter pages - SRC, AMP, LFO, FX1 and FX2 on an audio track, NOTE, ARP, LFO, CTRL1 and CTRL2 on a MIDI track. The panel is the same in View and Edit mode; in Edit mode its values can be changed where they stand (see "Editing a step").
 
-- **Notes & Chords:** For MIDI tracks, the panel shows NOTE as a note name (the track's default note, marked as such, when NOTE is not locked) and NOT2 to NOT4 as offsets from it, as the device does; the notes come first, VEL last. The grid shows the notes the step plays and names common chords.
+- **Notes & Chords:** For MIDI tracks, the panel shows NOTE as a note name (the track's default note, marked as such, when NOTE is not locked) and NOT2 to NOT4 as offsets from it, as the device does; the notes come first, VEL last. The grid shows the notes the step plays, the track's own NOT2 to NOT4 included, and names common chords.
 - **P-Lock Values:** Lists every parameter lock and its exact value, effect, arpeggiator and MIDI CC locks included. Locks are named after the machine and the effects of the Part the pattern is linked to, which may not be the Part shown in the Parts tab.
 - **Slices:** When the track's machine has **SLIC** enabled and its sample is sliced, a **STRT** lock selects a slice - the panel shows the slice number (**STRT (Slice)**) instead of the raw start value.
 - **Micro-timing:** Shows the precise offset (+1/32 for instance).
@@ -250,6 +250,24 @@ Some locks are shown as text and not edited:
 - A Pickup machine's SRC parameters: the Octatrack does not lock them (manual A.5)
 - XVOL on the AMP page: the Octatrack sets it from scenes only (manual 10.3.2)
 - For now, with a tooltip: MIDI LEN, ARP NLEN and the CTRL1 and CTRL2 pages. How the Octatrack stores them is not settled yet: the note-length table is not known, and CTRL values read OFF until they are switched on in the Part, where that switch is kept is not known
+
+### Copying, pasting and clearing
+
+The ⋮ button after a card's track opens a menu with three groups: the selected steps, the card's track, and its whole pattern (8 audio and 8 MIDI tracks). A right-click on the steps opens the same menu; on a step that is not selected, it selects it first. Each group has Copy, Paste and Clear. In View mode only Copy works.
+
+On the selected steps, <kbd>Ctrl</kbd> + <kbd>C</kbd> copies, <kbd>Ctrl</kbd> + <kbd>V</kbd> pastes, and <kbd>Delete</kbd> or <kbd>Backspace</kbd> clears (<kbd>Cmd</kbd> on macOS). With several cards on screen, the keys act on the card whose step was clicked last.
+
+The app holds one copy at a time, the last one made, until the project is closed. The Paste line names it, for example "Paste 3 steps from T2 of A01". A copy can be pasted any number of times, on another track, pattern or bank of the project.
+
+- Steps: a step carries its trig, slide and recorder trigs, parameter and sample locks, condition, trig count and micro-timing. The swing trigs stay with their place. One copied step goes on every selected step; several go from the first selected step on, at the distances they had, and those that would fall past the last step are left out (the Paste line says how many). A copied step without a trig empties the one it lands on
+- Track: every trig of the track and its settings (swing, start silent, plays free, length and speed among them)
+- Pattern: the 16 tracks and all the pattern's settings, tempo and scale included. The pattern pasted on keeps the Part it is linked to
+
+Steps and tracks go from an audio track to an audio track, or from a MIDI track to a MIDI track. Otherwise the Paste line is grey, and hovering it says why. Locks are copied as they are stored: on a track with another machine or other effects, the same locks act on that track's parameters.
+
+Clear on steps does what the Clear brush does. Clear track and Clear pattern do it on every step, those past the length included; the settings and the swing trigs stay.
+
+Each paste and each clear is one write and one Undo step, for example "Paste T2 of A01 on T3 of pattern 5".
 
 ---
 

@@ -9536,6 +9536,15 @@ pub fn copy_tracks(
                     return Err("Invalid pattern index combination: dest cannot be specific when source is all".to_string());
                 }
             }
+            // A track's block holds its number, which came along: the destination keeps its own
+            let number = dst_track_idx % 8;
+            for pattern in dest_bank.patterns.0.iter_mut() {
+                if is_audio {
+                    pattern.audio_track_trigs.0[number as usize].track_id = number;
+                } else {
+                    pattern.midi_track_trigs.0[number as usize].track_id = number;
+                }
+            }
         }
     }
 
@@ -16281,6 +16290,48 @@ pub(crate) mod tests {
                     track_idx + 1
                 );
             }
+        }
+
+        #[test]
+        fn copy_tracks_leaves_the_destination_its_own_track_number() {
+            // Every bank the device wrote holds each track's own number in its block
+            let project = TestProject::with_modified_bank(0, |bank| {
+                for p in 0..16 {
+                    bank.patterns.0[p].audio_track_trigs.0[0].swing_amount = 9;
+                    bank.patterns.0[p].midi_track_trigs.0[0].swing_amount = 9;
+                }
+            });
+            let copy = |from: u8, to: Vec<u8>, src: Option<u8>, dst: Option<u8>| {
+                let path = &project.path;
+                copy_tracks(
+                    path,
+                    0,
+                    0,
+                    vec![from],
+                    path,
+                    0,
+                    0,
+                    to,
+                    "pattern_triggers",
+                    src,
+                    dst,
+                )
+                .unwrap();
+            };
+            copy(0, vec![2, 7], None, None); // all patterns, one to one
+            copy(0, vec![3], Some(0), Some(5)); // one pattern to another
+            copy(8, vec![12], Some(0), None); // one pattern to all
+
+            let bank = source_bank_data(&project.path, 0);
+            for (n, p) in bank.patterns.0.iter().enumerate() {
+                let audio: Vec<u8> = p.audio_track_trigs.0.iter().map(|t| t.track_id).collect();
+                let midi: Vec<u8> = p.midi_track_trigs.0.iter().map(|t| t.track_id).collect();
+                assert_eq!(audio, [0, 1, 2, 3, 4, 5, 6, 7], "pattern {}", n + 1);
+                assert_eq!(midi, [0, 1, 2, 3, 4, 5, 6, 7], "pattern {}", n + 1);
+            }
+            assert_eq!(bank.patterns.0[5].audio_track_trigs.0[3].swing_amount, 9);
+            assert_eq!(bank.patterns.0[9].audio_track_trigs.0[7].swing_amount, 9);
+            assert_eq!(bank.patterns.0[9].midi_track_trigs.0[4].swing_amount, 9);
         }
 
         #[test]

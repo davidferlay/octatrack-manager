@@ -12,6 +12,8 @@ import { test, expect, Page, Locator } from '@playwright/test'
 interface MockOptions {
   /** edit_pattern throws, as the backend does when the card is gone */
   editFails?: boolean
+  /** copy_pattern_data throws the same way */
+  copyFails?: boolean
   /** The first edit_pattern takes this long to land */
   firstEditDelayMs?: number
   /** The history offers an Undo; undo_write lands in the written list as 'undo' */
@@ -27,10 +29,14 @@ interface MockOptions {
    * with NOTE 72; step 2 note trig with LEN 9 and CTRL1 PB 63; the MIDI tracks' own note is C3
    */
   lockedSteps?: boolean
+  /** The MIDI tracks play NOT2 at -21, NOT3 at -20 and NOT4 at -19 of their own; without it, NOTE alone */
+  ownNotes?: boolean
   /** T1 step 6 holds one of everything a brush acts on: a sample trig with a condition, two locks and a trig count, slide, swing and a recorder trig */
   fullStep?: boolean
   /** Recorder trigs of T1, by step index: what each records from */
   recTrigs?: Record<number, string[]>
+  /** This track holds no trig; without it, every track has one on step 1 */
+  emptyTrack?: number
   /** Flex slot 1's file, instead of kick.wav */
   slot1Name?: string
 }
@@ -66,6 +72,7 @@ async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
       arp: six(), ctrl1: six(ctrl1), ctrl2: six(),
     })
     const seeded = (k: number, steps: any[]) => {
+      if (k === o.emptyTrack) return steps.map((s) => ({ ...s, trigger: false }))
       if (o.fullStep && k === 0) {
         steps[5] = {
           ...steps[5], trigger: true, trig_condition: 'Fill', plock_count: 2, trig_repeats: 1, slide: true, swing: true,
@@ -94,7 +101,8 @@ async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
       swing_amount: 0, per_track_len: null, per_track_scale: null, default_note: o.lockedSteps && k >= 8 ? 48 : null,
       ...(o.lockedSteps && { machine_type: k < 8 ? 'Flex' : null, fx1_type: k < 8 ? 4 : null, fx2_type: k < 8 ? 8 : null }),
       assigned_sample_slot: null, slice_count: o.lockedSteps && k === 0 ? 64 : null,
-      part_values: Array.from({ length: 30 }, (_, i) => 40 + i),
+      // NOT2-NOT4 at 64 play no note
+      part_values: Array.from({ length: 30 }, (_, i) => (k >= 8 && i >= 3 && i <= 5 && !o.ownNotes ? 64 : 40 + i)),
       pattern_settings: { trig_mode: 'ONE', trig_quant: 'DIRECT', start_silent: 'AUTO', plays_free: false, oneshot_trk: false },
       raw_settings: {
         start_silent: 255, plays_free: !!o.perTrackFree, trig_mode: 0, trig_quant: 255, oneshot_trk: false,
@@ -167,6 +175,14 @@ async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
               w.__written.push(args.edit.part)
             }
             return null
+          }
+          case 'copy_pattern_data': {
+            if (o.copyFails) throw 'Bank A is no longer on the card'
+            const { level, track, steps } = args.what
+            const source = `${args.bankId}${args.pattern + 1}`
+            return level === 'steps'
+              ? { level, steps: steps.map((step: number) => ({ step, stored: `${source} ${track}/${step}` })) }
+              : { level, data: level === 'track' ? `${source} ${track}` : source }
           }
           case 'set_pattern_tempo_mode':
             tempoEnabled = args.enabled
@@ -394,7 +410,7 @@ test.describe('Patterns tab - pattern settings', () => {
         await expect(header(page).getByLabel('Swing T1')).toBeVisible()
       }
       const y = await middles()
-      expect(y, mode).toHaveLength(10)
+      expect(y, mode).toHaveLength(11)
       expect(Math.max(...y) - Math.min(...y), mode).toBeLessThan(5)
     }
   })
@@ -1225,7 +1241,7 @@ test.describe('Patterns tab - step editing', () => {
   })
 
   test('a click on a MIDI note opens the notes window, a drag still changes it', async ({ page }) => {
-    await openEditor(page)
+    await openEditor(page, { ownNotes: true })
     await page.locator('#patterns-track-select').selectOption('8')
     await stepCell(page, 0).click()
     const note = panel(page).getByRole('slider', { name: 'NOTE', exact: true })
@@ -1285,6 +1301,15 @@ test.describe('Patterns tab - step editing', () => {
     await note.hover()
     await note.getByRole('button', { name: 'Remove NOTE lock' }).click()
     await expect.poll(() => edits(page)).toEqual([{ kind: 'note', track: 8, steps: [0], value: null }])
+  })
+
+  test("a note trig shows the track's own extra notes with its NOTE", async ({ page }) => {
+    await openPatterns(page, { lockedSteps: true, ownNotes: true })
+    await page.locator('#patterns-track-select').selectOption('8')
+    await expect(stepCell(page, 0)).toHaveAttribute('title', /\nNotes: C5, D#3, E3, F3$/)
+    await expect(stepCell(page, 0).locator('.indicator-note')).toHaveText(['C5', 'D#3', 'E3', 'F3'])
+    await expect(stepCell(page, 1)).toHaveAttribute('title', /\nNotes: C3, D#1, E1, F1$/)
+    await expect(stepCell(page, 2)).toHaveAttribute('title', 'Step 3')
   })
 
   test('hovering a MIDI step names a note only where one plays', async ({ page }) => {
@@ -1548,7 +1573,7 @@ test.describe('Patterns tab - step editing', () => {
   })
 
   test('an extra note unlinked from NOTE keeps its pitch, a linked one its distance', async ({ page }) => {
-    await openEditor(page)
+    await openEditor(page, { ownNotes: true })
     await page.locator('#patterns-track-select').selectOption('8')
     await stepCell(page, 0).click()
     await panel(page).getByRole('slider', { name: 'NOTE', exact: true }).click()
@@ -1892,5 +1917,223 @@ test.describe('Patterns tab - step editing', () => {
     await dragUp(page, 'PTCH (Pitch)')
     await expect.poll(async () => (await edits(page)).length).toBe(1)
     await expect(value).toHaveText('-12.0')
+  })
+})
+
+test.describe('Patterns tab - copy, paste and clear', () => {
+  const card = (page: Page, n = 0) => page.locator('.pattern-card').nth(n)
+  const stepCell = (page: Page, step: number, n = 0) => card(page, n).locator('.pattern-step:not(.rec-step)').nth(step)
+  const menuButton = (page: Page, n = 0) => card(page, n).getByRole('button', { name: /^Copy, paste and clear/ })
+  const menu = (page: Page) => page.getByRole('menu')
+  const line = (page: Page, group: string | RegExp, name: string | RegExp) =>
+    menu(page).getByRole('group', { name: group, exact: true }).getByRole('menuitem', { name })
+  const edits = async (page: Page) => (await invokes(page)).filter((c) => c.cmd === 'edit_pattern').map((c) => c.args)
+  const copies = async (page: Page) => (await invokes(page)).filter((c) => c.cmd === 'copy_pattern_data').map((c) => c.args)
+  const showTrack = (page: Page, track: number) => page.locator('#patterns-track-select').selectOption(String(track))
+  const showPattern = (page: Page, pattern: number) => page.locator('#pattern-select-0').selectOption(String(pattern))
+
+  async function openEditor(page: Page, opts: MockOptions = {}) {
+    await openPatterns(page, { lockedSteps: true, ...opts })
+    await enterEditMode(page)
+    await clearInvokes(page)
+  }
+
+  test('a copied step goes on every selected step of another track', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 1).click()
+    await menuButton(page).click()
+    await expect(line(page, 'Step 2', 'Paste')).toBeDisabled()
+    await line(page, 'Step 2', 'Copy').click()
+    await expect(menu(page)).toHaveCount(0)
+    expect(await copies(page)).toEqual([{ path: '/test/project', bankId: 'A', pattern: 0, what: { level: 'steps', track: 0, steps: [1] } }])
+    expect(await edits(page)).toEqual([])
+
+    await showTrack(page, 2)
+    await stepCell(page, 4).click()
+    await stepCell(page, 8).click({ modifiers: ['ControlOrMeta'] })
+    await menuButton(page).click()
+    await line(page, 'Steps 5, 9', 'Paste 1 step from T1 of A01').click()
+    await expect.poll(() => edits(page)).toEqual([{
+      path: '/test/project', bankId: 'A', pattern: 0,
+      edit: { kind: 'paste_steps', track: 2, steps: [{ step: 4, stored: 'A1 0/1' }, { step: 8, stored: 'A1 0/1' }] },
+    }])
+  })
+
+  test('several steps go from the first selected one on, those past the end left out', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 0).click()
+    await stepCell(page, 3).click({ modifiers: ['Shift'] })
+    await page.keyboard.press('ControlOrMeta+c')
+    await expect.poll(() => copies(page)).toHaveLength(1)
+    await stepCell(page, 14).click({ button: 'right' })
+    await line(page, 'Step 15', 'Paste 4 steps from T1 of A01, 2 past the end').click()
+    await expect.poll(() => edits(page)).toMatchObject([
+      { edit: { kind: 'paste_steps', track: 0, steps: [{ step: 14, stored: 'A1 0/0' }, { step: 15, stored: 'A1 0/1' }] } },
+    ])
+  })
+
+  test('the keys copy, paste and clear the selected steps', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 0).click()
+    await page.keyboard.press('ControlOrMeta+c')
+    await stepCell(page, 5).click()
+    await page.keyboard.press('ControlOrMeta+v')
+    await expect.poll(() => edits(page)).toMatchObject([{ edit: { kind: 'paste_steps', steps: [{ step: 5, stored: 'A1 0/0' }] } }])
+    // Only the steps holding something are cleared; an empty one asks for nothing
+    await page.keyboard.press('Delete')
+    await stepCell(page, 0).click()
+    await stepCell(page, 3).click({ modifiers: ['Shift'] })
+    await page.keyboard.press('Delete')
+    await expect.poll(async () => (await edits(page)).slice(1).map((e) => e.edit))
+      .toEqual([{ kind: 'trigs', track: 0, steps: [0, 1, 3], brush: 'erase', place: false }])
+    await page.keyboard.press('Backspace')
+    await expect.poll(() => edits(page)).toHaveLength(3)
+  })
+
+  test('with several cards shown, the keys act on the one clicked last', async ({ page }) => {
+    await openEditor(page)
+    await page.locator('#patterns-track-select').selectOption({ index: 0 })
+    await expect(page.locator('.pattern-card')).toHaveCount(8)
+    await stepCell(page, 2, 3).click()
+    await page.keyboard.press('ControlOrMeta+c')
+    await expect.poll(() => copies(page)).toMatchObject([{ what: { level: 'steps', track: 3, steps: [2] } }])
+    await stepCell(page, 6, 5).click()
+    await page.keyboard.press('ControlOrMeta+v')
+    await expect.poll(() => edits(page)).toMatchObject([{ edit: { kind: 'paste_steps', track: 5, steps: [{ step: 6 }] } }])
+  })
+
+  test('the keys are left alone in a field, a dialog and an open menu', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 0).click()
+    const press = async () => {
+      for (const key of ['ControlOrMeta+c', 'ControlOrMeta+v', 'Delete', 'Backspace']) await page.keyboard.press(key)
+    }
+    await block(page).getByLabel('Tempo', { exact: true }).focus()
+    await press()
+    await page.keyboard.press('Escape')
+    await partSelect(page).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await press()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await menuButton(page).click()
+    await press()
+    expect(await copies(page)).toEqual([])
+    expect((await edits(page)).filter((e) => e.edit.kind !== 'tempo')).toEqual([])
+  })
+
+  test('a track goes on another track of its kind, in another pattern', async ({ page }) => {
+    await openEditor(page)
+    await showTrack(page, 8)
+    await menuButton(page).click()
+    await line(page, 'M1', 'Copy track').click()
+    expect(await copies(page)).toMatchObject([{ what: { level: 'track', track: 8 } }])
+
+    await showTrack(page, 0)
+    await menuButton(page).click()
+    const refused = line(page, 'T1', 'Paste track M1 of A01')
+    await expect(refused).toBeDisabled()
+    await expect(refused).toHaveAttribute('title', 'A MIDI track cannot go on an audio track')
+    await page.keyboard.press('Escape')
+
+    await showTrack(page, 10)
+    await showPattern(page, 4)
+    await menuButton(page).click()
+    await line(page, 'M3', 'Paste track M1 of A01').click()
+    await expect.poll(() => edits(page)).toEqual([{
+      path: '/test/project', bankId: 'A', pattern: 4,
+      edit: { kind: 'paste_track', track: 10, data: 'A1 8', from: 'M1 of A01' },
+    }])
+  })
+
+  test('a pattern goes on another one, from any of its tracks', async ({ page }) => {
+    await openEditor(page)
+    await menuButton(page).click()
+    await line(page, 'Pattern 1', 'Copy pattern').click()
+    expect(await copies(page)).toMatchObject([{ what: { level: 'pattern' } }])
+    await showTrack(page, 9)
+    await showPattern(page, 6)
+    await menuButton(page).click()
+    await line(page, 'Pattern 7', 'Paste pattern A01').click()
+    await expect.poll(() => edits(page)).toEqual([{
+      path: '/test/project', bankId: 'A', pattern: 6, edit: { kind: 'paste_pattern', data: 'A1', from: 'A01' },
+    }])
+  })
+
+  test('Clear takes the trigs of the track or of the whole pattern, when there are any', async ({ page }) => {
+    await openEditor(page, { emptyTrack: 2 })
+    await menuButton(page).click()
+    await line(page, 'T1', 'Clear track').click()
+    await menuButton(page).click()
+    await line(page, 'Pattern 1', 'Clear pattern').click()
+    await expect.poll(async () => (await edits(page)).map((e) => e.edit)).toEqual([{ kind: 'clear_track', track: 0 }, { kind: 'clear_pattern' }])
+    // T3 holds nothing, its pattern does
+    await showTrack(page, 2)
+    await menuButton(page).click()
+    await expect(line(page, 'T3', 'Clear track')).toBeDisabled()
+    await expect(line(page, 'T3', 'Clear track')).toHaveAttribute('title', 'No trig to clear')
+    await expect(line(page, 'Pattern 1', 'Clear pattern')).toBeEnabled()
+  })
+
+  test('View mode copies and changes nothing', async ({ page }) => {
+    await openPatterns(page, { lockedSteps: true })
+    await clearInvokes(page)
+    await stepCell(page, 0).click()
+    await page.keyboard.press('ControlOrMeta+c')
+    await expect.poll(() => copies(page)).toHaveLength(1)
+    await page.keyboard.press('ControlOrMeta+v')
+    await page.keyboard.press('Delete')
+    await menuButton(page).click()
+    for (const [group, noun] of [['Step 1', ''], ['T1', ' track'], ['Pattern 1', ' pattern']]) {
+      await expect(line(page, group, `Copy${noun}`)).toBeEnabled()
+      for (const name of [/^Paste/, `Clear${noun}`]) {
+        await expect(line(page, group, name)).toBeDisabled()
+        await expect(line(page, group, name)).toHaveAttribute('title', 'Edit mode only')
+      }
+    }
+    expect(await edits(page)).toEqual([])
+  })
+
+  test('with no step selected, the step lines wait for one', async ({ page }) => {
+    await openEditor(page)
+    await menuButton(page).click()
+    for (const name of ['Copy', 'Paste', 'Clear']) await expect(line(page, 'No step selected', name)).toBeDisabled()
+    // Escape closes the menu, and leaves the project open
+    await page.keyboard.press('Escape')
+    await expect(menu(page)).toHaveCount(0)
+    await expect(card(page)).toBeVisible()
+  })
+
+  test('a right-click selects the step under it, unless it is already selected', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 0).click()
+    await stepCell(page, 2).click({ modifiers: ['Shift'] })
+    await stepCell(page, 1).click({ button: 'right' })
+    await expect(line(page, 'Steps 1-3', 'Copy')).toBeEnabled()
+    await page.keyboard.press('Escape')
+    await stepCell(page, 6).click({ button: 'right' })
+    await expect(line(page, 'Step 7', 'Copy')).toBeEnabled()
+    await expect(card(page).locator('.pattern-step.selected:not(.rec-step)')).toHaveCount(1)
+  })
+
+  test('a paste brings the recorder trigs it holds in sight', async ({ page }) => {
+    await openEditor(page, { recTrigs: { 9: ['INAB'] } })
+    await stepCell(page, 9).click()
+    await page.keyboard.press('ControlOrMeta+c')
+    await page.locator('.tri-toggle-option', { hasText: /^Track$/i }).click()
+    await expect(card(page).locator('.rec-step')).toHaveCount(0)
+    await stepCell(page, 5).click()
+    await page.keyboard.press('ControlOrMeta+v')
+    await expect(card(page).locator('.rec-step').first()).toBeVisible()
+  })
+
+  test('a copy that cannot be read says so and holds nothing', async ({ page }) => {
+    await openEditor(page, { copyFails: true })
+    await stepCell(page, 0).click()
+    await page.keyboard.press('ControlOrMeta+c')
+    await expect(page.getByText('Bank A is no longer on the card')).toBeVisible()
+    await menuButton(page).click()
+    await expect(line(page, 'Step 1', 'Paste')).toBeDisabled()
+    await expect(line(page, 'Step 1', 'Paste')).toHaveAttribute('title', 'No steps copied')
   })
 })

@@ -1,4 +1,5 @@
 import type { Pattern } from '../context/ProjectsContext'
+import type { StepData } from './patternClipboard'
 import type { Brush } from './trigBrushes'
 
 /** Mirrors the Rust PatternEdit enum (serde tag "kind", snake_case). Tracks 0-7 audio, 8-15 MIDI. */
@@ -35,6 +36,13 @@ export type PatternEdit =
   | { kind: 'trig_count'; track: number; steps: number[]; count: number }
   /** In 1/384 of a step, -23 to +23 */
   | { kind: 'micro_timing'; track: number; steps: number[]; offset: number }
+  /** Copied steps, each onto its own `step`; the bank's data, unread here (patternClipboard.ts) */
+  | { kind: 'paste_steps'; track: number; steps: StepData[] }
+  /** `from` names the copy in the Undo list */
+  | { kind: 'paste_track'; track: number; data: unknown; from: string }
+  | { kind: 'paste_pattern'; data: unknown; from: string }
+  | { kind: 'clear_track'; track: number }
+  | { kind: 'clear_pattern' }
 
 /** Index = stored code. */
 export const SPEED_LABELS = ['2x', '3/2x', '1x', '3/4x', '1/2x', '1/4x', '1/8x']
