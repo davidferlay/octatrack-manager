@@ -396,6 +396,16 @@ describe('AudioFileTable', () => {
     expect(screen.queryByText('snare.wav')).not.toBeInTheDocument()
   })
 
+  it('marks a file the Octatrack refuses, and says it may be its channels', async () => {
+    invokeMock.mockResolvedValue([
+      { path: '/AUDIO/kick.wav', compatibility: 'incompatible' },
+      { path: '/AUDIO/snare.wav', compatibility: 'compatible' },
+    ])
+    renderTable({ poolRoot: '/AUDIO' })
+    const badge = await screen.findByTitle('Incompatible bit depth, or more than two channels')
+    expect(badge.closest('tr')).toHaveTextContent('kick.wav')
+  })
+
   it('filters rows via the Compat dropdown, matching the Sample Slots table categories', async () => {
     invokeMock.mockResolvedValue([
       { path: '/AUDIO/kick.wav', compatibility: 'compatible' },

@@ -554,6 +554,12 @@ describe('PatternSettingsBlock', () => {
     }
   })
 
+  it('a Part number past 4, from a damaged bank, is shown as stored', () => {
+    const { view } = setup(makePattern({ part: 6 }), { edit: false })
+    expect(screen.getByText('→ Part 7').closest('[title]')).toHaveAttribute('title', expect.stringContaining('Part 7'))
+    view.unmount()
+  })
+
   it('a track the pattern does not hold has no settings', () => {
     const { container } = render(<TrackSettings pattern={makePattern()} track={3} isEditMode onEdit={vi.fn()} />)
     expect(container).toBeEmptyDOMElement()

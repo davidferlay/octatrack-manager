@@ -94,6 +94,8 @@ describe('NotesModal', () => {
 
   it("NOTE's link sets them all at once", async () => {
     const { user } = setup()
+    expect(link('NOTE').title).toMatch(/^The extra notes follow NOTE when it moves: click to keep their pitch/)
+    expect(link('NOT2').title).toMatch(/^NOT2 follows NOTE when it moves: click to keep its pitch/)
     await user.click(link('NOTE'))
     expect(links()).toEqual(['false', 'false', 'false', 'false'])
     slide('NOTE', 58)
@@ -172,6 +174,15 @@ describe('NotesModal', () => {
     const high = setup([trig(0, { note: 120 })])
     for (const n of ['NOT2', 'NOT3', 'NOT4']) await high.user.click(toggle(n))
     expect(read()).toEqual(['on C9', 'on G8-5', 'on E8-8', 'on C8-12'])
+    high.unmount()
+    // As long as the octave above is there: up to G8
+    const last = setup([trig(0, { note: 115 })])
+    await last.user.click(toggle('NOT4'))
+    expect(read()[3]).toBe('on G9+12')
+    last.unmount()
+    const past = setup([trig(0, { note: 116 })])
+    await past.user.click(toggle('NOT4'))
+    expect(read()[3]).toBe('on G#7-12')
   })
 
   it("NOTE off plays the track's note, and the slider locks it", async () => {
@@ -183,6 +194,12 @@ describe('NotesModal', () => {
     expect(onApply).toHaveBeenLastCalledWith([[0, null]])
     slide('NOTE', 50)
     expect(read()[0]).toBe('on D3')
+  })
+
+  it("the track's own NOTE is lit under a chord that locks the extra notes alone", () => {
+    setup([trig(0, { not2: 68, not3: 71, not4: 76 })])
+    expect(read()).toEqual(['off C3default', 'on E3+4', 'on G3+7', 'on C4+12'])
+    expect(lit()).toEqual(['C3', 'E3', 'G3', 'C4'])
   })
 
   it("an extra note of the track's own shows, and is silenced by a lock at 0", async () => {
@@ -233,6 +250,11 @@ describe('NotesModal', () => {
     setup([trig(0, { note: 60, not2: 76, not3: 52 })])
     slide('NOTE', 120)
     expect(read()[1]).toBe('on > G9+12')
+    // One past the end
+    slide('NOTE', 116)
+    expect(read()[1]).toBe('on > G9+12')
+    slide('NOTE', 115)
+    expect(read()[1]).toBe('on G9+12')
     slide('NOTE', 5)
     expect(read()[2]).toBe('on < C-1-12')
     expect(lit()).toEqual(['F-1', 'F0'])

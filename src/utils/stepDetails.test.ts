@@ -217,6 +217,8 @@ describe('getStepNotes', () => {
     own[0] = 120
     const high = midiTrack({ default_note: 120, part_values: own })
     expect(getStepNotes(step(0, { trigger: true, notes: [127], midi_plocks: midiLocks({ midi: { not2: 84 } }) }), high)).toEqual([120, 127])
+    const low = midiTrack({ default_note: 5, part_values: own })
+    expect(getStepNotes(step(0, { trigger: true, notes: [0], midi_plocks: midiLocks({ midi: { not2: 52 } }) }), low)).toEqual([5, 0])
   })
 
   it('audio tracks and MIDI tracks with no known default have none of their own', () => {

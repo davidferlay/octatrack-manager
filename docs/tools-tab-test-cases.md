@@ -89,6 +89,7 @@
 | SM36 OK | Copy Tracks | Custom LFO copied | Copy a track whose LFO design mixes smooth and stepped steps, then open the destination track's LFO design window | The 16 values and each step's smooth or stepped setting match the source |
 | SM37 | Copy Tracks | Recorder setup copied | Copy track with recorder configuration | Recorder source and settings match source |
 | SM37b OK | Copy Tracks | Multi-select dest Parts | Copy T1 → T3, select dest Parts 1 and 3 | T3 params copied to both Part 1 and Part 3 in destination |
+| SM109 | Copy Tracks | The bank still loads on the device | In Bank A, Both mode, copy T1 → T3 then M2 → M5, load the project on the Octatrack | No PARSE ERROR; T3 and M5 play the copied trigs, on their own track |
 | **Copy Sample Slots** | | | | |
 | SM38 OK | Copy Sample Slots | Copy single slot | Copy slot 1 → slot 2 (diff project) | Slot data matches source; dest slot_id = 2 (not source's 1) |
 | SM39 OK | Copy Sample Slots | Copy slot range | Copy slots 1-10 → slots 50-59 | All 10 slot assignments copied; each dest slot_id matches its position |

@@ -50,12 +50,20 @@ describe('TrigBrushPalette', () => {
   })
 
   it('a place kept wrong leaves the palette at the right', () => {
-    for (const kept of ['{', '{"x":7,"y":0}', 'null', '{"x":null,"y":0.5}']) {
+    for (const kept of ['{', '{"x":1.5,"y":0}', '{"x":0,"y":-0.1}', 'null', '{"x":null,"y":0.5}']) {
       localStorage.setItem('otm.patterns.brushPlace', kept)
       const { unmount } = setup()
       expect(screen.getByRole('toolbar').style.left, kept).toBe('100%')
       unmount()
     }
+    localStorage.clear()
+  })
+
+  it('a place kept at the very edge is taken back', () => {
+    localStorage.setItem('otm.patterns.brushPlace', '{"x":0,"y":1}')
+    setup()
+    const { left, top } = screen.getByRole('toolbar').style
+    expect([left, top]).toEqual(['0%', '100%'])
     localStorage.clear()
   })
 
@@ -83,12 +91,15 @@ describe('TrigBrushPalette', () => {
       localStorage.clear()
     })
 
-    /** A 100 x 200 palette in a 1100 x 1200 area: 1000 px of room each way, at the right and halfway down */
+    /**
+     * A 100 x 200 palette in a 1100 x 1200 area that starts 40 px in and 30 px down: 1000 px of
+     * room each way, at the right and halfway down
+     */
     function floating() {
       vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100)
       vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(200)
       vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-        return this.className === 'trig-brush-area' ? new DOMRect(0, 0, 1100, 1200) : new DOMRect(1000, 500, 100, 200)
+        return this.className === 'trig-brush-area' ? new DOMRect(40, 30, 1100, 1200) : new DOMRect(1040, 530, 100, 200)
       })
       // jsdom has no pointer capture
       HTMLElement.prototype.setPointerCapture = vi.fn()
@@ -101,8 +112,8 @@ describe('TrigBrushPalette', () => {
       const { unmount, handle, at } = floating()
       expect(at()).toEqual(['100%', '50%'])
       // Grabbed 10 px in and 5 px down
-      fireEvent.pointerDown(handle, { button: 0, clientX: 1010, clientY: 505 })
-      fireEvent.pointerMove(handle, { clientX: 260, clientY: 105 })
+      fireEvent.pointerDown(handle, { button: 0, clientX: 1050, clientY: 535 })
+      fireEvent.pointerMove(handle, { clientX: 300, clientY: 135 })
       expect(at()).toEqual(['25%', '10%'])
       expect(localStorage.getItem(PLACE)).toBeNull()
       fireEvent.lostPointerCapture(handle)
@@ -117,9 +128,18 @@ describe('TrigBrushPalette', () => {
 
     it('stays in the window however far the pointer goes', () => {
       const { handle, at } = floating()
-      fireEvent.pointerDown(handle, { button: 0, clientX: 1000, clientY: 500 })
+      fireEvent.pointerDown(handle, { button: 0, clientX: 1040, clientY: 530 })
       fireEvent.pointerMove(handle, { clientX: -500, clientY: 9000 })
       expect(at()).toEqual(['0%', '100%'])
+    })
+
+    it('a window with no room to spare holds it at the top left', () => {
+      const { handle, at } = floating()
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(1100)
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(1300)
+      fireEvent.pointerDown(handle, { button: 0, clientX: 1040, clientY: 530 })
+      fireEvent.pointerMove(handle, { clientX: 900, clientY: 900 })
+      expect(at()).toEqual(['0%', '0%'])
     })
 
     it('only the main button takes it, and a pointer passing over moves nothing', () => {

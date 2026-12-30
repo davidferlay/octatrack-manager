@@ -153,6 +153,22 @@ describe('MIDI tracks', () => {
     expect(arp.options).toHaveLength(16)
   })
 
+  /** What a project made by the device holds on every MIDI track, and where each knob stops */
+  it.each([
+    ['midi_notes', { note: [0, 127, 48], vel: [0, 127, 100], len: [0, 127, 6], not2: [0, 127, 64], not3: [0, 127, 64], not4: [0, 127, 64],
+      chan: [0, 16, 0], bank: [0, 128, 128], prog: [0, 128, 128], sbnk: [0, 128, 128] }],
+    ['midi_arps', { tran: [0, 127, 64], leg: [0, 1, 0], mode: [0, 6, 0], spd: [0, 95, 5], rnge: [0, 7, 0], nlen: [0, 127, 6], len: [0, 15, 7], key: [0, 24, 0] }],
+    ['midi_ctrl1s', { pb: [0, 127, 64], at: [0, 127, 0], cc1: [0, 127, 127], cc2: [0, 127, 0], cc3: [0, 127, 0], cc4: [0, 127, 64],
+      cc1_num: [0, 127, 7], cc2_num: [0, 127, 1], cc3_num: [0, 127, 2], cc4_num: [0, 127, 10],
+      pb_on: [0, 1, 0], at_on: [0, 1, 0], cc1_on: [0, 1, 0], cc2_on: [0, 1, 0], cc3_on: [0, 1, 0], cc4_on: [0, 1, 0] }],
+    ['midi_ctrl2s', Object.fromEntries([5, 6, 7, 8, 9, 10].flatMap(n => [
+      [`cc${n}`, [0, 127, 0]], [`cc${n}_num`, [0, 127, 66 + n]], [`cc${n}_on`, [0, 1, 0]],
+    ]))],
+  ])('holds the ends and the new-project value of every %s field', (section, fields) => {
+    const specs = Object.keys(fields).map(f => [f, fieldSpec(`${section}.${f}`)!] as const)
+    expect(Object.fromEntries(specs.map(([f, s]) => [f, [s.min, s.max, s.default]]))).toEqual(fields)
+  })
+
   it('names the arpeggiator settings the device names', () => {
     expect(fieldSpec('midi_arps.mode')!.options?.map(o => o.label))
       .toEqual(['OFF', 'TRUE', 'UP', 'DOWN', 'CYCL', 'SHFL', 'RND'])
@@ -458,6 +474,18 @@ describe('the effect parameters', () => {
     }
     // The chorus' feedback is not one of them
     expect(formatSpecValue(64, fx(18, 'FB'))).toBe('64')
+  })
+
+  it('runs every other knob the whole way, 0 to 127, but the comb filter PTCH', () => {
+    for (const { value: type } of FX_TYPES.filter(t => t.value !== 0)) {
+      for (const name of [...getFxMainLabels(type), ...getFxSetupLabels(type)]) {
+        // The filter has a Q on each page, one of them a list
+        if (!name || (type === 4 && name === 'Q')) continue
+        const spec = fx(type, name)
+        if (spec.widget === 'selector' || spec.widget === 'toggle') continue
+        expect([spec.min, spec.max], `${type} ${name}`).toEqual(type === 19 && name === 'PTCH' ? [0, 107] : [0, 127])
+      }
+    }
   })
 
   it('reads the comb filter PTCH as a note', () => {

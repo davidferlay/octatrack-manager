@@ -3180,7 +3180,12 @@ mod tests {
     #[test]
     fn a_cleared_track_loses_its_trigs_and_keeps_its_settings() {
         for track in [0u8, 8] {
-            let (before, after, diff) = edited_with(filled, 0, PatternEdit::ClearTrack { track });
+            let seed = |bank: &mut BankFile| {
+                filled(bank);
+                // Bytes nobody has named yet
+                bank.patterns.0[0].midi_track_trigs.0[0].trig_masks.unknown = [7; 8];
+            };
+            let (before, after, diff) = edited_with(seed, 0, PatternEdit::ClearTrack { track });
             let block = track_block(&after, 0, track);
             for m in masks_at(track) {
                 assert_eq!(after[block + m..block + m + 8], [0; 8], "{m}");
@@ -3196,7 +3201,7 @@ mod tests {
             let kept = |i: usize| {
                 let at = i - block;
                 // What lies between the masks and the lock records
-                (if track < 8 { 89..98 } else { 49..57 }).contains(&at)
+                (if track < 8 { 89..98 } else { 41..57 }).contains(&at)
             };
             assert!(diff.iter().all(|&i| i > block && !kept(i)), "{diff:?}");
             // The neighbour is left alone

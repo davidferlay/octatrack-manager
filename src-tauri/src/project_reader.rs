@@ -11079,7 +11079,9 @@ pub(crate) mod tests {
         #[test]
         fn slice_count_requires_slic_setting_and_sliced_sample() {
             let project = TestProject::with_modified_bank(0, |bank| {
-                let part = &mut bank.parts.unsaved.0[0];
+                // The Part the pattern plays, not Part 1
+                bank.patterns.0[0].part_assignment = 3;
+                let part = &mut bank.parts.unsaved.0[3];
                 // track 1: flex machine on a sliced slot with SLIC on
                 part.audio_track_machine_types[0] = 1;
                 part.audio_track_machine_slots[0].flex_slot_id = 2;
@@ -11155,11 +11157,11 @@ pub(crate) mod tests {
         #[test]
         fn a_track_names_the_machine_and_effects_of_the_linked_part() {
             let project = TestProject::with_modified_bank(0, |bank| {
-                bank.patterns.0[0].part_assignment = 2;
+                bank.patterns.0[0].part_assignment = 3;
                 bank.parts.unsaved.0[0].audio_track_machine_types[0] = 1; // Part 1: Flex
-                bank.parts.unsaved.0[2].audio_track_machine_types[0] = 2; // Part 3: Thru
-                bank.parts.unsaved.0[2].audio_track_fx1[0] = 4;
-                bank.parts.unsaved.0[2].audio_track_fx2[0] = 8;
+                bank.parts.unsaved.0[3].audio_track_machine_types[0] = 2; // Part 4: Thru
+                bank.parts.unsaved.0[3].audio_track_fx1[0] = 4;
+                bank.parts.unsaved.0[3].audio_track_fx2[0] = 8;
             });
             let t1 = track_steps(&project, 0);
             assert_eq!(t1.machine_type.as_deref(), Some("Thru"));
@@ -11176,11 +11178,11 @@ pub(crate) mod tests {
         #[test]
         fn a_midi_default_note_comes_from_the_linked_part() {
             let project = TestProject::with_modified_bank(0, |bank| {
-                bank.patterns.0[0].part_assignment = 2;
+                bank.patterns.0[0].part_assignment = 3;
                 bank.parts.unsaved.0[0].midi_track_params_values[0]
                     .midi
                     .note = 48;
-                bank.parts.unsaved.0[2].midi_track_params_values[0]
+                bank.parts.unsaved.0[3].midi_track_params_values[0]
                     .midi
                     .note = 60;
                 let m1 = &mut bank.patterns.0[0].midi_track_trigs.0[0];
@@ -11677,18 +11679,23 @@ pub(crate) mod tests {
         #[test]
         fn lock_pool_follows_track_machine_type() {
             // Same lock byte, but on a static-machine track it references the
-            // static pool.
-            let project = TestProject::with_modified_bank(0, |bank| {
-                bank.parts.unsaved.0[0].audio_track_machine_types[0] = 0; // static
-                let pattern = &mut bank.patterns.0[0];
-                pattern.scale.master_len = 16;
-                pattern.audio_track_trigs.0[0].plocks.0[0].flex_slot_id = 7;
-            });
+            // static pool. The machine is the one of the pattern's own Part.
+            for linked in 0..4usize {
+                let project = TestProject::with_modified_bank(0, |bank| {
+                    for (i, part) in bank.parts.unsaved.0.iter_mut().enumerate() {
+                        part.audio_track_machine_types[0] = u8::from(i != linked);
+                    }
+                    let pattern = &mut bank.patterns.0[0];
+                    pattern.part_assignment = linked as u8;
+                    pattern.scale.master_len = 16;
+                    pattern.audio_track_trigs.0[0].plocks.0[0].flex_slot_id = 7;
+                });
 
-            let usage = compute_sample_usage(&project.path).unwrap();
-            let static_locks = usage.static_usage[7].iter().filter(|e| e.kind == "lock");
-            assert_eq!(static_locks.count(), 1);
-            assert!(usage.flex_usage[7].iter().all(|e| e.kind != "lock"));
+                let usage = compute_sample_usage(&project.path).unwrap();
+                let static_locks = usage.static_usage[7].iter().filter(|e| e.kind == "lock");
+                assert_eq!(static_locks.count(), 1, "Part {}", linked + 1);
+                assert!(usage.flex_usage[7].iter().all(|e| e.kind != "lock"));
+            }
         }
     }
 
@@ -22886,6 +22893,69 @@ pub(crate) mod tests {
             assert_eq!((fxs[2].fx1_setup5, fxs[2].fx2_setup1), (127, 2));
         }
 
+        /// The last value of every SETUP position of every effect that has a list there,
+        /// read off the screen of OS 1.40C with the knob turned past its end.
+        #[test]
+        fn test_save_parts_data_stops_each_effect_setting_at_its_last_value() {
+            let project = TestProject::new();
+            for (fx_type, name, last) in [
+                (0, "NONE", [127; 6]),
+                (4, "FILTER", [1, 1, 1, 1, 3, 127]),
+                (5, "SPATIALIZER", [127, 3, 127, 1, 127, 127]),
+                (8, "DELAY", [1, 1, 127, 1, 1, 1]),
+                (12, "EQ", [2, 127, 127, 2, 127, 127]),
+                (13, "DJ EQ", [127; 6]),
+                (16, "PHASER", [127, 4, 127, 127, 127, 127]),
+                (17, "FLANGER", [127; 6]),
+                (18, "CHORUS", [4, 127, 127, 127, 127, 127]),
+                (19, "COMB FILTER", [127; 6]),
+                (20, "PLATE REVERB", [127, 127, 127, 127, 127, 1]),
+                (21, "SPRING REVERB", [2, 127, 127, 127, 127, 127]),
+                (22, "DARK REVERB", [127, 127, 127, 127, 127, 1]),
+                (24, "COMPRESSOR", [127; 6]),
+                (28, "LO-FI", [127; 6]),
+            ] {
+                let mut part = read_parts_data(&project.path, "A").unwrap().parts.remove(0);
+                let fx = &mut part.fxs[3];
+                (fx.fx1_type, fx.fx2_type) = (fx_type, fx_type);
+                for v in [
+                    &mut fx.fx1_setup1,
+                    &mut fx.fx1_setup2,
+                    &mut fx.fx1_setup3,
+                    &mut fx.fx1_setup4,
+                    &mut fx.fx1_setup5,
+                    &mut fx.fx1_setup6,
+                    &mut fx.fx2_setup1,
+                    &mut fx.fx2_setup2,
+                    &mut fx.fx2_setup3,
+                    &mut fx.fx2_setup4,
+                    &mut fx.fx2_setup5,
+                    &mut fx.fx2_setup6,
+                ] {
+                    *v = 127;
+                }
+                save_parts_data(&project.path, "A", vec![part]).unwrap();
+                let fx = &read_parts_data(&project.path, "A").unwrap().parts[0].fxs[3];
+                let one = [
+                    fx.fx1_setup1,
+                    fx.fx1_setup2,
+                    fx.fx1_setup3,
+                    fx.fx1_setup4,
+                    fx.fx1_setup5,
+                    fx.fx1_setup6,
+                ];
+                let two = [
+                    fx.fx2_setup1,
+                    fx.fx2_setup2,
+                    fx.fx2_setup3,
+                    fx.fx2_setup4,
+                    fx.fx2_setup5,
+                    fx.fx2_setup6,
+                ];
+                assert_eq!((one, two), (last, last), "{name}");
+            }
+        }
+
         /// A MIDI track's own settings are short lists too, and the arpeggiator's
         /// are the ones most easily sent out of range.
         #[test]
@@ -27209,6 +27279,10 @@ pub(crate) mod tests {
                 shown
             );
         }
+        // One that fills its page takes no other
+        assert_eq!(whole_flex_pages(FLEX_PAGE_BYTES), FLEX_PAGE_BYTES);
+        assert_eq!(whole_flex_pages(FLEX_PAGE_BYTES + 1), 2 * FLEX_PAGE_BYTES);
+        assert_eq!(whole_flex_pages(0), 0);
     }
 
     // ============================================================================
@@ -27399,8 +27473,8 @@ pub(crate) mod tests {
         buf.extend_from_slice(&channels.to_be_bytes());
         buf.extend_from_slice(&num_frames.to_be_bytes());
         buf.extend_from_slice(&bits.to_be_bytes());
-        // 80-bit extended float for 44100 Hz: 0x400D AC44 0000 0000 0000
-        buf.extend_from_slice(&[0x40, 0x0D, 0xAC, 0x44, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+        // 80-bit extended float for 44100 Hz: 0x400E AC44 0000 0000 0000
+        buf.extend_from_slice(&[0x40, 0x0E, 0xAC, 0x44, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
         // SSND chunk
         buf.extend_from_slice(b"SSND");
         buf.extend_from_slice(&ssnd_data_size.to_be_bytes());
@@ -27538,7 +27612,7 @@ pub(crate) mod tests {
             "odd.wav",
             &[
                 (b"JUNK", &[b'x'; 27]),
-                (b"fmt ", &fmt_chunk(1, 2, 44100, 16)),
+                (b"fmt ", &[&fmt_chunk(1, 2, 44100, 16)[..], b"z"].concat()),
                 (b"bext", &[b'y'; 603]),
                 (b"data", &[0; 400]),
             ],
@@ -27579,6 +27653,22 @@ pub(crate) mod tests {
             assert_eq!(inspect_audio_file(&wav).compatibility, verdict, "tag {sub}");
         }
 
+        // Float is refused by the Octatrack, whichever way its header is read
+        let float = fmt_chunk(3, 1, 44100, 32);
+        for odd in [&b"odd"[..], b"even"] {
+            let wav = write_wav_chunks(
+                dir.path(),
+                "float.wav",
+                &[(b"LIST", odd), (b"fmt ", &float), (b"data", &[0; 60])],
+            );
+            let (spec, frames) = wav_spec(&wav).unwrap();
+            assert_eq!(
+                (spec.sample_format, frames),
+                (hound::SampleFormat::Float, 15)
+            );
+            assert_eq!(inspect_audio_file(&wav).compatibility, "incompatible");
+        }
+
         // u-law: the Octatrack answers ERR, and so must we not call it compatible
         let ulaw = write_wav_chunks(
             dir.path(),
@@ -27588,16 +27678,47 @@ pub(crate) mod tests {
         assert_eq!(inspect_audio_file(&ulaw).compatibility, "unknown");
     }
 
+    /// The Octatrack reads a project file one byte a character, all 256 of them.
+    #[test]
+    fn test_project_text_is_latin_1_both_ways() {
+        let bytes: Vec<u8> = (0..=255).collect();
+        let text = decode_project_text(&bytes);
+        assert_eq!(text.chars().count(), 256);
+        // Letters that another Western code page, Windows-1258, turns into accents of their own
+        assert_eq!(decode_project_text(&[0xEC, 0xF2, 0xFE]), "ìòþ");
+        assert_eq!(encode_project_text(&text).unwrap(), bytes);
+    }
+
+    /// The message names the line at fault, not the whole file.
+    #[test]
+    fn test_project_text_refuses_letters_the_device_has_not() {
+        let error = encode_project_text(
+            "[SAMPLE]\r\nPATH=../AUDIO/été.wav\r\nPATH=../AUDIO/кик.wav\r\n[/SAMPLE]\r\n",
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("'к' in \"PATH=../AUDIO/кик.wav\""),
+            "{error}"
+        );
+        assert!(!error.contains("été"), "{error}");
+        // The euro sign has a byte in other Western code pages, not in Latin-1
+        assert!(encode_project_text("5€").is_err());
+    }
+
     /// The Octatrack takes mono and stereo only: its browser shows ERR for more channels.
     #[test]
     fn test_more_than_two_channels_is_incompatible() {
         let dir = TempDir::new().unwrap();
-        let quad = write_minimal_wav(dir.path(), "quad.wav", 4, 44100, 16, 100);
-        assert_eq!(inspect_audio_file(&quad).compatibility, "incompatible");
+        for (channels, compatibility) in
+            [(2, "compatible"), (3, "incompatible"), (4, "incompatible")]
+        {
+            let wav = write_minimal_wav(dir.path(), "many.wav", channels, 44100, 16, 100);
+            assert_eq!(inspect_audio_file(&wav).compatibility, compatibility);
+            let aiff = write_minimal_aiff(dir.path(), "many.aiff", b"AIFF", channels, 100, 16);
+            assert_eq!(inspect_audio_file(&aiff).compatibility, compatibility);
+        }
         let quad = write_minimal_wav(dir.path(), "quad48.wav", 4, 48000, 24, 100);
         assert_eq!(inspect_audio_file(&quad).compatibility, "incompatible");
-        let aiff = write_minimal_aiff(dir.path(), "quad.aiff", b"AIFF", 4, 100, 16);
-        assert_eq!(inspect_audio_file(&aiff).compatibility, "incompatible");
     }
 
     /// Sizes read in the Octatrack's file browser for 1.5 s of mono: 0.06 MB in 8 bit, 0.12 in
@@ -29139,6 +29260,10 @@ pub(crate) mod tests {
                 wav(&path, rate, frames);
                 assert_eq!(compute_assign_timing(&path), Some(expected), "{name}");
             }
+            // Nothing to time in a file without audio
+            let empty = dir.path().join("empty.wav");
+            wav(&empty, 44100, 0);
+            assert_eq!(compute_assign_timing(&empty), None);
         }
 
         #[test]
@@ -29649,13 +29774,9 @@ pub(crate) mod tests {
             assert_eq!(sample_block(&dest, "STATIC", 1), used);
             assert_eq!(trim_end(), (100_000, 3));
 
-            // Everything picked: the source's own trim, as before
-            copy(
-                true,
-                crate::project_reader::SLOT_ATTRIBUTES
-                    .map(String::from)
-                    .to_vec(),
-            );
+            // Everything picked, by the names the Tools tab sends: the source's own trim, as before
+            let all = "gain bpm timestretch loop trig_quant trim loop_point slices";
+            copy(true, all.split(' ').map(String::from).collect());
             assert_eq!(trim_end(), (90_000, 3));
             assert!(sample_block(&dest, "STATIC", 1).contains("TRIM_BARSx100=400\r"));
         }
@@ -31154,10 +31275,10 @@ pub(crate) mod tests {
         }
 
         #[test]
-        fn test_preserves_windows_1258_bytes_outside_settings() {
+        fn test_preserves_accents_outside_settings() {
             // Sample paths may hold accents, one Latin-1 byte each; they must
             // survive the decode/encode round-trip untouched.
-            let content = "[SETTINGS]\r\nLOAD_24BIT_FLEX=0\r\n[/SETTINGS]\r\n\r\n[SAMPLE]\r\nTYPE=FLEX\r\nSLOT=001\r\nPATH=../AUDIO/télé çà.wav\r\n[/SAMPLE]\r\n";
+            let content = "[SETTINGS]\r\nLOAD_24BIT_FLEX=0\r\n[/SETTINGS]\r\n\r\n[SAMPLE]\r\nTYPE=FLEX\r\nSLOT=001\r\nPATH=../AUDIO/télé çà ìò.wav\r\n[/SAMPLE]\r\n";
             let dir = write_project(content);
             let before = fs::read(dir.path().join("project.work")).unwrap();
             apply(&dir, &[("LOAD_24BIT_FLEX", "1".to_string())]).unwrap();
@@ -31172,7 +31293,7 @@ pub(crate) mod tests {
                 .map(|(i, _)| i)
                 .collect();
             assert_eq!(diffs.len(), 1, "exactly one byte should differ");
-            assert!(read_project(&dir).contains("PATH=../AUDIO/télé çà.wav"));
+            assert!(read_project(&dir).contains("PATH=../AUDIO/télé çà ìò.wav"));
         }
     }
 }

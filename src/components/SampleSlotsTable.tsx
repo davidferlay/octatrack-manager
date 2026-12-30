@@ -517,7 +517,8 @@ export function SampleSlotsTable({ slots, slotPrefix, tableType, projectPath, pr
       let skippedNoSlot = 0;
       let blockedRam = 0;
 
-      if (filePaths.length === 1) {
+      // Several files never replace a sample, even when only one of them can be read
+      if (filePaths.length === 1 && droppedPaths.length === 1) {
         const f = filePaths[0];
         // Replacing a filled slot frees its current sample, so use the net delta.
         const delta = flexBytes(checks[f]) - flexBytes(targetSlot);

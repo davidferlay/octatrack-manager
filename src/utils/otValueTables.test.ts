@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { AMP_HOLD, RETRIG_COUNT, RETRIG_TIME, PICKUP_GAIN, RECORD_FADE } from './otValueTables'
+import { AMP_HOLD, NOTE_LENGTH, RETRIG_COUNT, RETRIG_TIME, PICKUP_GAIN, RECORD_FADE } from './otValueTables'
 
 /**
  * These tables are generated from the device's own value list, so the tests here
@@ -26,6 +26,21 @@ describe('AMP_HOLD', () => {
     for (let i = 1; i < numbers.length; i++) {
       expect(numbers[i], `step ${i}`).toBeGreaterThanOrEqual(numbers[i - 1])
     }
+  })
+})
+
+describe('NOTE_LENGTH', () => {
+  it('names a length by its share of a bar, 96 being a whole one', () => {
+    expect(NOTE_LENGTH).toHaveLength(128)
+    const named = NOTE_LENGTH.flatMap((name, raw) => (name.includes('/') ? [[raw, name] as const] : []))
+    expect(named.map(([raw]) => raw)).toEqual([3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 36, 42, 48, 54, 60, 72, 84, 96, 108, 120, 126])
+    for (const [raw, name] of named) {
+      // The two names the device itself gets wrong
+      if (raw === 120 || raw === 126) continue
+      const [above, below] = name.split('/').map(Number)
+      expect((above / below) * 96, name).toBe(raw)
+    }
+    expect([NOTE_LENGTH[120], NOTE_LENGTH[126], NOTE_LENGTH[127]]).toEqual(['11/8', '6/3', 'INF'])
   })
 })
 

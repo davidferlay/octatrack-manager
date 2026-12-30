@@ -1857,6 +1857,9 @@ test.describe('Parts Editor - Recorder setup', () => {
     await expect.poll(async () => (await getInvokeCalls(page, 'save_recorder_qpl')).map(c => c.args))
       .toEqual([{ path: '/test/project', track: 0, quant: 5 }])
     expect(await getInvokeCalls(page, 'save_parts')).toHaveLength(0)
+    // It says so, then goes quiet
+    await expect(page.locator('.save-status-indicator.success')).toHaveText('T1 QPL saved in the project')
+    await expect(page.locator('.save-status-indicator.success')).toHaveCount(0)
     await expect(page.locator('.parts-part-tab.modified')).toHaveCount(0)
 
     // Save and Reload Part have nothing to do with it, so it has no menu of its own

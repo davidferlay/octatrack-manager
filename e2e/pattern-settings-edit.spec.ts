@@ -12,8 +12,8 @@ import { test, expect, Page, Locator } from '@playwright/test'
 interface MockOptions {
   /** edit_pattern throws, as the backend does when the card is gone */
   editFails?: boolean
-  /** copy_pattern_data throws the same way */
-  copyFails?: boolean
+  /** copy_pattern_data throws the same way: always, or only the first time and after half a second */
+  copyFails?: boolean | 'first'
   /** The first edit_pattern takes this long to land */
   firstEditDelayMs?: number
   /** The history offers an Undo; undo_write lands in the written list as 'undo' */
@@ -51,6 +51,7 @@ async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
     const parts: Record<string, number> = {}
     let tempoEnabled = false
     let edits = 0
+    let copies = 0
 
     const emptyStep = (n: number) => ({
       step: n, trigger: n === 0, trigless: false, plock: false, oneshot: false, swing: false,
@@ -179,7 +180,9 @@ async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
             return null
           }
           case 'copy_pattern_data': {
-            if (o.copyFails) throw 'Bank A is no longer on the card'
+            const late = o.copyFails === 'first' && copies++ === 0
+            if (late) await new Promise((r) => setTimeout(r, 500))
+            if (late || o.copyFails === true) throw 'Bank A is no longer on the card'
             const { level, track, steps } = args.what
             const source = `${args.bankId}${args.pattern + 1}`
             return level === 'steps'
@@ -2009,6 +2012,59 @@ test.describe('Patterns tab - copy, paste and clear', () => {
     await expect.poll(() => edits(page)).toMatchObject([{ edit: { kind: 'paste_steps', track: 5, steps: [{ step: 6 }] } }])
   })
 
+  test('with all banks, patterns and MIDI tracks shown, the keys act on the card clicked last while it is there', async ({ page }) => {
+    await openEditor(page)
+    await showPattern(page, -1)
+    await page.locator('#patterns-track-select').selectOption({ label: 'All MIDI Tracks' })
+    // Pattern 2, M3
+    const m3 = page.locator('.pattern-card').nth(8 + 2)
+    await m3.locator('.pattern-step').nth(0).click()
+    await page.keyboard.press('ControlOrMeta+c')
+    await expect.poll(() => copies(page)).toMatchObject([{ bankId: 'A', pattern: 1, what: { level: 'steps', track: 10, steps: [0] } }])
+    await page.keyboard.press('Delete')
+    await expect.poll(() => edits(page)).toMatchObject([{ bankId: 'A', pattern: 1, edit: { kind: 'trigs', track: 10, steps: [0], brush: 'erase' } }])
+
+    // Every bank: the card clicked last is still there
+    await page.locator('#patterns-bank-select').selectOption('-1')
+    await page.keyboard.press('ControlOrMeta+c')
+    await expect.poll(() => copies(page)).toHaveLength(2)
+    expect((await copies(page))[1]).toMatchObject({ bankId: 'A', pattern: 1, what: { track: 10 } })
+
+    // Gone from the page: the keys have no card to act on
+    await page.locator('#patterns-track-select').selectOption({ label: 'All Audio Tracks' })
+    for (const key of ['ControlOrMeta+c', 'ControlOrMeta+v', 'Delete']) await page.keyboard.press(key)
+    expect(await copies(page)).toHaveLength(2)
+    expect(await edits(page)).toHaveLength(1)
+  })
+
+  test('selected text keeps its copy, a value of the step details its Delete, a held track its place', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 0).click()
+    const selectText = (on: boolean) => page.evaluate((o) => {
+      const selection = window.getSelection()!
+      selection.removeAllRanges()
+      if (o) selection.selectAllChildren(document.querySelector('.parameter-details-panel h4')!)
+    }, on)
+    await selectText(true)
+    await page.keyboard.press('ControlOrMeta+c')
+    await card(page).locator('.parameter-details-panel').getByRole('slider').first().focus()
+    await page.keyboard.press('Delete')
+    await page.keyboard.press('Backspace')
+    // Shift and Alt make other shortcuts of them
+    await selectText(false)
+    for (const key of ['ControlOrMeta+Shift+c', 'Alt+Delete', 'Shift+Delete']) await page.keyboard.press(key)
+
+    // Ctrl+V pastes steps: a track goes through the menu
+    await menuButton(page).click()
+    await line(page, 'T1', 'Copy track').click()
+    await expect.poll(() => copies(page)).toEqual([expect.objectContaining({ what: { level: 'track', track: 0 } })])
+    await stepCell(page, 1).click()
+    await page.keyboard.press('ControlOrMeta+v')
+    await page.keyboard.press('ControlOrMeta+c')
+    await expect.poll(() => copies(page)).toHaveLength(2)
+    expect(await edits(page)).toEqual([])
+  })
+
   test('the keys are left alone in a field, a dialog and an open menu', async ({ page }) => {
     await openEditor(page)
     await stepCell(page, 0).click()
@@ -2150,13 +2206,42 @@ test.describe('Patterns tab - copy, paste and clear', () => {
     await expect(card(page).locator('.rec-step').first()).toBeVisible()
   })
 
+  test('from the Rec view: a right-click takes its step, and a clear brings the other trigs it takes in sight', async ({ page }) => {
+    await openEditor(page, { recTrigs: { 0: ['INAB'], 9: ['SRC3'] } })
+    await page.locator('.tri-toggle-option', { hasText: /^Rec$/i }).click()
+    await expect(stepCell(page, 0)).toHaveCount(0)
+    await card(page).locator('.rec-step').nth(9).click({ button: 'right' })
+    // Step 10 holds a recorder trig alone, step 1 a trig too
+    await line(page, 'Step 10', 'Clear').click()
+    await expect.poll(async () => (await edits(page)).map((e) => e.edit)).toMatchObject([{ kind: 'trigs', track: 0, steps: [9], brush: 'erase' }])
+    await expect(stepCell(page, 0)).toHaveCount(0)
+    await card(page).locator('.rec-step').nth(0).click({ button: 'right' })
+    await line(page, 'Step 1', 'Clear').click()
+    await expect(stepCell(page, 0)).toBeVisible()
+    await expect(card(page).locator('.rec-step').first()).toBeVisible()
+  })
+
+  test('a copy that fails late does not take the next one with it', async ({ page }) => {
+    await openEditor(page, { copyFails: 'first' })
+    await stepCell(page, 0).click()
+    await page.keyboard.press('ControlOrMeta+c')
+    await stepCell(page, 1).click()
+    await page.keyboard.press('ControlOrMeta+c')
+    await expect(page.getByText('Bank A is no longer on the card')).toBeVisible()
+    await stepCell(page, 5).click()
+    await page.keyboard.press('ControlOrMeta+v')
+    await expect.poll(() => edits(page)).toMatchObject([{ edit: { kind: 'paste_steps', steps: [{ step: 5, stored: 'A1 0/1' }] } }])
+  })
+
   test('a copy that cannot be read says so and holds nothing', async ({ page }) => {
     await openEditor(page, { copyFails: true })
     await stepCell(page, 0).click()
     await page.keyboard.press('ControlOrMeta+c')
-    await expect(page.getByText('Bank A is no longer on the card')).toBeVisible()
+    await expect(page.locator('.save-status-indicator.error')).toHaveText('Bank A is no longer on the card')
     await menuButton(page).click()
     await expect(line(page, 'Step 1', 'Paste')).toBeDisabled()
     await expect(line(page, 'Step 1', 'Paste')).toHaveAttribute('title', 'No steps copied')
+    // The message goes by itself
+    await expect(page.locator('.save-status-indicator.error')).toHaveCount(0, { timeout: 6000 })
   })
 })

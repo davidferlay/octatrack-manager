@@ -368,6 +368,9 @@ describe('StepEditor: the notes of a MIDI trig', () => {
     // Counted from where the drag took: 10 px of 100 for 127 notes. NOTE alone: the others keep their pitch
     expect(onEdit).toHaveBeenCalledExactlyOnceWith({ kind: 'note', track: 8, steps: [0], value: 85 })
     onEdit.mockClear()
+    // 3 px are a drag already, back where it was here
+    press(197)
+    expect(screen.queryByRole('dialog')).toBeNull()
     press(201, 198)
     expect(onEdit).not.toHaveBeenCalled()
     expect(dialog()).toBeInTheDocument()
@@ -483,6 +486,11 @@ describe('StepEditor: recorder sources', () => {
     expect(screen.getByText('Recorder Trig:')).toBeInTheDocument()
     expect(screen.getByRole('group', { name: 'Rec Sources' })).toBeInTheDocument()
     expect(screen.queryByLabelText('Condition')).toBeNull()
+  })
+
+  it('a step without a recorder trig has no sources to pick', () => {
+    setup([step(0, { trigger: true })], { showRec: true })
+    expect(screen.queryByRole('group', { name: 'Rec Sources' })).toBeNull()
   })
 
   it('View mode reads them as text, and neither mode shows them with the recorder trigs out of view', () => {

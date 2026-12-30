@@ -2919,6 +2919,42 @@ mod tests {
         assert!(!super::needs_conversion(Path::new(&dest)));
     }
 
+    /// An AIFF is judged on its channels as a WAV is.
+    #[test]
+    fn test_needs_conversion_aiff_channels_and_rate() {
+        let temp_dir = TempDir::new().unwrap();
+        // The rate as an 80-bit float: 44100, 48000
+        let (cd, dat) = ([0x40, 0x0E, 0xAC, 0x44], [0x40, 0x0E, 0xBB, 0x80]);
+        for (channels, rate, wanted) in [
+            (1u16, cd, false),
+            (2, cd, false),
+            (3, cd, true),
+            (4, cd, true),
+            (2, dat, true),
+        ] {
+            let data = vec![0u8; 100 * channels as usize * 2];
+            let mut aiff = b"FORM".to_vec();
+            aiff.extend((46 + data.len() as u32).to_be_bytes());
+            aiff.extend(b"AIFFCOMM\0\0\0\x12");
+            aiff.extend(channels.to_be_bytes());
+            aiff.extend(100u32.to_be_bytes());
+            aiff.extend(16u16.to_be_bytes());
+            aiff.extend(rate);
+            aiff.extend([0; 6]);
+            aiff.extend(b"SSND");
+            aiff.extend((8 + data.len() as u32).to_be_bytes());
+            aiff.extend([0; 8]);
+            aiff.extend(data);
+            let path = temp_dir.path().join(format!("{channels}.aiff"));
+            fs::write(&path, aiff).unwrap();
+            assert_eq!(
+                super::needs_conversion(&path),
+                wanted,
+                "{channels} channels, rate {rate:?}"
+            );
+        }
+    }
+
     #[test]
     fn test_fold_to_stereo_shares_a_channel_without_a_partner() {
         let folded = super::fold_to_stereo(vec![vec![0.4], vec![0.2], vec![0.8]]);

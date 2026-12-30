@@ -497,6 +497,12 @@ describe('SampleSlotsTable — copy / paste slot', () => {
     expect(menuItem(/Paste slot/)).toBeDisabled()
     expect(menuItem(/Paste slot/).getAttribute('title')).toMatch(/^Not enough Flex RAM: 4\.0 MB short$/)
     expect(menuItem(/Paste sample assignment only/)).toBeDisabled()
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    // On filled slots of the same size, the samples replaced give back what the new ones take
+    fireEvent.contextMenu(row('F10'))
+    expect(menuItem(/Paste slot/)).toBeEnabled()
+    expect(menuItem(/Paste sample assignment only/)).toBeEnabled()
   })
 })
 
@@ -1102,6 +1108,44 @@ describe('SampleSlotsTable — slot drop validation', () => {
     await waitFor(() => expect(assignCall()).toBeTruthy())
   })
 
+  it('one file replaces the sample of a filled slot and keeps its settings, an empty slot takes the defaults', async () => {
+    renderWithProvider(
+      <SampleSlotsTable slots={makeSlots([100])} slotPrefix="F" tableType="flex" isEditMode projectPath="/proj" />
+    )
+    dropFilesOn('F3', ['/p/a.wav'])
+    await waitFor(() => expect(assignCall()).toBeTruthy())
+    expect(assignCall()![1]).toEqual({
+      path: '/proj', slotType: 'FLEX', assignments: [{ slot_index: 3, audio_path: '/p/a.wav', set_defaults: false }],
+    })
+    mockInvoke.mockClear()
+    dropFilesOn('F100', ['/p/a.wav'])
+    await waitFor(() => expect(assignCall()).toBeTruthy())
+    expect(assignCall()![1]).toMatchObject({ assignments: [{ slot_index: 100, set_defaults: true }] })
+  })
+
+  it('counts the memory the replaced sample gives back', async () => {
+    let size = 0
+    mockInvoke.mockImplementation(async (cmd, args) => {
+      const paths = ((args ?? {}) as { paths?: string[] }).paths ?? []
+      if (cmd === 'expand_audio_paths') return paths
+      if (cmd === 'inspect_audio_files') return paths.map(path => ({ path, ot_size_bytes: size, bit_depth: 16, compatibility: 'compatible' }))
+      if (cmd === 'assign_samples_to_slots') return { assigned_count: 1, updated_slots: [], flex_ram_free_mb: 0 }
+      return []
+    })
+    const memorySettings = { load_24bit_flex: false, record_24bit: false, reserved_recorder_count: 8, reserved_recorder_length: 16, flex_ram_free_mb: 0, flex_ram_free_bytes: 200_000 }
+    renderWithProvider(
+      <SampleSlotsTable slots={makeSlots([100], 300_000)} slotPrefix="F" tableType="flex" isEditMode projectPath="/proj" memorySettings={memorySettings} />
+    )
+    // 300 kB given back and 200 kB free, whatever the rounding to memory pages
+    size = 600_000
+    dropFilesOn('F3', ['/p/big.wav'])
+    expect(await screen.findByText(/Flex RAM/i)).toBeInTheDocument()
+    expect(assignCall()).toBeUndefined()
+    size = 450_000
+    dropFilesOn('F3', ['/p/fits.wav'])
+    await waitFor(() => expect(assignCall()).toBeTruthy())
+  })
+
   it('skips a file whose name the device cannot read, says which, and assigns the others', async () => {
     renderWithProvider(
       <SampleSlotsTable slots={makeSlots([100, 101])} slotPrefix="F" tableType="flex" isEditMode projectPath="/proj" />
@@ -1120,6 +1164,39 @@ describe('SampleSlotsTable — slot drop validation', () => {
     )
     dropFilesOn('F100', ['/p/kick – 1.wav'])
     expect(await screen.findByText(/Nothing assigned.*kick – 1\.wav/)).toBeInTheDocument()
+    expect(assignCall()).toBeUndefined()
+  })
+
+  it('marks a slot whose sample the Octatrack refuses, and says it may be its channels', () => {
+    const slots = makeSlots([100])
+    slots[4].compatibility = 'incompatible'
+    renderWithProvider(
+      <SampleSlotsTable slots={slots} slotPrefix="F" tableType="flex" isEditMode={false} projectPath="/proj" />
+    )
+    expect(screen.getAllByTitle('Incompatible bit depth, or more than two channels').map(b => b.closest('tr'))).toEqual([
+      screen.getByText('F5').closest('tr'),
+    ])
+  })
+
+  it('several files dropped on a filled slot leave it alone, even when only one can be read', async () => {
+    renderWithProvider(
+      <SampleSlotsTable slots={makeSlots([100])} slotPrefix="F" tableType="flex" isEditMode projectPath="/proj" />
+    )
+    dropFilesOn('F98', ['/p/日本.wav', '/p/kick.wav'])
+    await waitFor(() => expect(assignCall()).toBeTruthy())
+    expect((assignCall()![1] as { assignments: unknown[] }).assignments).toEqual([
+      { slot_index: 100, audio_path: '/p/kick.wav', set_defaults: true },
+    ])
+  })
+
+  it('names the first three files the device cannot read, and counts the others', async () => {
+    renderWithProvider(
+      <SampleSlotsTable slots={makeSlots([100])} slotPrefix="F" tableType="flex" isEditMode projectPath="/proj" />
+    )
+    dropFilesOn('F100', ['一', '二', '三', '四', '五'].map(n => `/p/${n}.wav`))
+    expect(await screen.findByText(
+      /5 skipped \(the Octatrack cannot read these names, rename them first: 一\.wav, 二\.wav, 三\.wav and 2 more\)/
+    )).toBeInTheDocument()
     expect(assignCall()).toBeUndefined()
   })
 

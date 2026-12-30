@@ -99,6 +99,8 @@ go to the **Flex** (or **Static**) tab.
 | AP214 | Drop guard | Accented names | Put `não.wav`, `così.wav` and `été.wav` in the Audio Pool, assign them, reopen the project | The three slots show their names with the accents, none is reported missing. On the Octatrack all three load |
 | AP215 | Drop guard | Name the Octatrack cannot read | Drop `日本.wav` and `kick.wav` together on an empty slot | `kick.wav` is assigned; a notice says 1 was skipped because the Octatrack cannot read this name, rename it first, and names `日本.wav` |
 | AP216 | Drop guard | Only unreadable names | Drop a file with an emoji, a curly quote or a long dash in its name on a slot | Nothing is assigned, the slot is unchanged, the notice names the file |
+| AP222 | Drop guard | Two files on a filled slot, one unreadable | Drop `日本.wav` and `kick.wav` together on a slot that holds a sample, with an empty slot further down | The slot keeps its sample; `kick.wav` goes to the next empty slot; the notice names `日本.wav` |
+| AP223 | Drop guard | Many unreadable names | Drop five files with Japanese names on a slot | Nothing is assigned; the notice says 5 were skipped, names three and says 2 more |
 | AP217 | Drop guard | 24-bit file in a 16-bit memory | With Flex Format 16-bit, drop a 24-bit file that takes less than the FREE MEM once at 16-bit, but more at its own size | It is assigned |
 | AP218 | Drop guard | Accented name set on the Octatrack | On the Octatrack, assign a sample with ã, ì or ò in its name, save, open the project in the app | The slot shows the name with its accent and is not reported missing |
 | **Open Audio Pool page (button lives in the pane)** | | | | |

@@ -12,6 +12,29 @@ describe('what the device writes when an effect is loaded', () => {
     }
   })
 
+  /**
+   * Read off photographs of the hardware, then byte by byte on OS 1.40C after loading each
+   * effect from the FX SETUP list. The app writes all twelve into the user's Part.
+   */
+  it.each([
+    [4, 'FILTER', [0, 127, 0, 64, 0, 64], [0, 0, 1, 0, 3, 0]],
+    [5, 'SPATIALIZER', [127, 42, 96, 0, 127, 0], [0, 1, 127, 0, 64, 64]],
+    [8, 'DELAY', [47, 0, 127, 0, 127, 0], [0, 1, 127, 1, 0, 0]],
+    [12, 'EQ', [64, 64, 0, 64, 64, 0], [1, 0, 0, 1, 0, 0]],
+    [13, 'DJ EQ', [64, 0, 64, 64, 64, 64], [0, 0, 0, 0, 0, 0]],
+    [16, 'PHASER', [64, 64, 32, 64, 90, 0], [0, 2, 0, 0, 0, 0]],
+    [17, 'FLANGER', [64, 64, 32, 45, 0, 0], [0, 0, 0, 0, 0, 0]],
+    [18, 'CHORUS', [64, 64, 13, 0, 127, 0], [2, 0, 0, 127, 0, 0]],
+    [19, 'COMB FILTER', [26, 64, 127, 96, 127, 0], [0, 0, 0, 0, 0, 0]],
+    [20, 'PLATE REVERB', [24, 0, 127, 0, 127, 0], [0, 64, 0, 0, 0, 0]],
+    [21, 'SPRING REVERB', [23, 0, 0, 20, 127, 0], [1, 64, 0, 0, 0, 0]],
+    [22, 'DARK REVERB', [24, 0, 127, 0, 127, 0], [0, 64, 0, 0, 0, 0]],
+    [24, 'COMPRESSOR', [64, 64, 127, 0, 0, 127], [0, 1, 127, 0, 0, 0]],
+    [28, 'LO-FI', [0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0]],
+  ])('loads effect %i, %s, as the device does', (type, _name, main, setup) => {
+    expect(fxDefaults(type)).toEqual({ main, setup })
+  })
+
   it('zeroes a block set to OFF', () => {
     expect(fxDefaults(0)).toEqual({ main: [0, 0, 0, 0, 0, 0], setup: [0, 0, 0, 0, 0, 0] })
   })

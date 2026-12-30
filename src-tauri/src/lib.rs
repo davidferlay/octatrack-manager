@@ -2523,6 +2523,39 @@ mod tests {
         }
 
         #[test]
+        fn a_copy_of_a_bank_that_cannot_be_read_says_so() {
+            let project = TestProject::new();
+            let copy = |bank: &str| {
+                tauri::async_runtime::block_on(copy_pattern_data(
+                    project.path.clone(),
+                    bank.into(),
+                    0,
+                    pattern_edit::CopyWhat::Pattern,
+                ))
+            };
+            assert!(copy("A").is_ok());
+            let bank_b = project_reader::bank_file_path(&project.path, "B").unwrap();
+            std::fs::write(bank_b, b"not a bank").unwrap();
+            let error = copy("B").map(|_| ()).unwrap_err();
+            assert!(error.starts_with("Failed to read bank file"), "{error}");
+        }
+
+        /// QPL sits in the project file, so its undo takes that file back, not a bank
+        #[test]
+        fn a_qpl_change_is_undone_in_the_project_file() {
+            let project = TestProject::new();
+            let file = std::path::Path::new(&project.path).join("project.work");
+            let (before, bank) = (std::fs::read(&file).unwrap(), bank_bytes(&project));
+            let path = project.path.clone();
+            tauri::async_runtime::block_on(save_recorder_qpl(path, 2, 4)).unwrap();
+            assert_ne!(std::fs::read(&file).unwrap(), before);
+            assert_eq!(undo_label(&project).unwrap(), "Change the QPL of T3");
+            assert!(write_history::undo(&project.path).unwrap().is_some());
+            assert_eq!(std::fs::read(&file).unwrap(), before);
+            assert_eq!(bank_bytes(&project), bank);
+        }
+
+        #[test]
         fn a_copy_pastes_in_another_bank_and_undo_takes_it_back() {
             use pattern_edit::{Clip, CopyWhat, TrigBrush};
             let project = TestProject::new();

@@ -35,8 +35,8 @@ const group = (name: string) => within(screen.getByRole('group', { name }))
 
 describe('clearStepsEdit', () => {
   it('takes the selected steps that hold something, and shown ones only', () => {
-    const p = pattern(16, { 0: { 0: TRIG, 4: TRIG, 20: TRIG } })
-    expect(clearStepsEdit(p, 0, [0, 1, 4, 20])).toMatchObject({ kind: 'trigs', track: 0, steps: [0, 4], place: false })
+    const p = pattern(16, { 0: { 0: TRIG, 4: TRIG, 16: TRIG, 20: TRIG } })
+    expect(clearStepsEdit(p, 0, [0, 1, 4, 16, 20])).toMatchObject({ kind: 'trigs', track: 0, steps: [0, 4], place: false })
     expect(clearStepsEdit(p, 0, [1, 20])).toBeNull()
     expect(clearStepsEdit(p, 1, [0])).toBeNull()
   })
@@ -52,6 +52,13 @@ describe('PatternMenu', () => {
     const { onCopy } = open({ isEditMode: false })
     for (const name of [/^Copy(?! track| pattern)/, 'Copy track', 'Copy pattern']) await userEvent.click(item(name))
     expect(onCopy.mock.calls).toEqual([['steps'], ['track'], ['pattern']])
+  })
+
+  it('names the keys on the step lines, the only ones they act on', () => {
+    open()
+    const keys = (name: string) => [...screen.getByRole('group', { name }).querySelectorAll('[role=menuitem]')].map((i) => i.textContent)
+    expect(keys('Step 1').map((t) => t!.match(/(Ctrl\+[CV]|Delete)$/)?.[0])).toEqual(['Ctrl+C', 'Ctrl+V', 'Delete'])
+    for (const name of ['T1', 'A01']) expect(keys(name).join(), name).not.toMatch(/Ctrl|Delete/)
   })
 
   it('changes nothing in View mode, and says why', () => {

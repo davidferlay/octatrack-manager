@@ -28,6 +28,7 @@ describe('landing', () => {
   it('nothing lands with no step selected, or none in the pattern', () => {
     expect(landing([4], [], 16)).toEqual([])
     expect(landing([4, 5], [20, 21], 16)).toEqual([])
+    expect(landing([4], [15, 16], 16)).toEqual([{ from: 4, to: 15 }])
   })
 })
 
@@ -55,8 +56,10 @@ describe('pasteLabel', () => {
     expect(pasteLabel(null, 'track', [0], 16)).toBe('Paste track')
     expect(pasteLabel(held('steps', 1, [0]), 'pattern', [0], 16)).toBe('Paste pattern')
     expect(pasteLabel(held('steps', 1, [4]), 'steps', [0, 1], 16)).toBe('Paste 1 step from T2 of A01')
+    expect(pasteLabel(held('steps', 1, [4, 5]), 'steps', [0], 16)).toBe('Paste 2 steps from T2 of A01')
     expect(pasteLabel(held('steps', 9, [4, 5, 8]), 'steps', [0], 16)).toBe('Paste 3 steps from M2 of A01')
     expect(pasteLabel(held('steps', 1, [4, 5, 8]), 'steps', [14], 16)).toBe('Paste 3 steps from T2 of A01, 1 past the end')
+    expect(pasteLabel(held('steps', 1, [4, 5]), 'steps', [15], 16)).toBe('Paste 2 steps from T2 of A01, 1 past the end')
     expect(pasteLabel(held('steps', 1, [4, 5, 8]), 'steps', [], 16)).toBe('Paste 3 steps from T2 of A01')
     expect(pasteLabel(held('track', 8), 'track', [], 16)).toBe('Paste track M1 of A01')
     expect(pasteLabel(held('pattern'), 'pattern', [], 16)).toBe('Paste pattern A01')
@@ -74,6 +77,13 @@ describe('pasteEdit', () => {
     expect(pasteEdit(held('steps', 1, [4]), one, place, [8, 9], 16))
       .toEqual({ kind: 'paste_steps', track: 3, steps: [{ step: 8, trigs: 1 }, { step: 9, trigs: 1 }] })
     expect(pasteEdit(held('steps', 1, [4]), one, place, [], 16)).toBeNull()
+  })
+
+  it('a step the copy does not hold is left out', () => {
+    const clip: Clip = { level: 'steps', steps: [{ step: 4, trigs: 1 }] }
+    expect(pasteEdit(held('steps', 1, [4, 6]), clip, place, [0], 16))
+      .toEqual({ kind: 'paste_steps', track: 3, steps: [{ step: 0, trigs: 1 }] })
+    expect(pasteEdit(held('steps', 1, [6]), clip, place, [0], 16)).toBeNull()
   })
 
   it('a track and a pattern say where they come from', () => {
