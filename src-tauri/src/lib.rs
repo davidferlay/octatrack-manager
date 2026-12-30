@@ -955,6 +955,9 @@ fn rename_file(
     pool_path: Option<String>,
 ) -> Result<RenameResult, String> {
     let was_file = std::path::Path::new(&old_path).is_file();
+    if pool_path.is_some() && was_file {
+        project_reader::check_device_name(&new_name)?;
+    }
     let new_path = rename_file_impl(&old_path, &new_name)?;
 
     let refs = match pool_path {
@@ -4071,13 +4074,13 @@ mod tests {
             "[SAMPLE]\r\nTYPE=FLEX\r\nSLOT=1\r\nPATH={}\r\nTRIM_BARSx100=-1\r\n[/SAMPLE]\r\n",
             path_value
         );
-        let (encoded, _, _) = encoding_rs::WINDOWS_1258.encode(&content);
-        std::fs::write(dir.join("project.work"), &*encoded).unwrap();
+        let encoded = crate::project_reader::encode_project_text(&content).unwrap();
+        std::fs::write(dir.join("project.work"), &encoded).unwrap();
     }
 
     fn read_project_work(dir: &std::path::Path) -> String {
         let raw = std::fs::read(dir.join("project.work")).unwrap();
-        encoding_rs::WINDOWS_1258.decode(&raw).0.to_string()
+        crate::project_reader::decode_project_text(&raw)
     }
 
     #[test]
@@ -4147,6 +4150,32 @@ mod tests {
 
         assert_eq!(res.slots_updated, 0);
         assert!(read_project_work(&set.join("PROJ1")).contains("PATH=../AUDIO/kit/kick.wav"));
+    }
+
+    #[test]
+    fn rename_file_refuses_a_pool_name_the_device_cannot_store() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let set = temp.path();
+        let pool = set.join("AUDIO");
+        std::fs::create_dir(&pool).unwrap();
+        std::fs::write(pool.join("kick.wav"), b"x").unwrap();
+        write_project_work(&set.join("PROJ1"), "../AUDIO/kick.wav");
+        let rename = |new_name: &str| {
+            rename_file(
+                pool.join("kick.wav").to_string_lossy().to_string(),
+                new_name.to_string(),
+                Some(pool.to_string_lossy().to_string()),
+            )
+        };
+
+        let err = rename("日本.wav").unwrap_err();
+        assert!(err.contains("日本.wav"), "got: {}", err);
+        assert!(pool.join("kick.wav").exists(), "original left in place");
+        assert!(read_project_work(&set.join("PROJ1")).contains("PATH=../AUDIO/kick.wav"));
+
+        // An accent the device knows goes through, and the slot follows
+        assert_eq!(rename("não.wav").unwrap().slots_updated, 1);
+        assert!(read_project_work(&set.join("PROJ1")).contains("PATH=../AUDIO/não.wav"));
     }
 
     #[test]

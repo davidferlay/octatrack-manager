@@ -27,7 +27,8 @@ The Flex sample slots table displays the available Flex RAM in the toolbar (e.g.
 The total Octatrack RAM is 85.5 MB. The available capacity for Flex samples depends on:
 
 - **Reserved Recorder Buffers:** Each recorder reserves `length × 44100 × 2 channels × bytes_per_sample` bytes. The byte depth is 2 for 16-bit recording or 3 for 24-bit recording.
-- **Loaded Flex samples:** The PCM data size of every sample currently assigned to a Flex slot is subtracted from available RAM.
+- **Loaded Flex samples:** Every slot counts, even when several hold the same file. A sample takes 2 bytes per sample and channel, or 3 for a 24-bit file when **Flex Format** is 24-bit.
+- **Pages:** The Octatrack hands out this memory in pages of 6144 bytes, so each recorder and each sample is rounded up to the next page.
 
 The value is displayed with 1 decimal place (for values ≥ 10 MB) or 2 decimal places (for values < 10 MB), using floor truncation (same as Octatrack).
 
@@ -160,6 +161,10 @@ Samples can be assigned to slots in several ways while in Edit mode:
 - **Drag from your computer:** Drag audio files or folders directly from OS file manager onto a slot. They are copied into project's directory (and [automatically converted](audio-pool.md#automatic-conversion) to Octatrack-supported format if needed) before being assigned.
 - **Pool item right-click:** Right-click a file in the pane for **Assign to first empty slot**, or - when a slot is selected - **Assign to selected slot**.
 - **Slot right-click:** Right-click a slot for **Import audio file(s) from system** or **Import audio directory from system** to bring files in from disk and assign them starting at selected slot.
+
+:::note
+The Octatrack only reads file and folder names made of letters without accents, digits, common signs and Western European accents (é, ñ, ã, ü...). A sample named with other characters, such as Japanese letters, emoji, curly quotes or long dashes, is skipped with a message: rename it first.
+:::
 
 ![Dragging a sample from the Audio Pool pane onto a slot](/img/screenshots/sample-slots-drag-from-pool.png)
 

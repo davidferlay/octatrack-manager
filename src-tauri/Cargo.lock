@@ -2534,7 +2534,6 @@ dependencies = [
  "aifc",
  "chrono",
  "dirs 5.0.1",
- "encoding_rs",
  "fs2",
  "gtk",
  "hound",
@@ -2615,10 +2614,9 @@ dependencies = [
 [[package]]
 name = "ot-tools-io"
 version = "0.7.0"
-source = "git+https://gitlab.com/davidferlay/ot-tools-io.git?rev=46d886d027213296319f22ec0b401442a550387a#46d886d027213296319f22ec0b401442a550387a"
+source = "git+https://gitlab.com/davidferlay/ot-tools-io.git?rev=b91a2e92ce4a7afd282b9f49a4a9a68aa5ccac5c#b91a2e92ce4a7afd282b9f49a4a9a68aa5ccac5c"
 dependencies = [
  "bincode",
- "encoding_rs",
  "itertools",
  "ot-tools-io-derive",
  "serde",
@@ -2631,7 +2629,7 @@ dependencies = [
 [[package]]
 name = "ot-tools-io-derive"
 version = "0.7.0"
-source = "git+https://gitlab.com/davidferlay/ot-tools-io.git?rev=46d886d027213296319f22ec0b401442a550387a#46d886d027213296319f22ec0b401442a550387a"
+source = "git+https://gitlab.com/davidferlay/ot-tools-io.git?rev=b91a2e92ce4a7afd282b9f49a4a9a68aa5ccac5c#b91a2e92ce4a7afd282b9f49a4a9a68aa5ccac5c"
 dependencies = [
  "quote",
  "syn 2.0.117",

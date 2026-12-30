@@ -344,8 +344,7 @@ fn read_project_blocks(project_path: &str) -> Result<Vec<SampleBlock>, String> {
 
 fn read_project_text(path: &Path) -> Result<String, String> {
     let raw = std::fs::read(path).map_err(|e| format!("Failed to read project file: {}", e))?;
-    let (decoded, _, _) = encoding_rs::WINDOWS_1258.decode(&raw);
-    Ok(decoded.into_owned())
+    Ok(crate::project_reader::decode_project_text(&raw))
 }
 
 /// The slots 1 to 128 of `pool` that hold something: every one with a `[SAMPLE]` block, PATH
@@ -549,8 +548,8 @@ pub fn apply_plan(
     // The project file, renumbered as text: never through ProjectFile, which loses fields.
     let project_file = project_file_path(project_path)?;
     let renumbered = renumber_sample_blocks(&read_project_text(&project_file)?, pool, &plan.moves)?;
-    let (encoded, _, _) = encoding_rs::WINDOWS_1258.encode(&renumbered);
-    let mut writes: Vec<(PathBuf, Vec<u8>)> = vec![(project_file, encoded.into_owned())];
+    let encoded = crate::project_reader::encode_project_text(&renumbered)?;
+    let mut writes: Vec<(PathBuf, Vec<u8>)> = vec![(project_file, encoded)];
 
     // Checked by renumber_sample_blocks above, so it only adds pairs between slots 1 to 128.
     let permutation = complete_permutation(&plan.moves);
@@ -680,8 +679,8 @@ pub fn paste_slots(
         .collect();
     let write_blocks = |blocks: Vec<SampleBlock>| {
         let text = join_sample_blocks(&pre, blocks, &post);
-        let (encoded, _, _) = encoding_rs::WINDOWS_1258.encode(&text);
-        std::fs::write(&project_file, &*encoded)
+        let encoded = crate::project_reader::encode_project_text(&text)?;
+        std::fs::write(&project_file, &encoded)
             .map_err(|e| format!("Failed to write project file: {e}"))
     };
     let dir = Path::new(project_path);
@@ -1148,16 +1147,16 @@ mod apply_tests {
     fn insert_block(project: &TestProject, text: &str) {
         let file = dir(project).join("project.work");
         let raw = std::fs::read(&file).unwrap();
-        let (decoded, _, _) = encoding_rs::WINDOWS_1258.decode(&raw);
+        let decoded = crate::project_reader::decode_project_text(&raw);
         let replaced = decoded.replacen("[SAMPLE]", &format!("{text}\r\n\r\n[SAMPLE]"), 1);
-        let (encoded, _, _) = encoding_rs::WINDOWS_1258.encode(&replaced);
+        let encoded = crate::project_reader::encode_project_text(&replaced).unwrap();
         std::fs::write(&file, encoded).unwrap();
     }
 
     fn set_gain(project: &TestProject, slot: u16, gain: u8) {
         let file = dir(project).join("project.work");
         let raw = std::fs::read(&file).unwrap();
-        let (decoded, _, _) = encoding_rs::WINDOWS_1258.decode(&raw);
+        let decoded = crate::project_reader::decode_project_text(&raw);
         let (pre, mut blocks, post) = crate::project_reader::split_sample_blocks(&decoded).unwrap();
         for (t, s, text) in blocks.iter_mut() {
             if t == "FLEX" && *s == slot {
@@ -1170,7 +1169,7 @@ mod apply_tests {
             }
         }
         let joined = crate::project_reader::join_sample_blocks(&pre, blocks, &post);
-        let (encoded, _, _) = encoding_rs::WINDOWS_1258.encode(&joined);
+        let encoded = crate::project_reader::encode_project_text(&joined).unwrap();
         std::fs::write(&file, encoded).unwrap();
     }
 

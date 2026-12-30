@@ -17,7 +17,7 @@ It's a view that captures the exact state of the project when it was last saved 
 
 ### Project Metadata
 Located in the **Project Info** section, this shows:
-- **Tempo:** The project BPM (40–300).
+- **Tempo:** The project BPM (30–300).
 - **Time Sig:** The project's time signature (e.g., 4/4).
 - **OS Version:** The firmware version used to save the project (e.g., 1.40B).
 

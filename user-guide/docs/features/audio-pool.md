@@ -121,6 +121,8 @@ Right-click a file in the Audio Pool pane and choose "Rename...". Renaming file 
 
 The same right-click "Rename" is available in the Audio Pool pane of a project's Flex or Static tab, where it behaves identically (the loaded project reference gets updated).
 
+A name the Octatrack cannot read, with Japanese letters or emoji for instance, is refused.
+
 Note that renaming a directory is not covered by that mechanism: the slots keep pointing at the old folder name and go missing. Use [Fix Missing Samples](fix-missing-samples.md) to fix everything in that case.
 
 ---

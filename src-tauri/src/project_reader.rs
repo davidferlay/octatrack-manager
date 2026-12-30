@@ -1721,8 +1721,7 @@ fn read_project_banks_internal(
                         .iter()
                         .position(|&b| b == 0)
                         .unwrap_or(part_name_bytes.len());
-                    let part_name =
-                        String::from_utf8_lossy(&part_name_bytes[..null_pos]).to_string();
+                    let part_name = decode_project_text(&part_name_bytes[..null_pos]);
                     let part_name = if part_name.is_empty() {
                         format!("Part {}", part_id + 1)
                     } else {
@@ -5544,8 +5543,35 @@ fn master_track_enabled(project_path: &Path) -> bool {
     let Ok(raw) = std::fs::read(&project_file) else {
         return false;
     };
-    let (decoded, _, _) = encoding_rs::WINDOWS_1258.decode(&raw);
+    let decoded = decode_project_text(&raw);
     decoded.lines().any(|l| l.trim() == "MASTER_TRACK=1")
+}
+
+/// The text of a project file. The Octatrack reads and writes it in Latin-1: a byte is a character.
+pub(crate) fn decode_project_text(bytes: &[u8]) -> String {
+    bytes.iter().map(|&b| char::from(b)).collect()
+}
+
+/// The bytes of a project file, or the first line the Octatrack could not read back.
+pub(crate) fn encode_project_text(text: &str) -> Result<Vec<u8>, String> {
+    text.chars()
+        .map(u8::try_from)
+        .collect::<Result<_, _>>()
+        .map_err(|_| {
+            let line = text.lines().find(|l| check_device_name(l).is_err());
+            check_device_name(line.unwrap_or(text)).unwrap_err()
+        })
+}
+
+/// Refuses a file name or path the Octatrack has no letters for: it says FILE NOT FOUND, because
+/// it only opens such a file by its DOS short name.
+pub(crate) fn check_device_name(name: &str) -> Result<(), String> {
+    match name.chars().find(|c| u8::try_from(*c).is_err()) {
+        None => Ok(()),
+        Some(c) => Err(format!(
+            "The Octatrack cannot read '{c}' in \"{name}\". Rename it without this character first."
+        )),
+    }
 }
 
 pub(crate) fn read_raw_sample_fields(
@@ -5553,8 +5579,7 @@ pub(crate) fn read_raw_sample_fields(
 ) -> Result<RawSampleFieldsMap, String> {
     let raw_bytes = std::fs::read(project_file_path)
         .map_err(|e| format!("Failed to read project file: {}", e))?;
-    let (decoded, _, _) = encoding_rs::WINDOWS_1258.decode(&raw_bytes);
-    let content = decoded.into_owned();
+    let content = decode_project_text(&raw_bytes);
 
     let mut result: std::collections::HashMap<
         (String, u16),
@@ -5614,11 +5639,10 @@ fn replace_sample_fields_surgical(
         return Ok(());
     }
 
-    // Read raw bytes and decode as Windows-1258
+    // Read raw bytes and decode
     let raw_bytes = std::fs::read(project_file_path)
         .map_err(|e| format!("Failed to read project file: {}", e))?;
-    let (decoded, _, _) = encoding_rs::WINDOWS_1258.decode(&raw_bytes);
-    let content = decoded.into_owned();
+    let content = decode_project_text(&raw_bytes);
 
     // Phase 1: Extract all [SAMPLE] blocks and the non-sample parts of the file, patching the
     // blocks that have updates
@@ -5654,9 +5678,9 @@ fn replace_sample_fields_surgical(
     // Phase 3: Rebuild the file with every block in OT canonical order
     let result = join_sample_blocks(&pre_samples, existing_blocks, &post_samples);
 
-    // Encode back to Windows-1258 and write
-    let (encoded, _, _) = encoding_rs::WINDOWS_1258.encode(&result);
-    std::fs::write(project_file_path, &*encoded)
+    // Encode back and write
+    let encoded = encode_project_text(&result)?;
+    std::fs::write(project_file_path, &encoded)
         .map_err(|e| format!("Failed to write project file: {}", e))?;
 
     Ok(())
@@ -5773,8 +5797,7 @@ fn replace_block_fields_surgical(
     let close_tag = format!("[/{}]", block);
     let raw_bytes = std::fs::read(project_file_path)
         .map_err(|e| format!("Failed to read project file: {}", e))?;
-    let (decoded, _, _) = encoding_rs::WINDOWS_1258.decode(&raw_bytes);
-    let content = decoded.into_owned();
+    let content = decode_project_text(&raw_bytes);
 
     if !content.contains(&open_tag) {
         return Err(format!("Malformed project file: no {} block", open_tag));
@@ -5814,8 +5837,8 @@ fn replace_block_fields_surgical(
         result.push_str(line);
     }
 
-    let (encoded, _, _) = encoding_rs::WINDOWS_1258.encode(&result);
-    std::fs::write(project_file_path, &*encoded)
+    let encoded = encode_project_text(&result)?;
+    std::fs::write(project_file_path, &encoded)
         .map_err(|e| format!("Failed to write project file: {}", e))
 }
 
@@ -5887,68 +5910,32 @@ enum AssignTiming {
     Bars(i64),
 }
 
-/// Samples shorter than this many frames are assigned as one-shots.
-///
-/// Measured on our own Octatrack (Testing/assign-rule-test): 49984 frames was still a one-shot,
-/// 50112 got bars. It counts frames, not seconds: 48 kHz files of 52000 frames (1.08 s) got bars.
-const ONE_SHOT_BELOW_FRAMES: u64 = 50_048;
+/// Samples up to this many frames are assigned as one-shots, whatever their sample rate.
+const ONE_SHOT_MAX_FRAMES: u64 = 50_000;
 
-/// How much of a file name the Octatrack reads for tempo figures: a match ending at character
-/// 27 was used on our cards, an "80" starting at character 49 was not.
-const NAME_TEMPO_CHARS: usize = 32;
-
-/// How the Octatrack times a freshly-assigned plain sample.
+/// How the Octatrack times a freshly-assigned plain sample. Read from its OS over 100 files.
 ///
-/// Past the one-shot cutoff, the whole sample is taken as one 4/4 bar and that tempo is folded
-/// into the 85-170 BPM range by doubling/halving (manual p.85). The device then reads the file
-/// name: when half (or double) that tempo is a figure in it, it takes that one instead, and
-/// keeps going while the next half (or double) is in the name too - a 70 BPM loop named so
-/// loads at 70, not 140. Bars = `duration * BPM / 240`, a power of two. Samples shorter than one
-/// second (only reachable above 44.1 kHz) use the 120 BPM default with no folding. Returns None
-/// when the frames/rate can't be read.
-///
-/// Matches 344 of 346 power-of-two slots assigned on our own cards and hardware test.
+/// Past the one-shot cutoff the sample is a power-of-two number of bars, 1 bar from 65536 frames,
+/// 2 from 131072 and so on: a tempo from 80.75 to 161.5 BPM, with every file timed at 44.1 kHz.
+/// The device then reads the file name (manual p.85): when half that tempo, the tempo itself or
+/// its double is a figure in it, the first of the three is taken. The tempo is rounded to
+/// 1/24 BPM, then cut to a whole number to compare. Returns None when the frames can't be read.
 fn compute_assign_timing(audio_file_path: &Path) -> Option<AssignTiming> {
-    let (frames, sample_rate) = audio_frames_and_rate(audio_file_path)?;
-    if frames == 0 || sample_rate == 0 {
+    let (frames, _) = audio_frames_and_rate(audio_file_path)?;
+    if frames == 0 {
         return None;
     }
-    if frames < ONE_SHOT_BELOW_FRAMES {
+    if frames <= ONE_SHOT_MAX_FRAMES {
         return Some(AssignTiming::OneShot);
     }
-    let dur = frames as f64 / sample_rate as f64;
-    if dur < 1.0 {
-        return Some(AssignTiming::Bars((dur * 50.0).round() as i64));
-    }
-    let (mut bpm, mut bars) = (240.0 / dur, 1.0);
-    while bpm < 85.0 {
-        bpm *= 2.0;
-        bars *= 2.0;
-    }
-    while bpm >= 170.0 {
-        bpm /= 2.0;
-        bars /= 2.0;
-    }
-
-    let stem = audio_file_path
-        .file_stem()
-        .map(|s| {
-            s.to_string_lossy()
-                .chars()
-                .take(NAME_TEMPO_CHARS)
-                .collect::<String>()
-        })
-        .unwrap_or_default();
-    let figures = tempo_figures(&stem);
-    let named = |tempo: f64| figures.iter().any(|&n| (tempo - n as f64).abs() < 1.0);
-    if let Some(factor) = [0.5, 2.0].into_iter().find(|f| named(bpm * f)) {
-        // Figures are 30-300, so this ends once the tempo leaves that range
-        while named(bpm * factor) {
-            bpm *= factor;
-            bars *= factor;
-        }
-    }
-    Some(AssignTiming::Bars((bars * 100.0).round() as i64))
+    let bars = 2f64.powi(frames.ilog2() as i32 - 16);
+    let bpm_x24 = (24.0 * 240.0 * 44_100.0 * bars / frames as f64).round();
+    let figures = tempo_figures(&audio_file_path.file_stem()?.to_string_lossy());
+    let factor = [0.5, 1.0, 2.0]
+        .into_iter()
+        .find(|f| figures.contains(&((bpm_x24 * f / 24.0) as u32)))
+        .unwrap_or(1.0);
+    Some(AssignTiming::Bars((bars * factor * 100.0).round() as i64))
 }
 
 /// The numbers a file name could be giving a tempo with: every run of one to three digits
@@ -6063,6 +6050,7 @@ pub fn assign_samples_to_slots(
                 a.slot_index
             ));
         }
+        check_device_name(&a.audio_path)?;
     }
 
     if assignments.is_empty() {
@@ -6545,8 +6533,7 @@ pub fn clear_sample_slots(
     // Read + decode
     let raw_bytes = std::fs::read(&project_file_path)
         .map_err(|e| format!("Failed to read project file: {}", e))?;
-    let (decoded, _, _) = encoding_rs::WINDOWS_1258.decode(&raw_bytes);
-    let content = decoded.into_owned();
+    let content = decode_project_text(&raw_bytes);
 
     // Walk [SAMPLE] blocks, dropping the ones whose (TYPE, SLOT) is in to_clear.
     let mut kept_blocks: Vec<String> = Vec::new();
@@ -6596,8 +6583,8 @@ pub fn clear_sample_slots(
             result.push_str(block);
         }
         result.push_str(&post);
-        let (encoded, _, _) = encoding_rs::WINDOWS_1258.encode(&result);
-        std::fs::write(&project_file_path, &*encoded)
+        let encoded = encode_project_text(&result)?;
+        std::fs::write(&project_file_path, &encoded)
             .map_err(|e| format!("Failed to write project file: {}", e))?;
     }
 
@@ -6800,11 +6787,10 @@ fn update_project_file_paths_surgical(
         return Ok(false);
     }
 
-    // Read raw bytes and decode as Windows-1258
+    // Read raw bytes and decode
     let raw_bytes = std::fs::read(project_file_path)
         .map_err(|e| format!("Failed to read project file: {}", e))?;
-    let (decoded, _, _) = encoding_rs::WINDOWS_1258.decode(&raw_bytes);
-    let content = decoded.into_owned();
+    let content = decode_project_text(&raw_bytes);
 
     // Build a lookup: filename -> new_path
     let updates: std::collections::HashMap<String, &str> = path_updates
@@ -6887,9 +6873,9 @@ fn update_project_file_paths_surgical(
     result.push_str(&content[pos..]);
 
     if modified {
-        // Encode back to Windows-1258 and write
-        let (encoded, _, _) = encoding_rs::WINDOWS_1258.encode(&result);
-        std::fs::write(project_file_path, &*encoded)
+        // Encode back and write
+        let encoded = encode_project_text(&result)?;
+        std::fs::write(project_file_path, &encoded)
             .map_err(|e| format!("Failed to write project file: {}", e))?;
     }
 
@@ -6922,6 +6908,10 @@ pub fn fix_missing_samples(
 
     // Collect path updates for surgical write (instead of mutating project_data)
     let mut current_project_path_updates: Vec<(String, String)> = Vec::new();
+
+    for resolution in &resolutions {
+        check_device_name(&resolution.new_slot_path)?;
+    }
 
     let mut files_copied: u32 = 0;
     let mut files_moved: u32 = 0;
@@ -7194,8 +7184,7 @@ fn update_references_in_set(
     for (project_dir, project_file) in projects {
         let raw_bytes = std::fs::read(&project_file)
             .map_err(|e| format!("Failed to read project file: {}", e))?;
-        let (decoded, _, _) = encoding_rs::WINDOWS_1258.decode(&raw_bytes);
-        let content = decoded.into_owned();
+        let content = decode_project_text(&raw_bytes);
 
         let mut modified = 0u32;
         let mut result = String::with_capacity(content.len());
@@ -7258,8 +7247,8 @@ fn update_references_in_set(
                 backup_label,
             )?;
 
-            let (encoded, _, _) = encoding_rs::WINDOWS_1258.encode(&result);
-            std::fs::write(&project_file, &*encoded)
+            let encoded = encode_project_text(&result)?;
+            std::fs::write(&project_file, &encoded)
                 .map_err(|e| format!("Failed to write project file: {}", e))?;
 
             slots_updated += modified;
@@ -7415,7 +7404,7 @@ fn rescale_project_markers_for(
 ) -> Result<u32, String> {
     let raw =
         std::fs::read(project_file).map_err(|e| format!("Failed to read project file: {}", e))?;
-    let (text, _, _) = encoding_rs::WINDOWS_1258.decode(&raw);
+    let text = decode_project_text(&raw);
     let mut hits = Vec::new();
     for block in text.split("[SAMPLE]").skip(1) {
         let field = |name: &str| {
@@ -8074,8 +8063,11 @@ pub(crate) fn remap_bank_slot_references(
     }
 }
 
-/// Total Octatrack RAM in bytes (exactly 85.5 MiB = 0x5580000).
-const OT_TOTAL_RAM_BYTES: u64 = 89_653_248;
+/// The Octatrack hands out its Flex memory in pages of this size, to samples and recorders alike.
+const FLEX_PAGE_BYTES: u64 = 6144;
+
+/// Total Flex memory in bytes: 14602 pages. The OS takes 14602 and says OUT OF MEMORY at 14603.
+const OT_TOTAL_RAM_BYTES: u64 = 14_602 * FLEX_PAGE_BYTES;
 
 /// Audio PCM metadata needed for RAM calculation.
 struct AudioPcmInfo {
@@ -8271,6 +8263,7 @@ fn read_aiff_pcm_info(path: &Path) -> Option<AudioPcmInfo> {
 /// - Bit depth: 16-bit = 2 bytes per sample, 24-bit = 3 bytes per sample
 /// - If load_24bit_flex is false, 24-bit samples are downsampled to 16-bit
 ///   (2 bytes per sample instead of 3)
+/// - Rounded up to whole pages
 ///
 /// Falls back to file size on disk if audio header parsing fails.
 fn get_flex_ram_usage(path: &Path, load_24bit_flex: bool) -> u64 {
@@ -8282,7 +8275,7 @@ fn get_flex_ram_usage(path: &Path, load_24bit_flex: bool) -> u64 {
         } else {
             2 // 16-bit, or 24-bit downsampled to 16-bit
         };
-        info.num_sample_frames * info.num_channels as u64 * bytes_per_sample
+        whole_flex_pages(info.num_sample_frames * info.num_channels as u64 * bytes_per_sample)
     } else {
         // Fallback: use file size (overestimates due to headers)
         std::fs::metadata(path).map(|m| m.len()).unwrap_or(0)
@@ -8303,7 +8296,8 @@ pub fn ot_pcm_data_size(path: &Path) -> Option<u64> {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct AudioFileCheck {
     pub path: String,
-    pub ot_size_bytes: u64, // PCM data size as the OT measures it (0 if unparsable)
+    pub ot_size_bytes: u64, // Size of the audio data in the file (0 if unparsable)
+    pub bit_depth: Option<u32>, // What it takes in Flex memory depends on it
     pub compatibility: String, // "compatible" | "wrong_rate" | "incompatible" | "unknown"
 }
 
@@ -8313,23 +8307,30 @@ pub fn inspect_audio_file(path: &Path) -> AudioFileCheck {
     AudioFileCheck {
         path: path.to_string_lossy().to_string(),
         ot_size_bytes: ot_pcm_data_size(path).unwrap_or(0),
+        bit_depth: info.bit_depth,
         compatibility: info.compatibility,
     }
+}
+
+/// The memory `bytes` of audio take: every sample and every recorder starts on its own page.
+fn whole_flex_pages(bytes: u64) -> u64 {
+    bytes.div_ceil(FLEX_PAGE_BYTES) * FLEX_PAGE_BYTES
 }
 
 /// Calculate available Flex RAM in bytes for a project based on its memory settings.
 ///
 /// Formula: Total RAM - recorder buffer allocation
-/// Recorder buffer = reserved_recorder_count × reserved_recorder_length (seconds) × 44100 Hz × 2 channels × bytes_per_sample
+/// One recorder = reserved_recorder_length (seconds) × 44100 Hz × 2 channels × bytes_per_sample, in whole pages
 /// bytes_per_sample = 2 (16-bit) or 3 (24-bit, based on record_24bit setting)
 fn calculate_flex_ram_bytes(memory_settings: &MemorySettings) -> u64 {
     let bytes_per_sample: u64 = if memory_settings.record_24bit { 3 } else { 2 };
-    let recorder_bytes = memory_settings.reserved_recorder_count as u64
-        * memory_settings.reserved_recorder_length as u64
+    let one_recorder = memory_settings.reserved_recorder_length as u64
         * 44100
         * 2 // stereo
         * bytes_per_sample;
-    OT_TOTAL_RAM_BYTES.saturating_sub(recorder_bytes)
+    OT_TOTAL_RAM_BYTES.saturating_sub(
+        memory_settings.reserved_recorder_count as u64 * whole_flex_pages(one_recorder),
+    )
 }
 
 /// Truncate a byte count to MiB for display, matching Octatrack behavior:
@@ -11285,7 +11286,7 @@ pub(crate) mod tests {
         fn set_master_track(project: &TestProject, value: Option<u8>) {
             let project_file = Path::new(&project.path).join("project.work");
             let raw = fs::read(&project_file).unwrap();
-            let (decoded, _, _) = encoding_rs::WINDOWS_1258.decode(&raw);
+            let decoded = crate::project_reader::decode_project_text(&raw);
             let mut content: String = decoded
                 .lines()
                 .filter(|l| !l.trim().starts_with("MASTER_TRACK="))
@@ -11294,8 +11295,8 @@ pub(crate) mod tests {
             if let Some(v) = value {
                 content.push_str(&format!("MASTER_TRACK={}\r\n", v));
             }
-            let (encoded, _, _) = encoding_rs::WINDOWS_1258.encode(&content);
-            fs::write(&project_file, &*encoded).unwrap();
+            let encoded = crate::project_reader::encode_project_text(&content).unwrap();
+            fs::write(&project_file, &encoded).unwrap();
         }
 
         /// A sample lock on the Master track cannot select a sample either -
@@ -11358,7 +11359,7 @@ pub(crate) mod tests {
                 // Slot 10 loads the pool file, and MASTER_TRACK is set.
                 let project_file = project_dir.join("project.work");
                 let raw = fs::read(&project_file).unwrap();
-                let (decoded, _, _) = encoding_rs::WINDOWS_1258.decode(&raw);
+                let decoded = crate::project_reader::decode_project_text(&raw);
                 let mut content: String = decoded
                     .lines()
                     .filter(|l| !l.trim().starts_with("MASTER_TRACK="))
@@ -11368,8 +11369,8 @@ pub(crate) mod tests {
                 content.push_str(
                     "[SAMPLE]\r\nTYPE=STATIC\r\nSLOT=010\r\nPATH=../AUDIO/skull.wav\r\n[/SAMPLE]\r\n",
                 );
-                let (encoded, _, _) = encoding_rs::WINDOWS_1258.encode(&content);
-                fs::write(&project_file, &*encoded).unwrap();
+                let encoded = crate::project_reader::encode_project_text(&content).unwrap();
+                fs::write(&project_file, &encoded).unwrap();
                 project_dir
             };
 
@@ -11433,13 +11434,13 @@ pub(crate) mod tests {
                 });
                 let project_file = Path::new(&project.path).join("project.work");
                 let raw = fs::read(&project_file).unwrap();
-                let (decoded, _, _) = encoding_rs::WINDOWS_1258.decode(&raw);
-                let content = decoded.into_owned().replace("MASTER_TRACK=0", "").replace(
+                let decoded = crate::project_reader::decode_project_text(&raw);
+                let content = decoded.replace("MASTER_TRACK=0", "").replace(
                     "[SETTINGS]\r\n",
                     &format!("[SETTINGS]\r\nMASTER_TRACK={}\r\n", u8::from(master)),
                 );
-                let (encoded, _, _) = encoding_rs::WINDOWS_1258.encode(&content);
-                fs::write(&project_file, &*encoded).unwrap();
+                let encoded = crate::project_reader::encode_project_text(&content).unwrap();
+                fs::write(&project_file, &encoded).unwrap();
                 project
             };
 
@@ -11768,14 +11769,14 @@ pub(crate) mod tests {
             let project = Self::new();
             let file = Path::new(&project.path).join("project.work");
             let bytes = std::fs::read(&file).expect("read project");
-            let (decoded, _, _) = encoding_rs::WINDOWS_1258.decode(&bytes);
+            let decoded = crate::project_reader::decode_project_text(&bytes);
             // A default project holds only the recorder-buffer slots (129-136), which
             // the metadata reader skips - so add a real Flex slot 1 carrying the path.
             let block = format!(
                 "[SAMPLE]\r\nTYPE=FLEX\r\nSLOT=001\r\nPATH={path_value}\r\nBPMx24=2880\r\nTSMODE=2\r\nLOOPMODE=0\r\nGAIN=72\r\nTRIGQUANTIZATION=255\r\n[/SAMPLE]\r\n\r\n[SAMPLE]"
             );
-            let replaced = decoded.into_owned().replacen("[SAMPLE]", &block, 1);
-            let (encoded, _, _) = encoding_rs::WINDOWS_1258.encode(&replaced);
+            let replaced = decoded.replacen("[SAMPLE]", &block, 1);
+            let encoded = crate::project_reader::encode_project_text(&replaced).unwrap();
             std::fs::write(&file, encoded).expect("write project");
             project
         }
@@ -14468,6 +14469,16 @@ pub(crate) mod tests {
                     assert_eq!(parts.0[last].audio_track_fx1[0], fx, "{copy} content");
                 }
             }
+        }
+
+        /// The OS shows these three bytes as accented letters on its main screen
+        #[test]
+        fn part_names_are_read_in_the_device_charset() {
+            let project = TestProject::with_modified_bank(0, |bank| {
+                bank.part_names[0] = [0xC9, 0xF1, 0xE3, 0, 0, 0, 0];
+            });
+            let bank = read_single_bank(&project.path, 0).unwrap().unwrap();
+            assert_eq!(bank.parts[0].name, "Éñã");
         }
 
         #[test]
@@ -20341,7 +20352,7 @@ pub(crate) mod tests {
             let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("tests/fixtures/real_device/project.work");
             let raw = fs::read(&src).unwrap();
-            let (text, _, _) = encoding_rs::WINDOWS_1258.decode(&raw);
+            let text = crate::project_reader::decode_project_text(&raw);
             // split_inclusive keeps each line's terminator, so every other byte of the
             // file - including the footer after [/SETTINGS] - survives untouched. Joining
             // lines() output instead corrupts the footer and the parse fails for an
@@ -20355,8 +20366,8 @@ pub(crate) mod tests {
                 !stripped.contains(&format!("{key}=")),
                 "fixture must really be missing {key}"
             );
-            let (encoded, _, _) = encoding_rs::WINDOWS_1258.encode(&stripped);
-            fs::write(temp.path().join("project.work"), &*encoded).unwrap();
+            let encoded = crate::project_reader::encode_project_text(&stripped).unwrap();
+            fs::write(temp.path().join("project.work"), &encoded).unwrap();
             let path = temp.path().to_string_lossy().to_string();
             (temp, path)
         }
@@ -20402,7 +20413,7 @@ pub(crate) mod tests {
             let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("tests/fixtures/real_device/project.work");
             let raw = fs::read(&src).unwrap();
-            let (text, _, _) = encoding_rs::WINDOWS_1258.decode(&raw);
+            let text = crate::project_reader::decode_project_text(&raw);
             // 133 BPM stored as BPM*24, a value no default would produce.
             let old_tempo = text
                 .split_inclusive("\r\n")
@@ -20410,8 +20421,8 @@ pub(crate) mod tests {
                 .expect("fixture must have a tempo")
                 .to_string();
             let edited = text.replace(&old_tempo, "TEMPOx24=3192\r\n");
-            let (encoded, _, _) = encoding_rs::WINDOWS_1258.encode(&edited);
-            fs::write(temp.path().join("project.work"), &*encoded).unwrap();
+            let encoded = crate::project_reader::encode_project_text(&edited).unwrap();
+            fs::write(temp.path().join("project.work"), &encoded).unwrap();
 
             let meta = read_project_metadata(&temp.path().to_string_lossy()).unwrap();
             assert_eq!(
@@ -20466,7 +20477,7 @@ pub(crate) mod tests {
             let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("tests/fixtures/real_device/project.work");
             let raw = fs::read(&src).unwrap();
-            let (text, _, _) = encoding_rs::WINDOWS_1258.decode(&raw);
+            let text = crate::project_reader::decode_project_text(&raw);
             let total = text.matches("TRIG_MODE_MIDI=").count();
             assert_eq!(total, 8, "fixture should carry all 8 entries");
 
@@ -20483,8 +20494,8 @@ pub(crate) mod tests {
                     }
                 })
                 .collect();
-            let (encoded, _, _) = encoding_rs::WINDOWS_1258.encode(&stripped);
-            fs::write(temp.path().join("project.work"), &*encoded).unwrap();
+            let encoded = crate::project_reader::encode_project_text(&stripped).unwrap();
+            fs::write(temp.path().join("project.work"), &encoded).unwrap();
 
             assert!(
                 read_project_metadata(&temp.path().to_string_lossy()).is_ok(),
@@ -20499,7 +20510,7 @@ pub(crate) mod tests {
             let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("tests/fixtures/real_device/project.work");
             let raw = fs::read(&src).unwrap();
-            let (text, _, _) = encoding_rs::WINDOWS_1258.decode(&raw);
+            let text = crate::project_reader::decode_project_text(&raw);
             let drop = [
                 "PATTERN_TEMPO_ENABLED=",
                 "MIDI_CLOCK_SEND=",
@@ -20516,8 +20527,8 @@ pub(crate) mod tests {
                 .split_inclusive("\r\n")
                 .filter(|l| !drop.iter().any(|d| l.starts_with(d)))
                 .collect();
-            let (encoded, _, _) = encoding_rs::WINDOWS_1258.encode(&stripped);
-            fs::write(temp.path().join("project.work"), &*encoded).unwrap();
+            let encoded = crate::project_reader::encode_project_text(&stripped).unwrap();
+            fs::write(temp.path().join("project.work"), &encoded).unwrap();
 
             assert!(
                 read_project_metadata(&temp.path().to_string_lossy()).is_ok(),
@@ -23774,16 +23785,15 @@ pub(crate) mod tests {
         }
 
         pub(crate) fn write_raw_project_work(project_dir: &Path, content: &str) {
-            let (encoded, _, _) = encoding_rs::WINDOWS_1258.encode(content);
-            fs::write(project_dir.join("project.work"), &*encoded)
+            let encoded = crate::project_reader::encode_project_text(content).unwrap();
+            fs::write(project_dir.join("project.work"), &encoded)
                 .expect("Failed to write raw project.work");
         }
 
         pub(crate) fn read_raw_project_work(project_dir: &Path) -> String {
             let bytes =
                 fs::read(project_dir.join("project.work")).expect("Failed to read project.work");
-            let (decoded, _, _) = encoding_rs::WINDOWS_1258.decode(&bytes);
-            decoded.into_owned()
+            crate::project_reader::decode_project_text(&bytes)
         }
 
         #[test]
@@ -26697,8 +26707,7 @@ pub(crate) mod tests {
 
         fn read_fixture_project_work(dir: &std::path::Path) -> String {
             let bytes = fs::read(dir.join("project.work")).expect("Failed to read project.work");
-            let (decoded, _, _) = encoding_rs::WINDOWS_1258.decode(&bytes);
-            decoded.into_owned()
+            crate::project_reader::decode_project_text(&bytes)
         }
 
         #[test]
@@ -26965,7 +26974,7 @@ pub(crate) mod tests {
         // 1 × 1s × 44100 × 2ch × 2 bytes = 176,400
         assert_eq!(
             calculate_flex_ram_bytes(&settings),
-            OT_TOTAL_RAM_BYTES - 176_400
+            OT_TOTAL_RAM_BYTES - 29 * FLEX_PAGE_BYTES // 176,400 bytes
         );
     }
 
@@ -26983,7 +26992,7 @@ pub(crate) mod tests {
         // 1 × 1s × 44100 × 2ch × 3 bytes = 264,600
         assert_eq!(
             calculate_flex_ram_bytes(&settings),
-            OT_TOTAL_RAM_BYTES - 264_600
+            OT_TOTAL_RAM_BYTES - 44 * FLEX_PAGE_BYTES // 264,600 bytes
         );
     }
 
@@ -27025,7 +27034,7 @@ pub(crate) mod tests {
     // ============================================================================
     // Hardware-validated tests: recorder RAM allocation matches OT display
     // Tests derived from 10 projects created and verified on Octatrack hardware.
-    // Formula: recorder_bytes = count × length × 44100 × 2 × bps
+    // Formula: recorder_bytes = count × (length × 44100 × 2 × bps, in whole pages)
     // Free = truncate_bytes_to_mib(OT_TOTAL_RAM_BYTES - recorder_bytes)
     // ============================================================================
 
@@ -27155,6 +27164,51 @@ pub(crate) mod tests {
         };
         let capacity = calculate_flex_ram_bytes(&settings);
         assert_eq!(truncate_bytes_to_mib(capacity), 22.4);
+    }
+
+    fn recorders(count: u8, seconds: u32, record_24bit: bool) -> MemorySettings {
+        MemorySettings {
+            load_24bit_flex: false,
+            dynamic_recorders: false,
+            record_24bit,
+            reserved_recorder_count: count,
+            reserved_recorder_length: seconds,
+            flex_ram_free_mb: 0.0,
+            flex_ram_free_bytes: 0,
+        }
+    }
+
+    /// Two readings of our Octatrack that a count in exact bytes gets 0.1 too low
+    #[test]
+    fn test_hardware_recorders_take_whole_pages() {
+        for (settings, shown) in [
+            (recorders(2, 100, false), 51.9),
+            (recorders(5, 30, true), 47.7),
+        ] {
+            assert_eq!(
+                truncate_bytes_to_mib(calculate_flex_ram_bytes(&settings)),
+                shown
+            );
+        }
+    }
+
+    /// FREE MEM as the OS shows it, for 128 slots of small samples
+    #[test]
+    fn test_samples_take_whole_pages() {
+        let tiny: Vec<u64> = (0..128).map(|i| 2 * (100 + i)).collect();
+        for (settings, samples, shown) in [
+            (recorders(8, 16, false), tiny.clone(), 63.2),
+            (recorders(8, 16, false), vec![60_000; 128], 56.4),
+            (recorders(3, 7, true), tiny.clone(), 79.5),
+            (recorders(0, 16, false), tiny, 84.8),
+            (recorders(3, 7, true), vec![], 80.2),
+        ] {
+            let used: u64 = samples.into_iter().map(whole_flex_pages).sum();
+            assert_eq!(
+                truncate_bytes_to_mib(calculate_flex_ram_bytes(&settings) - used),
+                shown
+            );
+        }
     }
 
     // ============================================================================
@@ -27396,6 +27450,7 @@ pub(crate) mod tests {
         let c = inspect_audio_file(&ok);
         assert_eq!(c.compatibility, "compatible");
         assert_eq!(c.ot_size_bytes, 400);
+        assert_eq!(c.bit_depth, Some(16));
 
         // Wrong sample rate → still audio, but flagged for conversion.
         let wr = write_minimal_wav(dir.path(), "wr.wav", 1, 48000, 16, 100);
@@ -28654,6 +28709,38 @@ pub(crate) mod tests {
         );
     }
 
+    /// Checked on the OS: 8, 16 and 24-bit files take 2 bytes a sample, 24-bit ones 3 when FLEX
+    /// FORMAT is 24-BIT, and a file in two slots counts twice.
+    #[test]
+    fn test_sum_flex_counts_whole_pages_for_each_slot() {
+        let dir = TempDir::new().unwrap();
+        let spec = |bits_per_sample| hound::WavSpec {
+            channels: 1,
+            sample_rate: 44100,
+            bits_per_sample,
+            sample_format: hound::SampleFormat::Int,
+        };
+        for bits in [8, 16, 24] {
+            let path = dir.path().join(format!("b{bits}.wav"));
+            let mut w = hound::WavWriter::create(path, spec(bits)).unwrap();
+            (0..30_000).for_each(|_| w.write_sample(0i32).unwrap());
+            w.finalize().unwrap();
+        }
+        let content = surgical_write_tests::create_raw_project_work_with_custom_fields(&[
+            ("FLEX", 1, "b8.wav", None, Some(-1), None),
+            ("FLEX", 2, "b16.wav", None, Some(-1), None),
+            ("FLEX", 3, "b24.wav", None, Some(-1), None),
+            ("FLEX", 4, "b24.wav", None, Some(-1), None),
+        ]);
+        surgical_write_tests::write_raw_project_work(dir.path(), &content);
+
+        let pages = |flex_24bit| {
+            sum_flex_sample_sizes(dir.path(), flex_24bit).unwrap() as f64 / FLEX_PAGE_BYTES as f64
+        };
+        assert_eq!(pages(false), 40.0);
+        assert_eq!(pages(true), 50.0);
+    }
+
     // ============================================================================
     // sum_new_flex_sample_sizes tests
     // ============================================================================
@@ -28707,6 +28794,130 @@ pub(crate) mod tests {
                 surgical_write_tests::create_raw_project_work_with_custom_fields(&sample_tuples);
             surgical_write_tests::write_raw_project_work(project_dir, &content);
             dir
+        }
+
+        /// One second of silence under each name, in `dir`
+        fn write_wavs(dir: &Path, names: &[&str]) {
+            fs::create_dir_all(dir).unwrap();
+            for name in names {
+                let spec = hound::WavSpec {
+                    channels: 1,
+                    sample_rate: 44100,
+                    bits_per_sample: 16,
+                    sample_format: hound::SampleFormat::Int,
+                };
+                let mut w = hound::WavWriter::create(dir.join(name), spec).unwrap();
+                (0..44100).for_each(|_| w.write_sample(0i16).unwrap());
+                w.finalize().unwrap();
+            }
+        }
+
+        fn assignments(paths: &[&str]) -> Vec<SlotAssignment> {
+            paths
+                .iter()
+                .zip(1..)
+                .map(|(path, slot_index)| SlotAssignment {
+                    slot_index,
+                    audio_path: path.to_string(),
+                    set_defaults: true,
+                })
+                .collect()
+        }
+
+        /// Seen on the OS: a slot whose PATH holds 0xE3 loads the file named with an a-tilde, and
+        /// the same letter written as `&#227;` is FILE NOT FOUND.
+        #[test]
+        fn accented_names_are_written_in_the_device_charset() {
+            let dir = setup_project_for_assign(&[]);
+            let names = [
+                "ã.wav", "ì.wav", "ò.wav", "õ.wav", "ý.wav", "ð.wav", "é.wav", "ÿ.wav",
+            ];
+            write_wavs(dir.path(), &names);
+
+            let result =
+                assign_samples_to_slots(dir.path().to_str().unwrap(), "FLEX", assignments(&names))
+                    .unwrap();
+
+            let raw = fs::read(dir.path().join("project.work")).unwrap();
+            let written: Vec<u8> = raw
+                .split(|b| *b == b'\n')
+                .filter_map(|l| l.strip_prefix(b"PATH="))
+                .filter(|l| l.ends_with(b".wav\r"))
+                .map(|l| l[0])
+                .collect();
+            assert_eq!(written, [0xE3, 0xEC, 0xF2, 0xF5, 0xFD, 0xF0, 0xE9, 0xFF]);
+            // And read back, by both readers
+            for (slot, name) in result.updated_slots.iter().zip(names) {
+                assert_eq!(slot.path.as_deref(), Some(name));
+                assert!(slot.file_exists, "{name}");
+            }
+        }
+
+        /// The device only opens such a file by its DOS short name, which the app cannot know.
+        #[test]
+        fn a_name_the_device_cannot_store_is_refused_and_nothing_is_written() {
+            let dir = setup_project_for_assign(&[("FLEX", 1, "kick.wav")]);
+            let before = fs::read(dir.path().join("project.work")).unwrap();
+            for name in [
+                "日本.wav",
+                "kick – 1.wav",
+                "it’s.wav",
+                "5€.wav",
+                "e\u{301}.wav",
+            ] {
+                write_wavs(dir.path(), &["ok.wav", name]);
+                let err = assign_samples_to_slots(
+                    dir.path().to_str().unwrap(),
+                    "FLEX",
+                    assignments(&["ok.wav", name]),
+                )
+                .unwrap_err();
+                assert!(err.contains(name), "{err}");
+                assert!(err.contains("Octatrack"), "{err}");
+                assert_eq!(
+                    fs::read(dir.path().join("project.work")).unwrap(),
+                    before,
+                    "{name}"
+                );
+            }
+        }
+
+        #[test]
+        fn a_missing_sample_found_under_a_name_the_device_cannot_store_is_refused_first() {
+            let set = TempDir::new().unwrap();
+            let project = set.path().join("PROJ");
+            fs::create_dir(&project).unwrap();
+            let content = surgical_write_tests::create_raw_project_work_with_custom_fields(&[(
+                "FLEX",
+                1,
+                "kick.wav",
+                None,
+                Some(-1),
+                None,
+            )]);
+            surgical_write_tests::write_raw_project_work(&project, &content);
+            let before = fs::read(project.join("project.work")).unwrap();
+            let found = set.path().join("elsewhere");
+            write_wavs(&found, &["kick.wav"]);
+
+            let resolution = |filename: &str, new_slot_path: &str| SampleResolution {
+                filename: filename.to_string(),
+                found_path: found.join("kick.wav").to_string_lossy().to_string(),
+                action: "copy_to_project".to_string(),
+                new_slot_path: new_slot_path.to_string(),
+            };
+            let err = fix_missing_samples(
+                project.to_str().unwrap(),
+                vec![
+                    resolution("kick.wav", "kick.wav"),
+                    resolution("snare.wav", "../AUDIO/日本/snare.wav"),
+                ],
+            )
+            .unwrap_err();
+
+            assert!(err.contains("日本"), "{err}");
+            assert!(!project.join("kick.wav").exists(), "nothing copied");
+            assert_eq!(fs::read(project.join("project.work")).unwrap(), before);
         }
 
         #[test]
@@ -28834,9 +29045,19 @@ pub(crate) mod tests {
             let cases = [
                 (247868u64, AssignTiming::Bars(200)), // 240/dur folds 42.70 -> 85.40 BPM, 2 bars
                 (88200, AssignTiming::Bars(100)),     // exactly 2.0s -> 120 BPM, 1 bar
-                (50816, AssignTiming::Bars(50)),      // just past the one-shot cutoff
-                (49152, AssignTiming::OneShot),       // TTD_Clap_05, the longest one-shot seen
-                (44100, AssignTiming::OneShot),       // 1.0s
+                (50816, AssignTiming::Bars(50)),
+                // Read from the OS itself: the cutoff, then the edges of the tempo guess
+                (50000, AssignTiming::OneShot),
+                (50001, AssignTiming::Bars(50)),
+                (65535, AssignTiming::Bars(50)),   // 80.75 BPM
+                (65536, AssignTiming::Bars(100)),  // 161.5 BPM
+                (124664, AssignTiming::Bars(100)), // 84.9 BPM
+                (131071, AssignTiming::Bars(100)),
+                (131072, AssignTiming::Bars(200)),
+                (1000001, AssignTiming::Bars(800)),
+                (3000000, AssignTiming::Bars(3200)),
+                (49152, AssignTiming::OneShot), // TTD_Clap_05, the longest one-shot seen
+                (44100, AssignTiming::OneShot), // 1.0s
                 (22050, AssignTiming::OneShot),
             ];
             for (i, (frames, expected)) in cases.iter().enumerate() {
@@ -28853,9 +29074,8 @@ pub(crate) mod tests {
 
         #[test]
         fn test_compute_assign_timing_reads_tempo_figures_in_the_file_name() {
-            // Manual p.85: the 85-170 BPM guess is halved or doubled when the file name holds
-            // that tempo. Every case below was assigned on our own Octatrack (the first seven
-            // in the assign-rule-test project, the others on our cards).
+            // Manual p.85: the guess is halved or doubled when the file name holds that tempo.
+            // Every case below was assigned on our own Octatrack or by its OS in the emulator.
             use crate::ot_sidecar::test_support::wav;
             let dir = TempDir::new().unwrap();
             let cases = [
@@ -28876,13 +29096,29 @@ pub(crate) mod tests {
                     1058400,
                     AssignTiming::Bars(800),
                 ),
-                // The same tempo, but the 80 is past what the device reads of the name
+                // The whole name is read
                 (
                     "Cymatics - Eternity Phrase Wet 12 - Autumn Fall - 80 BPM C Min.wav",
                     44100,
                     529200,
-                    AssignTiming::Bars(800),
+                    AssignTiming::Bars(400),
                 ),
+                // Half the guess first, then the guess itself, then its double, one step only
+                ("a 60 120.wav", 44100, 176400, AssignTiming::Bars(100)),
+                ("b 240 60.wav", 44100, 176400, AssignTiming::Bars(100)),
+                ("c 120 240.wav", 44100, 176400, AssignTiming::Bars(200)),
+                ("d 30 60.wav", 44100, 176400, AssignTiming::Bars(100)),
+                ("e 2400.wav", 44100, 176400, AssignTiming::Bars(400)),
+                ("break 85 170.wav", 44100, 249035, AssignTiming::Bars(200)),
+                // The tempo is cut to a whole number: 60.96 is 60, 59.1 is not
+                ("f 60.wav", 44100, 173651, AssignTiming::Bars(100)),
+                ("g 61.wav", 44100, 173651, AssignTiming::Bars(200)),
+                ("h 60.wav", 44100, 179071, AssignTiming::Bars(200)),
+                // after rounding to 1/24 BPM: 171.998 is 172
+                ("i 172.wav", 44100, 123071, AssignTiming::Bars(200)),
+                // A 48 kHz file is timed as if it played at 44.1 kHz
+                ("j 60.wav", 48000, 176400, AssignTiming::Bars(100)),
+                ("k 65.wav", 48000, 176400, AssignTiming::Bars(200)),
                 // 144.8 halved to 72.4: the "72" in 172
                 (
                     "JM_172_D_Atmos.wav",
@@ -30767,15 +31003,14 @@ pub(crate) mod tests {
 
         fn write_project(content: &str) -> TempDir {
             let dir = TempDir::new().unwrap();
-            let (encoded, _, _) = encoding_rs::WINDOWS_1258.encode(content);
-            fs::write(dir.path().join("project.work"), &*encoded).unwrap();
+            let encoded = crate::project_reader::encode_project_text(content).unwrap();
+            fs::write(dir.path().join("project.work"), &encoded).unwrap();
             dir
         }
 
         fn read_project(dir: &TempDir) -> String {
             let raw = fs::read(dir.path().join("project.work")).unwrap();
-            let (decoded, _, _) = encoding_rs::WINDOWS_1258.decode(&raw);
-            decoded.into_owned()
+            crate::project_reader::decode_project_text(&raw)
         }
 
         fn apply(dir: &TempDir, updates: &[(&str, String)]) -> Result<(), String> {
@@ -30920,7 +31155,7 @@ pub(crate) mod tests {
 
         #[test]
         fn test_preserves_windows_1258_bytes_outside_settings() {
-            // Sample paths may hold non-ASCII Windows-1258 characters; they must
+            // Sample paths may hold accents, one Latin-1 byte each; they must
             // survive the decode/encode round-trip untouched.
             let content = "[SETTINGS]\r\nLOAD_24BIT_FLEX=0\r\n[/SETTINGS]\r\n\r\n[SAMPLE]\r\nTYPE=FLEX\r\nSLOT=001\r\nPATH=../AUDIO/télé çà.wav\r\n[/SAMPLE]\r\n";
             let dir = write_project(content);

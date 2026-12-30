@@ -17,6 +17,7 @@ the device first, save the project there, then open the same bank in the app.
 | # | Operation | Test | Steps | Pass Criteria |
 |---|-----------|------|-------|---------------|
 | PE1 | Layout | Four Part tabs | Open the Parts tab | Four tabs are shown, each named from the bank - the device's own Part name, with its number beside it |
+| PE383 | Layout | Accented Part name | On the Octatrack, name a Part with É or ñ, save, open the project in the app | The tab shows the accent, not a replacement sign |
 | PE2 | Layout | Switching Part shows that Part | Note a parameter value, switch to another Part tab | Every value on the page changes to that Part's values |
 | PE3 | Layout | Audio page tabs | Select an audio track (T1-T8) | Page tabs read All, SRC, AMP, LFO, FX1, FX2, REC |
 | PE4 | Layout | MIDI page tabs | Select a MIDI track | Page tabs read All, NOTE, ARP, LFO, CTRL 1, CTRL 2 |

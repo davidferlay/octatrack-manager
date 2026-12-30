@@ -18,6 +18,7 @@ import { useTablePreferences } from "../context/TablePreferencesContext";
 import type { SlotUsageEntry } from "../context/ProjectsContext";
 import { AudioPoolSidebar } from "./AudioPoolSidebar";
 import { formatFileSize, UsagePopoverBox, type PopoverAnchor } from "./AudioFileTable";
+import { flexMemoryBytes } from "../utils/flexMemory";
 import { useAudioPreview, shouldAutoPreview, scrubTarget, volumeStep, isAudioFile } from '../hooks/useAudioPreview';
 import { invalidatePoolUsage } from '../hooks/usePoolUsage';
 import { useSearchShortcut } from '../hooks/useSearchShortcut';
@@ -106,6 +107,7 @@ interface SampleSlot {
 }
 
 interface MemorySettings {
+  load_24bit_flex?: boolean;
   record_24bit: boolean;
   reserved_recorder_count: number;
   reserved_recorder_length: number;
@@ -459,30 +461,48 @@ export function SampleSlotsTable({ slots, slotPrefix, tableType, projectPath, pr
     return parts[parts.length - 1] || audioFilePath;
   }, [audioPoolPath]);
 
+  // What a slot's sample, or a dropped file, takes in Flex memory
+  const flexBytes = useCallback(
+    (audio?: { ot_size_bytes?: number | null; bit_depth?: number | null }): number =>
+      flexMemoryBytes(audio?.ot_size_bytes ?? 0, audio?.bit_depth, memorySettings?.load_24bit_flex ?? false),
+    [memorySettings]);
+
   // Core assignment logic — shared by all slot-drop/assign entry points. Validates the drop:
   // assigns what fits (single → exact target, multiple → consecutive empty slots), blocks
-  // files that would exceed Flex RAM, and warns about skipped/incompatible files.
+  // files that would exceed Flex RAM or whose name the device cannot read, and warns about
+  // skipped/incompatible files.
   const doAssignFiles = useCallback(async (
-    filePaths: string[], targetSlot: SampleSlot, carries: OtCarry[] = [],
+    droppedPaths: string[], targetSlot: SampleSlot, carries: OtCarry[] = [],
   ) => {
     if (!isEditMode) {
       setViewModeToast(true);
       setTimeout(() => setViewModeToast(false), 2500);
       return;
     }
-    if (!projectPath || filePaths.length === 0) return;
+    if (!projectPath || droppedPaths.length === 0) return;
 
     setIsAssigning(true);
     const slotTypeU = tableType === 'flex' ? 'FLEX' : 'STATIC';
 
     try {
       // Inspect dropped files for OT size + compatibility (best-effort validation inputs).
-      const checks: Record<string, { ot_size_bytes: number; compatibility: string }> = {};
+      const checks: Record<string, { ot_size_bytes: number; bit_depth?: number | null; compatibility: string }> = {};
+      // macOS spells "é" as "e" and an accent, the device as one character: ask for both
+      const composed = droppedPaths.map(f => f.normalize('NFC')).filter(f => !droppedPaths.includes(f));
       try {
-        const results = await invoke<{ path: string; ot_size_bytes: number; compatibility: string }[]>(
-          'inspect_audio_files', { paths: filePaths });
+        const results = await invoke<{ path: string; ot_size_bytes: number; bit_depth?: number | null; compatibility: string }[]>(
+          'inspect_audio_files', { paths: [...droppedPaths, ...composed] });
         if (Array.isArray(results)) for (const r of results) checks[r.path] = r;
       } catch { /* proceed without size/compat info */ }
+
+      const slotPath = (f: string): string => {
+        const path = buildRelativePath(f);
+        return checks[f.normalize('NFC')]?.ot_size_bytes ? path.normalize('NFC') : path;
+      };
+      // The device stores names in Latin-1, and says FILE NOT FOUND for any other
+      const readable = (f: string): boolean => /^[\u0000-\u00ff]*$/.test(slotPath(f));
+      const filePaths = droppedPaths.filter(readable);
+      const unreadable = droppedPaths.filter(f => !readable(f)).map(f => f.split(/[\\/]/).pop() ?? f);
 
       // Flex RAM budget in bytes (Static slots stream from card → no RAM limit). Uses the
       // exact free bytes (not the truncated MiB display value) so a sample that just fits isn't
@@ -499,13 +519,12 @@ export function SampleSlotsTable({ slots, slotPrefix, tableType, projectPath, pr
 
       if (filePaths.length === 1) {
         const f = filePaths[0];
-        const size = checks[f]?.ot_size_bytes ?? 0;
         // Replacing a filled slot frees its current sample, so use the net delta.
-        const delta = size - (targetSlot.ot_size_bytes ?? 0);
+        const delta = flexBytes(checks[f]) - flexBytes(targetSlot);
         if (delta > freeBytes) {
           blockedRam = 1;
         } else {
-          assignments.push({ slot_index: targetSlot.slot_id, audio_path: buildRelativePath(f), set_defaults: !targetSlot.path });
+          assignments.push({ slot_index: targetSlot.slot_id, audio_path: slotPath(f), set_defaults: !targetSlot.path });
           if (checks[f] && checks[f].compatibility !== 'compatible') incompatCount++;
         }
       } else {
@@ -518,9 +537,9 @@ export function SampleSlotsTable({ slots, slotPrefix, tableType, projectPath, pr
             currentSlotId++;
           }
           if (currentSlotId > 128) { skippedNoSlot = filePaths.length - i; break; }
-          const size = checks[f]?.ot_size_bytes ?? 0;
+          const size = flexBytes(checks[f]);
           if (netBytes + size > freeBytes) { blockedRam = filePaths.length - i; break; }
-          assignments.push({ slot_index: currentSlotId, audio_path: buildRelativePath(f), set_defaults: true });
+          assignments.push({ slot_index: currentSlotId, audio_path: slotPath(f), set_defaults: true });
           netBytes += size;
           if (checks[f] && checks[f].compatibility !== 'compatible') incompatCount++;
           currentSlotId++;
@@ -540,6 +559,10 @@ export function SampleSlotsTable({ slots, slotPrefix, tableType, projectPath, pr
 
       // Surface validation feedback.
       const warns: string[] = [];
+      if (unreadable.length > 0) {
+        const names = unreadable.slice(0, 3).join(', ') + (unreadable.length > 3 ? ` and ${unreadable.length - 3} more` : '');
+        warns.push(`${unreadable.length} skipped (the Octatrack cannot read ${unreadable.length === 1 ? 'this name' : 'these names'}, rename ${unreadable.length === 1 ? 'it' : 'them'} first: ${names})`);
+      }
       if (skippedNoSlot > 0) warns.push(`${skippedNoSlot} skipped (not enough empty slots)`);
       if (blockedRam > 0) warns.push(`${blockedRam} skipped (not enough Flex RAM)`);
       if (incompatCount > 0) warns.push(`${incompatCount} not OT-compatible (may play incorrectly)`);
@@ -558,7 +581,7 @@ export function SampleSlotsTable({ slots, slotPrefix, tableType, projectPath, pr
     } finally {
       setIsAssigning(false);
     }
-  }, [isEditMode, projectPath, tableType, slotPrefix, slots, memorySettings, buildRelativePath, onSlotsUpdated, onFlexRamUpdated, showNotice, audioPoolPath]);
+  }, [isEditMode, projectPath, tableType, slotPrefix, slots, memorySettings, flexBytes, buildRelativePath, onSlotsUpdated, onFlexRamUpdated, showNotice, audioPoolPath]);
 
   // Live ref so the mount-time OS drag-drop listener can call the latest doAssignFiles.
   const doAssignFilesRef = useRef(doAssignFiles);
@@ -938,7 +961,7 @@ export function SampleSlotsTable({ slots, slotPrefix, tableType, projectPath, pr
         if (!withAttributes && !from.path) return sum; // nothing assigned there
         const now = slots.find(s => s.slot_id === to);
         if (!withAttributes && now?.path === from.path) return sum;
-        return sum + (from.ot_size_bytes ?? 0) - (now?.ot_size_bytes ?? 0);
+        return sum + flexBytes(from) - flexBytes(now);
       }, 0);
       return delta > free ? `Not enough Flex RAM: ${((delta - free) / (1024 * 1024)).toFixed(1)} MB short` : undefined;
     };
@@ -946,7 +969,7 @@ export function SampleSlotsTable({ slots, slotPrefix, tableType, projectPath, pr
       ? (n === 1 ? 'The copied slot has no sample' : 'The copied slots have no sample')
       : undefined;
     return { pairs, why: ramWhy(true), sampleWhy: noSample ?? ramWhy(false) };
-  }, [projectPath, isEditMode, slotLabel, menuTargetSlots, tableType, memorySettings, slots]);
+  }, [projectPath, isEditMode, slotLabel, menuTargetSlots, tableType, memorySettings, flexBytes, slots]);
 
   const pasteSlots = useCallback(async (target: SampleSlot, withAttributes: boolean) => {
     const plan = pastePlan(target);

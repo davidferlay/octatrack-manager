@@ -2139,8 +2139,8 @@ mod tests {
 
         content.push_str("############################\r\n\r\n");
 
-        let (encoded, _, _) = encoding_rs::WINDOWS_1258.encode(&content);
-        std::fs::write(project_dir.join("project.work"), &*encoded).unwrap();
+        let encoded = crate::project_reader::encode_project_text(&content).unwrap();
+        std::fs::write(project_dir.join("project.work"), &encoded).unwrap();
 
         for bank_num in 1..=16 {
             std::fs::write(

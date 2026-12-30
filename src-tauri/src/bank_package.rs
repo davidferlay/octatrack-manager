@@ -1413,7 +1413,7 @@ mod tests {
                 None,
                 None,
             )]);
-            let (project, _, _) = encoding_rs::WINDOWS_1258.encode(&raw);
+            let project = crate::project_reader::encode_project_text(&raw).unwrap();
             zip_with(
                 zip,
                 &[

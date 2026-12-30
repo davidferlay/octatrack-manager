@@ -1,12 +1,13 @@
 import { test, expect, Page } from '@playwright/test'
 
 // Mocks just enough backend for the Flex slots tab + Audio Pool sidebar.
-async function setupMocks(page: Page, opts?: { withAudioPool?: boolean; withUsage?: boolean }) {
+async function setupMocks(page: Page, opts?: { withAudioPool?: boolean; withUsage?: boolean; extraFile?: string }) {
   const withAudioPool = opts?.withAudioPool ?? true
   // Off by default: a usage map makes the Usage column appear, which the other
   // tests here do not expect.
   const withUsage = opts?.withUsage ?? false
-  await page.addInitScript(({ withAudioPool, withUsage }: { withAudioPool: boolean; withUsage: boolean }) => {
+  const extraFile = opts?.extraFile
+  await page.addInitScript(({ withAudioPool, withUsage, extraFile }: { withAudioPool: boolean; withUsage: boolean; extraFile?: string }) => {
     ;(window as any).__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} }
     ;(window as any).__invokeCalls = []
     ;(window as any).__TAURI_INTERNALS__ = {
@@ -39,9 +40,11 @@ async function setupMocks(page: Page, opts?: { withAudioPool?: boolean; withUsag
               { name: 'Drums', size: 0, channels: 0, bit_rate: 0, sample_rate: 0, is_directory: true, path: '/test/set/AUDIO/Drums' },
               { name: 'kick.wav', size: 1024, channels: 2, bit_rate: 16, sample_rate: 44100, is_directory: false, path: '/test/set/AUDIO/kick.wav' },
               { name: 'snare.wav', size: 2048, channels: 1, bit_rate: 24, sample_rate: 48000, is_directory: false, path: '/test/set/AUDIO/snare.wav' },
+              ...(extraFile ? [{ name: extraFile, size: 1024, channels: 1, bit_rate: 16, sample_rate: 44100, is_directory: false, path: `/test/set/AUDIO/${extraFile}` }] : []),
             ]
           case 'expand_audio_paths':
-            return [] // dropped/dragged folders expand to their files; not exercised here
+            // Dropped/dragged folders expand to their files: only extraFile gets that far here
+            return extraFile ? (args as { paths: string[] }).paths : []
           case 'reveal_in_file_manager':
             return null
           case 'get_existing_banks':
@@ -108,7 +111,7 @@ async function setupMocks(page: Page, opts?: { withAudioPool?: boolean; withUsag
         }
       },
     }
-  }, { withAudioPool, withUsage })
+  }, { withAudioPool, withUsage, extraFile })
 }
 
 async function openFlexTab(page: Page) {
@@ -215,6 +218,18 @@ test.describe('Audio Pool sidebar in Flex slots', () => {
     await expect(page.getByText(/Assign to first empty slot/i)).toBeVisible()
     // No slot selected yet → "Assign to selected slot" is absent
     await expect(page.getByText(/Assign to selected slot/i)).toHaveCount(0)
+  })
+
+  test('a file whose name the device cannot read is skipped with a notice', async ({ page }) => {
+    await setupMocks(page, { withAudioPool: true, extraFile: '日本.wav' })
+    await openFlexTab(page)
+    await page.locator('.mode-toggle').click()
+    await page.locator('.audio-pool-toggle-btn').first().click()
+    await page.locator('.audio-pool-sidebar tbody tr', { hasText: '日本.wav' }).click({ button: 'right' })
+    await page.getByText(/Assign to first empty slot/i).click()
+    await expect(page.getByText(/1 skipped \(the Octatrack cannot read this name, rename it first: 日本\.wav\)/)).toBeVisible()
+    const calls = await page.evaluate(() => (window as any).__invokeCalls.map((c: any) => c[0]))
+    expect(calls).not.toContain('assign_samples_to_slots')
   })
 
   test('"Assign to selected slot" appears once a slot is selected', async ({ page }) => {

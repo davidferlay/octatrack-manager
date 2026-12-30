@@ -27,7 +27,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Pinned to an exact commit, not a branch: a moving branch would let a parser change
 # arrive on a plain `cargo update`, and a bad parse here means projects stop opening.
-ot-tools-io = { git = "https://gitlab.com/davidferlay/ot-tools-io.git", rev = "46d886d027213296319f22ec0b401442a550387a" }
+ot-tools-io = { git = "https://gitlab.com/davidferlay/ot-tools-io.git", rev = "b91a2e92ce4a7afd282b9f49a4a9a68aa5ccac5c" }
 sysinfo = "0.32"
 trash = "5"
 walkdir = "2"
@@ -40,7 +40,6 @@ symphonia = { version = "0.5", features = ["mp3", "flac", "ogg", "aac", "wav", "
 rubato = "0.15"
 once_cell = "1.19"
 chrono = "0.4"
-encoding_rs = "0.8"
 zip = { version = "4", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]

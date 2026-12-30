@@ -209,6 +209,27 @@ This means you can always revert changes by copying the backed-up files back int
 While automatic backups provide a safety net, it’s strongly advised to keep your own copies of your projects as well.
 :::
 
+## 15. Load Your Changes on the Octatrack {#load-changes}
+
+The Octatrack keeps the open project in its own memory, even when it is switched off. A change made on the card shows up when the Octatrack opens the project again. There are two safe ways to do it.
+
+Over USB:
+
+1. On the Octatrack, choose **PROJ > SYSTEM > USB DISK MODE**.
+2. Make your changes in Octatrack Manager.
+3. Eject the card from your computer, then leave USB DISK MODE on the Octatrack. It opens the project again, with your changes.
+
+With a card reader:
+
+1. On the Octatrack, open another project (**PROJ > PROJECT > CHANGE**), then switch it off and take the card out.
+2. Make your changes in Octatrack Manager, and eject the card from your computer.
+3. Put the card back, and open your project with **PROJ > PROJECT > CHANGE**.
+
+:::warning
+- Do not use **PROJ > PROJECT > RELOAD** to see your changes: it goes back to the last save made on the Octatrack, and discards everything done in Octatrack Manager since.
+- If your project was still open on the Octatrack when you took the card out, the Octatrack writes its own copy of the current bank and of the project settings over your changes to them. The other banks keep yours.
+:::
+
 ## Tips
 
 - **Refresh:** If you insert a CF card, or make any change in Projects while the app is open, click the **Refresh** (↻) button in the header.

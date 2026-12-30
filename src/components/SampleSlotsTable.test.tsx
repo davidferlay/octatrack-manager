@@ -1086,9 +1086,78 @@ describe('SampleSlotsTable — slot drop validation', () => {
     expect(await screen.findByText(/not enough empty slots/i)).toBeInTheDocument()
   })
 
+  it('does not count a 24-bit file at full size when Flex memory is 16-bit', async () => {
+    mockInvoke.mockImplementation(async (cmd, args) => {
+      const paths = ((args ?? {}) as { paths?: string[] }).paths ?? []
+      if (cmd === 'expand_audio_paths') return paths
+      if (cmd === 'inspect_audio_files') return paths.map(path => ({ path, ot_size_bytes: 90_000, bit_depth: 24, compatibility: 'compatible' }))
+      if (cmd === 'assign_samples_to_slots') return { assigned_count: 1, updated_slots: [], flex_ram_free_mb: 0 }
+      return []
+    })
+    const memorySettings = { load_24bit_flex: false, record_24bit: false, reserved_recorder_count: 8, reserved_recorder_length: 16, flex_ram_free_mb: 0, flex_ram_free_bytes: 10 * 6144 }
+    renderWithProvider(
+      <SampleSlotsTable slots={makeSlots([100])} slotPrefix="F" tableType="flex" isEditMode projectPath="/proj" memorySettings={memorySettings} />
+    )
+    dropFilesOn('F100', ['/p/a.wav'])
+    await waitFor(() => expect(assignCall()).toBeTruthy())
+  })
+
+  it('skips a file whose name the device cannot read, says which, and assigns the others', async () => {
+    renderWithProvider(
+      <SampleSlotsTable slots={makeSlots([100, 101])} slotPrefix="F" tableType="flex" isEditMode projectPath="/proj" />
+    )
+    dropFilesOn('F100', ['/p/日本.wav', '/p/não é.wav'])
+    await waitFor(() => expect(assignCall()).toBeTruthy())
+    expect((assignCall()![1] as { assignments: unknown[] }).assignments).toEqual([
+      { slot_index: 100, audio_path: '/p/não é.wav', set_defaults: true },
+    ])
+    expect(await screen.findByText(/1 skipped \(the Octatrack cannot read this name, rename it first: 日本\.wav\)/)).toBeInTheDocument()
+  })
+
+  it('assigns nothing when the only file has a name the device cannot read', async () => {
+    renderWithProvider(
+      <SampleSlotsTable slots={makeSlots([100])} slotPrefix="F" tableType="flex" isEditMode projectPath="/proj" />
+    )
+    dropFilesOn('F100', ['/p/kick – 1.wav'])
+    expect(await screen.findByText(/Nothing assigned.*kick – 1\.wav/)).toBeInTheDocument()
+    expect(assignCall()).toBeUndefined()
+  })
+
+  // macOS lists "é" as "e" and an accent, and opens the file under either spelling
+  it('uses the one-character accent when the file answers to it', async () => {
+    mockInvoke.mockImplementation(async (cmd, args) => {
+      const paths = ((args ?? {}) as { paths?: string[] }).paths ?? []
+      if (cmd === 'expand_audio_paths') return paths
+      if (cmd === 'inspect_audio_files') return paths.map(path => ({ path, ot_size_bytes: 1000, bit_depth: 16, compatibility: 'compatible' }))
+      if (cmd === 'assign_samples_to_slots') return { assigned_count: 1, updated_slots: [], flex_ram_free_mb: 80 }
+      return []
+    })
+    renderWithProvider(
+      <SampleSlotsTable slots={makeSlots([100])} slotPrefix="F" tableType="flex" isEditMode projectPath="/proj" />
+    )
+    dropFilesOn('F100', ['/p/cafe\u0301.wav'])
+    await waitFor(() => expect(assignCall()).toBeTruthy())
+    expect((assignCall()![1] as { assignments: { audio_path: string }[] }).assignments[0].audio_path).toBe('/p/caf\u00e9.wav')
+  })
+
+  it('refuses the two-character accent when the file only exists that way', async () => {
+    mockInvoke.mockImplementation(async (cmd, args) => {
+      const paths = ((args ?? {}) as { paths?: string[] }).paths ?? []
+      if (cmd === 'expand_audio_paths') return paths
+      if (cmd === 'inspect_audio_files') return paths.map(path => ({ path, ot_size_bytes: path.includes('\u0301') ? 1000 : 0, bit_depth: 16, compatibility: 'compatible' }))
+      return []
+    })
+    renderWithProvider(
+      <SampleSlotsTable slots={makeSlots([100])} slotPrefix="F" tableType="flex" isEditMode projectPath="/proj" />
+    )
+    dropFilesOn('F100', ['/p/cafe\u0301.wav'])
+    expect(await screen.findByText(/Nothing assigned.*rename it first/)).toBeInTheDocument()
+    expect(assignCall()).toBeUndefined()
+  })
+
   it('blocks files that would exceed Flex RAM and warns', async () => {
-    // Two empty slots, but only ~1 KB of Flex RAM free; each file is 1000 bytes.
-    const memorySettings = { record_24bit: false, reserved_recorder_count: 8, reserved_recorder_length: 16, flex_ram_free_mb: 0.001 }
+    // Two empty slots, one page of 6144 bytes free. The files are 1000 bytes: a page each.
+    const memorySettings = { load_24bit_flex: false, record_24bit: false, reserved_recorder_count: 8, reserved_recorder_length: 16, flex_ram_free_mb: 0, flex_ram_free_bytes: 6144 }
     renderWithProvider(
       <SampleSlotsTable slots={makeSlots([100, 101])} slotPrefix="F" tableType="flex" isEditMode projectPath="/proj" memorySettings={memorySettings} />
     )

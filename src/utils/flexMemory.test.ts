@@ -1,0 +1,20 @@
+import { describe, it, expect } from 'vitest'
+import { flexMemoryBytes } from './flexMemory'
+
+// Page counts read on the OS: 128 slots of a 30,000 frame mono file
+describe('flexMemoryBytes', () => {
+  it.each([
+    ['8-bit', 30_000, 8, false, 10],
+    ['16-bit', 60_000, 16, false, 10],
+    ['24-bit in a 16-bit memory', 90_000, 24, false, 10],
+    ['16-bit in a 24-bit memory', 60_000, 16, true, 10],
+    ['24-bit in a 24-bit memory', 90_000, 24, true, 15],
+    ['one frame', 2, 16, false, 1],
+    ['exactly one page', 6144, 16, false, 1],
+    ['a byte pair more', 6146, 16, false, 2],
+    ['no audio', 0, 16, false, 0],
+    ['unknown depth', 60_000, null, false, 10],
+  ] as const)('%s', (_name, size, depth, flex24, pages) => {
+    expect(flexMemoryBytes(size, depth, flex24)).toBe(pages * 6144)
+  })
+})

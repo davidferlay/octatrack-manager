@@ -114,7 +114,7 @@
 | PM85 | Discovery | Empty set persists after rescan | Create an empty Set via the app, click Refresh | Empty Set still appears after rescan |
 | **Flex RAM Display** | | | | |
 | PM86 | Flex RAM | FREE MEM shown on Flex tab | Open a project with Flex samples loaded, go to Flex tab | "FREE MEM: XX.X MB" badge shown in toolbar, value accounts for loaded samples |
-| PM87 | Flex RAM | FREE MEM matches Octatrack | Compare FREE MEM value with Octatrack's Flex slot list menu | Values match within ±0.1 MiB (same memory settings, same loaded samples) |
+| PM87 | Flex RAM | FREE MEM matches Octatrack | Compare FREE MEM value with Octatrack's Flex slot list menu | Same figure on both, whatever the memory settings and the number of samples |
 | PM88 | Flex RAM | FREE MEM not shown on Static tab | Open a project, go to Static tab | No FREE MEM badge displayed |
 | PM89 | Flex RAM | FREE MEM reflects recorder settings | Open projects with different recorder buffer settings | FREE MEM value differs according to reserved recorder count and length |
 | PM90 | Flex RAM | Truncation display ≥10 MiB | Open a project where free RAM is ≥10 MiB | Value shown with 1 decimal place, truncated (floor), e.g. 72.04→72.0 |
@@ -122,6 +122,8 @@
 | PM92 | Flex RAM | Empty project shows 85.5 | Open a project with no flex samples and no reserved recorders | FREE MEM shows exactly 85.5 MB (total OT RAM) |
 | PM93 | Flex RAM | 16-bit recorders reduce RAM | Open project with 8×16-bit recorders at 30s | FREE MEM shows 45.1 MB (formula: 8×30×44100×2×2 bytes reserved) |
 | PM94 | Flex RAM | 24-bit recorders reduce RAM more | Open project with 8×24-bit recorders at 30s | FREE MEM shows 24.9 MB (formula: 8×30×44100×2×3 bytes reserved) |
+| PM163 | Flex RAM | Many small samples | Load the 128 Flex slots with very short samples, 8 recorders of 16 s in 16-bit | FREE MEM shows 63.2 MB, as the Octatrack does |
+| PM164 | Flex RAM | Two long recorders | No Flex sample, 2 recorders of 100 s in 16-bit, then 5 recorders of 30 s in 24-bit | 51.9 MB, then 47.7 MB, as the Octatrack does |
 | **Memory Settings (Edit Mode)** | | | | |
 | PM95 | Memory Edit | Settings editable in Edit mode | Toggle Edit mode on Overview tab | Memory fields (Flex Format, Dynamic Recorders, Recorder Format, Reserve Recordings, Reserve Length) become editable dropdowns/inputs |
 | PM96 | Memory Edit | Settings read-only in View mode | Toggle Edit mode off on Overview tab | Memory fields revert to read-only labels |

@@ -143,7 +143,7 @@ const DEFAULT_PROJECT_SIZE_BYTES: u64 = 12 * 1024 * 1024;
 /// command is a thin wrapper that runs this on the blocking thread pool.
 /// Rewrite every `TRIGQUANTIZATION=255` to `TRIGQUANTIZATION=-1` in a project file.
 /// The token is pure ASCII, so the replacement is safe to do at the byte level without
-/// decoding the Windows-1258 payload. Returns the number of replacements made.
+/// decoding the Latin-1 payload. Returns the number of replacements made.
 fn normalize_trig_quantization(project_work_path: &Path) -> std::io::Result<usize> {
     let from: &[u8] = b"TRIGQUANTIZATION=255";
     let to: &[u8] = b"TRIGQUANTIZATION=-1";
@@ -1687,7 +1687,7 @@ mod tests {
         let set = tmp_dir();
         let path = create_project_sync(set.path(), "TQ").unwrap();
         let bytes = fs::read(Path::new(&path).join("project.work")).unwrap();
-        let (text, _, _) = encoding_rs::WINDOWS_1258.decode(&bytes);
+        let text = crate::project_reader::decode_project_text(&bytes);
         assert!(
             text.contains("TRIGQUANTIZATION=-1"),
             "expected signed -1 trig quantization"

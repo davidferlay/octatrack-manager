@@ -62,5 +62,5 @@ The following formats are **not** playable on the Octatrack, but Octatrack Manag
 
 - **Disk-Based Operation:** Octatrack Manager operates directly on the files on your CF card or computer. It does not connect to the Octatrack via USB for "live" control or parameter syncing.
 - **Project Loading:** The app currently focuses on one "active" project at a time in the detail view. However, the **Tools** tab allows you to select any other project on your system as a destination for copy operations.
-- **Hardware Integration:** To see your changes on the Octatrack, you must eject the CF card from your computer, insert it into the Octatrack, and load (or reload) the project on the device.
+- **Hardware Integration:** The Octatrack keeps the open project in its own memory: it sees your changes when it opens the project again, and its Reload Project discards them. See [Load Your Changes on the Octatrack](../getting-started/quick-start.md#load-changes).
 - **OS 1.40+ Only:** As noted above, older projects must be updated on the hardware first. The app cannot "up-convert" old project files automatically.
