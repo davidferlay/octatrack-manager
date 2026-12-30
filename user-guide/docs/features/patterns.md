@@ -222,7 +222,7 @@ A value with a set of choices, in the step details panel or in a pattern's setti
 
 Under TRIG, a click on a value opens its picker:
 
-- Condition: NONE, then the 64 conditions in the Octatrack's order: Fill, NotFill, Pre, NotPre, Nei, NotNei, 1st, Not1st, the percentages from 1% to 99% (under Probability), then 1:2 to 8:8 (under A:B)
+- Condition: OFF, then the 64 conditions in the Octatrack's order: Fill, NotFill, Pre, NotPre, Nei, NotNei, 1st, Not1st, the percentages from 1% to 99% (under Probability), then 1:2 to 8:8 (under A:B)
 - Trig count: 1x to 8x, on two lines of 4
 - Micro-timing: from -23/384 to +23/384 of a step, 0 in the middle
 - Rec Sources, without a picker: INAB (inputs A and B), INCD (inputs C and D) and SRC3 (the source chosen as SRC3 in the recorder's setup), each switched on or off with a click, as with [TRIG] and [REC1] to [REC3] on the Octatrack. A recorder trig keeps at least one, so its last one cannot be switched off. It needs no other trig on the step, and is in the Rec view's panel too. Over several steps, a source only some of them record from is drawn in between: a click switches it on for all, and leaves their other sources alone

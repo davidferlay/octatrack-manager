@@ -10,6 +10,7 @@
  */
 const CHAIN_AFTER_LABELS: Record<number, string> = {
   0: 'PLEN',
+  1: '1/16',
   2: '2/16',
   3: '3/16',
   4: '4/16',
@@ -28,8 +29,8 @@ const CHAIN_AFTER_LABELS: Record<number, string> = {
 };
 
 /**
- * The CHAIN AFTER setting as the device shows it. A value the device does not offer
- * (there is no setting 1) falls back to its number rather than being hidden.
+ * The CHAIN AFTER setting as the device shows it. It names 1 too, though its own knob
+ * goes from PLEN to 2/16. Anything past the list falls back to its number.
  */
 export function formatChainAfter(value: number): string {
   return CHAIN_AFTER_LABELS[value] ?? String(value);

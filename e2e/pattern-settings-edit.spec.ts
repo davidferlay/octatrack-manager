@@ -1679,7 +1679,7 @@ test.describe('Patterns tab - step editing', () => {
     await openEditor(page)
     await stepCell(page, 0).click()
     await stepCell(page, 1).click({ modifiers: ['Shift'] })
-    await expect(panel(page).getByLabel('Condition', { exact: true })).toHaveText('mixed: Fill, NONE')
+    await expect(panel(page).getByLabel('Condition', { exact: true })).toHaveText('mixed: Fill, OFF')
     await expect(panel(page).getByLabel('Trig count', { exact: true })).toHaveText('1x')
   })
 

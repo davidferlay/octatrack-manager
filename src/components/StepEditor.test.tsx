@@ -58,7 +58,7 @@ describe('StepEditor: the four trig values', () => {
   it('a trig with none of them reads their defaults, the same in Edit mode', () => {
     const { view } = setup([trig(0)], { edit: false })
     const viewed = read()
-    expect(viewed.TRIG).toEqual(['Trig Type: Trigger', 'Condition: NONE', 'Trig count: 1x', 'Micro-timing: 0', 'Sample lock: TRK DEFAULT'])
+    expect(viewed.TRIG).toEqual(['Trig Type: Trigger', 'Condition: OFF', 'Trig count: 1x', 'Micro-timing: 0', 'Sample lock: TRK DEFAULT'])
     view.unmount()
     setup([trig(0)])
     expect(read()).toEqual(viewed)
@@ -84,15 +84,15 @@ describe('StepEditor: the four trig values', () => {
     const dialog = screen.getByRole('dialog')
     expect(dialog).toHaveTextContent('Steps 1, 5')
     expect([...dialog.querySelectorAll('h4')].map((h) => h.textContent)).toEqual(['Probability', 'A:B'])
-    expect(within(dialog).getByRole('button', { name: 'NONE' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(dialog).getByRole('button', { name: 'OFF' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('steps that differ read mixed, and any pick evens them out', async () => {
     const { onEdit, user } = setup([trig(0, { trig_condition: 'Fill' }), trig(1)])
-    expect(button('Condition')).toHaveTextContent('mixed: Fill, NONE')
+    expect(button('Condition')).toHaveTextContent('mixed: Fill, OFF')
     await user.click(button('Condition'))
     expect(within(screen.getByRole('dialog')).queryByRole('button', { pressed: true })).toBeNull()
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'NONE' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'OFF' }))
     expect(onEdit).toHaveBeenCalledExactlyOnceWith({ kind: 'condition', track: 0, steps: [0, 1], condition: 0 })
   })
 

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { formatChainAfter, chainAfterSteps } from './chainAfter'
+import { CHAIN_VALUES } from './patternSettings'
 
 describe('formatChainAfter', () => {
   it('names the setting that plays the pattern to its end', () => {
@@ -24,10 +25,15 @@ describe('formatChainAfter', () => {
     expect(named).toHaveLength(16)
   })
 
-  it('falls back to the number for a value the device does not offer', () => {
-    // There is no setting 1, and 255 is the "follow the project" marker
-    expect(formatChainAfter(1)).toBe('1')
+  it('names 1 as the device does, though its knob steps over it', () => {
+    expect(formatChainAfter(1)).toBe('1/16')
+    expect(CHAIN_VALUES).not.toContain(1)
+  })
+
+  it('falls back to the number for a value past the list', () => {
+    // 255 is the "follow the project" marker
     expect(formatChainAfter(255)).toBe('255')
+    expect(formatChainAfter(17)).toBe('17')
   })
 })
 
@@ -42,7 +48,7 @@ describe('chainAfterSteps', () => {
     expect(chainAfterSteps(0)).toBeNull()
   })
 
-  it('has none for a value the device does not offer', () => {
-    expect(chainAfterSteps(1)).toBeNull()
+  it('has none for a value past the list', () => {
+    expect(chainAfterSteps(17)).toBeNull()
   })
 })

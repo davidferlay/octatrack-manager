@@ -10,7 +10,7 @@ import type { FieldSpec } from './partFieldSpecs'
 describe('step edit tables', () => {
   it('condition codes follow the device order', () => {
     expect(CONDITIONS).toHaveLength(65)
-    expect([CONDITIONS[0], CONDITIONS[1], CONDITIONS[2], CONDITIONS[8]]).toEqual(['NONE', 'Fill', 'NotFill', 'Not1st'])
+    expect([CONDITIONS[0], CONDITIONS[1], CONDITIONS[2], CONDITIONS[8]]).toEqual(['OFF', 'Fill', 'NotFill', 'Not1st'])
     expect([CONDITIONS[9], CONDITIONS[29], CONDITIONS[30], CONDITIONS[64]]).toEqual(['1%', '99%', '1:2', '8:8'])
     expect(conditionCode('NotFill')).toBe(2)
     expect(conditionCode(null)).toBe(0)

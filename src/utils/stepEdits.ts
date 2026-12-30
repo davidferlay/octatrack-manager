@@ -10,7 +10,7 @@ const PERCENTS = [1, 2, 4, 6, 9, 13, 19, 25, 33, 41, 50, 59, 67, 75, 81, 87, 91,
 
 /** Index = the stored condition code, named as the reader names it (decode_trig_condition) */
 export const CONDITIONS: readonly string[] = [
-  'NONE', 'Fill', 'NotFill', 'Pre', 'NotPre', 'Nei', 'NotNei', '1st', 'Not1st',
+  'OFF', 'Fill', 'NotFill', 'Pre', 'NotPre', 'Nei', 'NotNei', '1st', 'Not1st',
   ...PERCENTS.map((p) => `${p}%`),
   ...[2, 3, 4, 5, 6, 7, 8].flatMap((b) => Array.from({ length: b }, (_, a) => `${a + 1}:${b}`)),
 ]
