@@ -29,6 +29,21 @@ export const AMP_HOLD: readonly string[] = [
   '104.0', '108.0', '112.0', '116.0', '120.0', '124.0', '128.0', 'INF',
 ];
 
+/**
+ * A MIDI note's length: LEN on the NOTE page and NLEN on the ARP page.
+ *
+ * Read off the device's own screen, value by value. It names the lengths that are a note
+ * division and shows the number itself for the rest; 6 is one sixteenth step, and the top
+ * of the range is INF.
+ */
+const NOTE_DIVISIONS: Readonly<Record<number, string>> = {
+  3: '1/32', 6: '1/16', 9: '3/32', 12: '1/8', 15: '5/32', 18: '3/16', 21: '7/32', 24: '1/4',
+  27: '9/32', 30: '5/16', 36: '3/8', 42: '7/16', 48: '1/2', 54: '9/16', 60: '5/8', 72: '3/4',
+  84: '7/8', 96: '1/1', 108: '9/8', 120: '11/8', 126: '6/3', 127: 'INF',
+};
+export const NOTE_LENGTH: readonly string[] =
+  Array.from({ length: 128 }, (_, v) => NOTE_DIVISIONS[v] ?? String(v));
+
 /** RTRG, the number of retrigs, ending at INF. */
 export const RETRIG_COUNT: readonly string[] = [
   '1', '2', '3', '4', '5', '6', '7', '8',

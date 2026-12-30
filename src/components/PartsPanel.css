@@ -1419,6 +1419,42 @@
   opacity: 1;
 }
 
+/* A CTRL control's own switch, in the corner of its cell so turning it on or off moves
+   nothing. Off, the knob stays where it was, faint: the device keeps the value too. */
+.parts-track .param-item,
+.parts-individual-section .param-item {
+  position: relative;
+}
+
+.param-switch {
+  position: absolute;
+  top: -2px;
+  left: -4px;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: #777;
+  font-size: 9px;
+  line-height: 16px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.param-switch[aria-pressed='true'] {
+  color: #4ade80;
+}
+
+.param-switch:hover,
+.param-switch:focus-visible {
+  color: #fbbf24;
+}
+
+.param-off .param-control {
+  opacity: 0.3;
+}
+
 /* A value that differs from the Part's saved copy reads in the edit borders' orange,
    fading in as they do */
 .param-changed .param-value,

@@ -249,7 +249,8 @@ Some locks are shown as text and not edited:
 
 - A Pickup machine's SRC parameters: the Octatrack does not lock them (manual A.5)
 - XVOL on the AMP page: the Octatrack sets it from scenes only (manual 10.3.2)
-- For now, with a tooltip: MIDI LEN, ARP NLEN and the CTRL1 and CTRL2 pages. How the Octatrack stores them is not settled yet: the note-length table is not known, and CTRL values read OFF until they are switched on in the Part, where that switch is kept is not known
+
+A MIDI track's CTRL locks can be set while their control is OFF in the Part, as on the Octatrack. The Octatrack reads such a lock as OFF; hovering its name says so. Switch the control on in the [Parts editor](./parts-editor.md).
 
 ### Copying, pasting and clearing
 

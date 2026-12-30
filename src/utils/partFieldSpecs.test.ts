@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { machineTypesForTrack, MACHINE_TYPES, fieldSpec, stepInSpec, clampToSpec, formatSpecValue, parseSpecValue, isDeviceField, noteName, machineParamLabels, SCENE_XVOL_SPEC, SCENE_XLV_SPEC, TRACK_LEVEL_SPEC } from './partFieldSpecs'
+import { machineTypesForTrack, MACHINE_TYPES, fieldSpec, stepInSpec, clampToSpec, ctrlSwitch, formatSpecValue, parseSpecValue, isDeviceField, noteName, machineParamLabels, SCENE_XVOL_SPEC, SCENE_XLV_SPEC, TRACK_LEVEL_SPEC } from './partFieldSpecs'
 
 /**
  * The numbers asserted here are what the device itself wrote: each preset project was
@@ -171,11 +171,34 @@ describe('MIDI tracks', () => {
     expect(parseSpecValue('x4', spd)).toBe(3)
   })
 
-  it('offers the sixteen MIDI channels, counted from one', () => {
+  it('offers OFF and the sixteen MIDI channels, each stored as its own number', () => {
     const chan = fieldSpec('midi_notes.chan')!
-    expect([chan.min, chan.max]).toEqual([0, 15])
-    expect(chan.options![0].label).toBe('1')
-    expect(chan.options![15].label).toBe('16')
+    expect([chan.min, chan.max, chan.default]).toEqual([0, 16, 0])
+    expect([0, 1, 16].map(v => formatSpecValue(v, chan))).toEqual(['OFF', '1', '16'])
+  })
+
+  it('names the note lengths the device names, on NOTE and on ARP, and numbers the rest', () => {
+    for (const f of ['midi_notes.len', 'midi_arps.nlen']) {
+      const spec = fieldSpec(f)!
+      const shown = (raw: number) => formatSpecValue(raw, spec)
+      expect([0, 3, 6, 9, 24, 60, 96, 120, 126, 127].map(shown), f)
+        .toEqual(['0', '1/32', '1/16', '3/32', '1/4', '5/8', '1/1', '11/8', '6/3', 'INF'])
+      expect([1, 7, 33, 125].map(shown)).toEqual(['1', '7', '33', '125'])
+      // Every value can be reached, and typed back the way it reads
+      for (let raw = 0; raw < 128; raw++) {
+        expect(clampToSpec(raw, spec)).toBe(raw)
+        expect(parseSpecValue(shown(raw), spec)).toBe(raw)
+      }
+    }
+  })
+
+  it('gives each CTRL control a switch, and nothing else one', () => {
+    expect(ctrlSwitch('midi_ctrl1s', 'pb')).toBe('pb_on')
+    expect(ctrlSwitch('midi_ctrl2s', 'cc10')).toBe('cc10_on')
+    for (const [section, field] of [['midi_ctrl1s', 'cc1_num'], ['midi_notes', 'note'], ['amps', 'atk']]) {
+      expect(ctrlSwitch(section, field)).toBeNull()
+    }
+    expect(formatSpecValue(0, fieldSpec('midi_ctrl1s.at_on')!)).toBe('OFF')
   })
 
   it('lets Bank, Program and Sub Bank be switched off, one past the byte', () => {
@@ -183,7 +206,7 @@ describe('MIDI tracks', () => {
       const spec = fieldSpec(`midi_notes.${f}`)!
       expect(spec.max, f).toBe(128)
       expect(spec.default, f).toBe(128)
-      expect(formatSpecValue(128, spec)).toBe('Off')
+      expect(formatSpecValue(128, spec)).toBe('OFF')
       // Anything below it is the number itself
       expect(formatSpecValue(0, spec)).toBe('0')
     }

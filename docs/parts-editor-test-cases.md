@@ -315,11 +315,15 @@ Up is more, down is less, throughout.
 | # | Operation | Test | Steps | Pass Criteria |
 |---|-----------|------|-------|---------------|
 | PE159 | MIDI | NOTE page | Open a MIDI track's NOTE page | NOTE, VEL, LEN and the three extra notes are shown, then CHAN, BANK, PROG and SBNK on setup |
-| PE160 | MIDI | Bank and program can be Off | Set BANK, PROG or SBNK to its Off value, save, reopen | It still reads Off, not a number |
+| PE160 | MIDI | Bank and program can be OFF | Set BANK, PROG or SBNK to its OFF value, save, reopen | It still reads OFF, not a number |
 | PE161 | MIDI | ARP page | Open the ARP page | TRAN, LEG, MODE, SPD, RNGE and NLEN are shown on MAIN, LEN and KEY on SETUP |
 | PE162 | MIDI | ARP key names | Open the ARP key list | It offers Off and the twenty-four major and minor keys, named as the device names them |
 | PE163 | MIDI | CTRL pages | Open CTRL 1 and CTRL 2 | The controller assignments and their values are shown |
 | PE164 | MIDI | Pitchbend is centred | Look at CTRL 1 PB | It reads either side of zero, with the device's centre reading 0 |
+| PE365 | MIDI | Channel OFF | Open CHAN's list on a MIDI track, pick OFF, then 16; open the project on the device after each | The list offers OFF and 1 to 16; NOTE SETUP on the device shows the same |
+| PE366 | MIDI | Note lengths | Drag LEN on the NOTE page and NLEN on the ARP page through their range | Both read as on the device: 1/32, 1/16, 3/32, 1/8 up to 6/3 and INF, the bare number in between |
+| PE367 | MIDI | CTRL control switched on and off | In Edit mode on CTRL 1, click the power button of a control reading OFF, set a value, click it again; save and open the project on the device | OFF gives way to the kept value, then comes back; nothing in the cell moves; while OFF the knob, the wheel and typing do nothing; the device shows the same |
+| PE368 | MIDI | CTRL switch in the diffs | Switch PB on, open See diffs, reload the value from the row | The row reads CTRL1 PB, OFF then ON; after the reload PB reads OFF again |
 
 ## Sample slot per track and Part
 

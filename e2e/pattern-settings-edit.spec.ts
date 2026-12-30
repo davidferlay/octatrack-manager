@@ -103,6 +103,8 @@ async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
       assigned_sample_slot: null, slice_count: o.lockedSteps && k === 0 ? 64 : null,
       // NOT2-NOT4 at 64 play no note
       part_values: Array.from({ length: 30 }, (_, i) => (k >= 8 && i >= 3 && i <= 5 && !o.ownNotes ? 64 : 40 + i)),
+      // Every CTRL control off, as on a new Part
+      ctrl_on: k < 8 ? [] : Array(12).fill(false),
       pattern_settings: { trig_mode: 'ONE', trig_quant: 'DIRECT', start_silent: 'AUTO', plays_free: false, oneshot_trk: false },
       raw_settings: {
         start_silent: 255, plays_free: !!o.perTrackFree, trig_mode: 0, trig_quant: 255, oneshot_trk: false,
@@ -1785,14 +1787,19 @@ test.describe('Patterns tab - step editing', () => {
     expect(await edits(page)).toEqual([])
   })
 
-  test('CTRL and LEN locks read as text', async ({ page }) => {
+  test('CTRL and LEN locks are edited as any other', async ({ page }) => {
     await openEditor(page)
     await page.locator('#patterns-track-select').selectOption('8')
     await stepCell(page, 1).click()
-    await expect(panel(page).locator('[title="Not editable yet: waits on a device check"]')).toHaveText([/^LEN \(Length\):/, /^PB:/])
-    // The track's own note, which the trig plays, is all there is to drag
-    await expect(panel(page).getByRole('slider')).toHaveAccessibleName('NOTE')
-    await expect(panel(page).getByRole('button', { name: /^Remove (PB|LEN \(Length\)) lock$/ })).toHaveCount(0)
+    const len = panel(page).getByRole('slider', { name: 'LEN (Length)' })
+    await expect(len).toHaveText('3/32')
+    await len.focus()
+    await page.keyboard.press('ArrowUp')
+    await expect.poll(() => edits(page)).toEqual([{ kind: 'lock', track: 8, steps: [1], position: 2, value: 10 }])
+    // The Part has PB off: the lock says so, and can still be removed
+    await expect(panel(page).getByRole('group', { name: 'PB', exact: true })).toHaveAttribute('title', /^PB is OFF in the Part/)
+    await panel(page).getByRole('button', { name: 'Remove PB lock' }).click()
+    await expect.poll(async () => (await edits(page)).slice(1)).toEqual([{ kind: 'lock', track: 8, steps: [1], position: 18, value: null }])
   })
 
   test('arrow keys on a focused lock leave the selection alone', async ({ page }) => {

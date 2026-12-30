@@ -50,11 +50,12 @@ export function makePart(): PartData {
     midi_lfos: tracks.map(lfo),
     midi_ctrl1s: tracks.map(track_id => ({
       track_id, pb: 64, at: 0, cc1: 127, cc2: 0, cc3: 0, cc4: 0,
-      cc1_num: 7, cc2_num: 1, cc3_num: 2, cc4_num: 10,
+      cc1_num: 7, cc2_num: 1, cc3_num: 2, pb_on: 1, at_on: 1, cc1_on: 1, cc2_on: 1, cc3_on: 1, cc4_on: 1, cc4_num: 10,
     })),
     midi_ctrl2s: tracks.map(track_id => ({
       track_id, cc5: 0, cc6: 0, cc7: 0, cc8: 0, cc9: 0, cc10: 0,
       cc5_num: 71, cc6_num: 72, cc7_num: 73, cc8_num: 74, cc9_num: 75, cc10_num: 76,
+      cc5_on: 1, cc6_on: 1, cc7_on: 1, cc8_on: 1, cc9_on: 1, cc10_on: 1,
     })),
   }
 }

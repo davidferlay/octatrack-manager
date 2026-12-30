@@ -6,7 +6,7 @@ import { ALL_MIDI_TRACKS } from './TrackSelector';
 import { WriteStatus, writeStatus } from '../types/writeStatus';
 import { RotaryKnob } from './RotaryKnob';
 import {
-  fieldSpec, clampToSpec, formatSpecValue, parseSpecValue, stepInSpec,
+  ctrlSwitch, fieldSpec, clampToSpec, formatSpecValue, parseSpecValue, stepInSpec,
   machineTypesForTrack, MachineType,
   machineParamLabels, machineParamFields, machineSetupLabels, machineSetupFields,
   TRACK_LEVEL_SPEC,
@@ -652,8 +652,17 @@ export default function PartsPanel({
     const format = (v: number) => (formatter ? formatter(v) : formatSpecValue(v, spec));
     const formattedValue = format(displayValue);
 
+    // A CTRL control has a switch of its own next to its value. Off, the device shows OFF in
+    // place of the value and its knob does nothing, but the value is kept.
+    const switchField = ctrlSwitch(section, field);
+    const isOff = switchField !== null
+      && (part?.[section] as unknown as Record<string, number>[] | undefined)?.[trackId]?.[switchField] === 0;
+
     const savedValue = savedValueOf(partId, section, trackId, field);
-    const changed = typeof savedValue === 'number' && savedValue !== value;
+    const savedSwitch = switchField ? savedValueOf(partId, section, trackId, switchField) : undefined;
+    const switched = typeof savedSwitch === 'number' && savedSwitch !== (isOff ? 0 : 1);
+    const changed = switched || (typeof savedValue === 'number' && savedValue !== value);
+    const savedText = savedSwitch === 0 ? 'OFF' : typeof savedValue === 'number' ? format(savedValue) : '';
 
     // updatePartParam debounces its own save and reads the latest state when it fires,
     // so there is nothing to save here - doing it now would write the previous value.
@@ -686,22 +695,22 @@ export default function PartsPanel({
         max={spec.max}
         center={spec.center}
         size={38}
-        onChange={isEditMode ? (newValue) => {
+        onChange={isEditMode && !isOff ? (newValue) => {
           updatePartParamLocal(partId, section, trackId, field, clampToSpec(newValue, spec));
         } : undefined}
-        onChangeEnd={isEditMode ? () => {
+        onChangeEnd={isEditMode && !isOff ? () => {
           savePart(partId);
         } : undefined}
-        disabled={!isEditMode}
+        disabled={!isEditMode || isOff}
       />
     );
 
-    const editableText = isEditMode && !formatter && !isList;
+    const editableText = isEditMode && !formatter && !isList && !isOff;
 
     // The wheel runs through the parameter's values while the pointer is over its cell,
     // so a page can be set without reaching for a list or dragging a knob. A list walks
     // its own entries; everything else moves a step at a time inside its range.
-    const stepValue = !isEditMode ? null : (by: 1 | -1) => {
+    const stepValue = !isEditMode || isOff ? null : (by: 1 | -1) => {
       if (isList) {
         const at = choices.findIndex(o => o.value === displayValue);
         const next = choices[(at === -1 ? 0 : at) + by];
@@ -720,11 +729,12 @@ export default function PartsPanel({
 
     return (
       <WheelStepper
-        className={`param-item${changed ? ' param-changed' : ''}`}
+        className={`param-item${changed ? ' param-changed' : ''}${isOff ? ' param-off' : ''}`}
         key={key}
         step={stepValue}
-        {...lockAttrs(partId, section, trackId, field)}
-        title={[helpTitle(label, help), changed && `Saved: ${format(savedValue as number)}`]
+        // Where the cell reads OFF, its menu acts on the switch
+        {...lockAttrs(partId, section, trackId, isOff ? switchField! : field)}
+        title={[helpTitle(label, help), changed && `Saved: ${savedText}`]
           .filter(Boolean).join('\n') || undefined}
       >
         <span className="param-label">{label}</span>
@@ -756,7 +766,7 @@ export default function PartsPanel({
           <input
             type="text"
             className={`param-value ${editableText ? 'editable' : ''}`}
-            value={formattedValue}
+            value={isOff ? 'OFF' : formattedValue}
             onChange={(e) => {
               if (!editableText) return;
               // Typed the way it reads - semitones for pitch, an offset for a
@@ -773,6 +783,19 @@ export default function PartsPanel({
             readOnly={!editableText}
             tabIndex={editableText ? 0 : -1}
           />
+        )}
+        {switchField && isEditMode && (
+          <button
+            type="button"
+            className="param-switch"
+            aria-label={`${label} on`}
+            aria-pressed={!isOff}
+            title={isOff ? `${label} is OFF: the track does not send it. Click to switch it on` : `Click to switch ${label} OFF`}
+            data-lock-path={fieldPath(section, trackId, switchField)}
+            onClick={() => updatePartParam(partId, section, trackId, switchField, isOff ? 1 : 0)}
+          >
+            <i className="fas fa-power-off" aria-hidden="true" />
+          </button>
         )}
       </WheelStepper>
     );

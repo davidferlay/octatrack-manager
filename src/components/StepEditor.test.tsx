@@ -3,7 +3,6 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StepAddLock, StepEditor } from './StepEditor'
 import { audioLocks, midiLocks, midiTrack, step, track } from '../utils/stepFixtures'
-import { WAITS_ON_DEVICE } from '../utils/stepEdits'
 import type { SampleSlots, TrackInfo, TrigStep } from '../context/ProjectsContext'
 
 // The slot picker has its own tests: here, what it is given and what its choices write
@@ -297,11 +296,22 @@ describe('StepEditor: parameter locks', () => {
     expect(onEdit).toHaveBeenCalledExactlyOnceWith({ kind: 'lock', track: 8, steps: [0], position: 14, value: 1 })
   })
 
-  it('locks waiting on a device check read as text and say so', () => {
-    setup([trig(0, { midi_plocks: midiLocks({ midi: { len: 9 }, ctrl1: [63, null, null, null, null, null] }) })], { on: midiTrack() })
-    expect(screen.queryByRole('slider')).toBeNull()
-    expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull()
-    for (const label of ['LEN (Length):', 'PB:']) expect(screen.getByText(label).parentElement).toHaveAttribute('title', WAITS_ON_DEVICE)
+  it('LEN reads as a note length and steps to the next one', () => {
+    const { onEdit } = setup([trig(0, { midi_plocks: midiLocks({ midi: { len: 8 } }) })], { on: midiTrack() })
+    expect(slider()).toHaveTextContent('8')
+    fireEvent.keyDown(slider(), { key: 'ArrowUp' })
+    expect(slider()).toHaveTextContent('3/32')
+    vi.advanceTimersByTime(400)
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith({ kind: 'lock', track: 8, steps: [0], position: 2, value: 9 })
+  })
+
+  it('a CTRL lock is written also where the Part has its control off, and says so', () => {
+    const ctrl_on = [false, ...Array<boolean>(11).fill(true)]
+    const { onEdit } = setup([trig(0, { midi_plocks: midiLocks({ ctrl1: [63, 5, null, null, null, null] }) })], { on: midiTrack({ ctrl_on }) })
+    expect(screen.getByRole('group', { name: 'PB' }).title).toMatch(/^PB is OFF in the Part/)
+    expect(screen.getByRole('group', { name: 'AT' })).not.toHaveAttribute('title')
+    fireEvent.click(button('Remove PB lock'))
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith({ kind: 'lock', track: 8, steps: [0], position: 18, value: null })
   })
 })
 

@@ -37,24 +37,20 @@ export function editTargets(steps: TrigStep[], length: number): TrigStep[] {
   return steps.filter((s) => s.step < length && mainKind(s) !== 'none')
 }
 
-export const WAITS_ON_DEVICE = 'Not editable yet: waits on a device check'
-
 /**
  * Locks shown but not written: no spec; AMP XVOL (scenes only, manual 10.3.2); a Pickup
- * machine's parameters (never locked, manual A.5); MIDI LEN and ARP NLEN (note-length table
- * unknown); CTRL1/CTRL2 (OFF until enabled in the part, where the part keeps that is
- * unknown). The last three wait on a round 4b.
+ * machine's parameters (never locked, manual A.5). Every MIDI lock can be written, a CTRL
+ * one also while its control is OFF in the part: the device stores it all the same.
  */
 export function isReadOnly(track: TrackInfo, position: number, spec: FieldSpec | null): boolean {
   if (!spec) return true
-  if (track.track_type === 'MIDI') return position === 2 || position === 17 || position >= 18
+  if (track.track_type === 'MIDI') return false
   return position === 17 || (track.machine_type === 'Pickup' && position < 6)
 }
 
-/** A read-only lock that waits on a device check (round 4b), as opposed to one the device never sets */
-export function waitsOnDevice(track: TrackInfo, position: number): boolean {
-  return track.track_type === 'MIDI' && (position === 2 || position >= 17)
-}
+/** Whether the lock is on a CTRL control the linked part has off, which the device reads as OFF */
+export const ctrlOff = (track: TrackInfo, position: number): boolean =>
+  track.track_type === 'MIDI' && track.ctrl_on?.[position - 18] === false
 
 export interface AddableLock { page: DetailPage; label: string; position: number; value: number }
 

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { audioLocks, midiLocks, midiTrack, step, track } from './stepFixtures'
 import { lockByte } from './stepDetails'
 import {
-  CONDITIONS, MICRO_OFFSETS, addableLocks, conditionCode, editTargets, isReadOnly, microLabel, microOffset,
+  CONDITIONS, MICRO_OFFSETS, addableLocks, conditionCode, ctrlOff, editTargets, isReadOnly, microLabel, microOffset,
   sampleLockOptions,
 } from './stepEdits'
 import type { FieldSpec } from './partFieldSpecs'
@@ -65,15 +65,14 @@ describe('addableLocks', () => {
     expect(audio).not.toContain(17)
     expect(audio).toContain(24)
     const midi = addableLocks([s], midiTrack()).map((l) => l.position)
-    // The notes, then VEL; LEN is read-only
-    expect(midi.slice(0, 5)).toEqual([0, 3, 4, 5, 1])
-    expect(midi).not.toContain(2)
-    expect(midi.filter((p) => p >= 18)).toEqual([])
+    // The notes, LEN, then VEL; every page, a CTRL control the part has off included
+    expect(midi.slice(0, 6)).toEqual([0, 3, 4, 5, 2, 1])
+    expect([...midi].sort((a, b) => a - b)).toEqual(Array.from({ length: 30 }, (_, i) => i))
     const neighbor = addableLocks([s], track({ machine_type: 'Neighbor' }))
     expect(neighbor.filter((l) => l.page === 'SRC')).toEqual([])
   })
 
-  it('Pickup parameters and ARP NLEN stay read-only', () => {
+  it('Pickup parameters stay read-only, no MIDI lock does', () => {
     const s = step(0, { trigger: true })
     const spec: FieldSpec = { min: 0, max: 127, default: 0, widget: 'unipolar' }
     // Manual A.5: Pickup machine parameters can not be locked
@@ -81,9 +80,15 @@ describe('addableLocks', () => {
     expect([0, 1, 2, 3, 4, 5].map((p) => isReadOnly(pickup, p, spec))).toEqual(Array(6).fill(true))
     expect(isReadOnly(pickup, 15, spec)).toBe(false)
     expect(addableLocks([s], pickup).filter((l) => l.page === 'SRC')).toEqual([])
-    // NLEN is the arpeggio's note length: the same unknown table as LEN
-    expect(isReadOnly(midiTrack(), 17, spec)).toBe(true)
-    expect(addableLocks([s], midiTrack()).map((l) => l.position)).not.toContain(17)
+    for (const p of [2, 17, 18, 29]) expect(isReadOnly(midiTrack(), p, spec)).toBe(false)
+  })
+
+  it('knows the CTRL controls the linked part has off', () => {
+    const on = midiTrack({ ctrl_on: [false, true, ...Array<boolean>(9).fill(true), false] })
+    expect([17, 18, 19, 28, 29].map((p) => ctrlOff(on, p))).toEqual([false, true, false, false, true])
+    // An older mock without the switches, and an audio track's FX pages
+    expect(ctrlOff(midiTrack(), 18)).toBe(false)
+    expect(ctrlOff(track({ ctrl_on: [] }), 18)).toBe(false)
   })
 })
 

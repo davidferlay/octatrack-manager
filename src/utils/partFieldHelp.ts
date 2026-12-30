@@ -339,7 +339,7 @@ const MIDI: Record<string, FieldHelp> = {
   'midi_notes.not4': {
     text: 'A fourth note, offset from the root in semitones. It transposes with the root. Zero removes it.',
   },
-  'midi_notes.chan': { text: 'MIDI channel the track sends on.' },
+  'midi_notes.chan': { text: 'MIDI channel the track sends on. OFF sends nothing.' },
   'midi_notes.bank': {
     text: 'Bank change message (MSB) sent whenever a pattern on another Part becomes active. Off sends none.',
   },
@@ -382,18 +382,18 @@ const MIDI: Record<string, FieldHelp> = {
   'midi_arps.key': {
     text: 'Forces the arpeggiated notes and their offsets into a key. Affects the track note trigs even with MODE off. Off lets every note play as set.',
   },
-  'midi_ctrl1s.pb': { text: 'Pitch bend value the track sends.' },
-  'midi_ctrl1s.at': { text: 'Aftertouch value the track sends.' },
+  'midi_ctrl1s.pb': { text: 'Pitch bend value the track sends. Sends nothing while OFF.' },
+  'midi_ctrl1s.at': { text: 'Aftertouch value the track sends. Sends nothing while OFF.' },
 };
 for (const n of [1, 2, 3, 4]) {
   MIDI[`midi_ctrl1s.cc${n}`] = {
-    text: `Value sent for the CC number set as CC${n}# on the CTRL 1 SETUP page.`,
+    text: `Value sent for the CC number set as CC${n}# on the CTRL 1 SETUP page. Sends nothing while OFF.`,
   };
   MIDI[`midi_ctrl1s.cc${n}_num`] = { text: `Which CC number CC${n} sends on.` };
 }
 for (const n of [5, 6, 7, 8, 9, 10]) {
   MIDI[`midi_ctrl2s.cc${n}`] = {
-    text: `Value sent for the CC number set as CC${n}# on the CTRL 2 SETUP page.`,
+    text: `Value sent for the CC number set as CC${n}# on the CTRL 2 SETUP page. Sends nothing while OFF.`,
   };
   MIDI[`midi_ctrl2s.cc${n}_num`] = { text: `Which CC number CC${n} sends on.` };
 }

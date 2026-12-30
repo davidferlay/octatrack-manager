@@ -14,7 +14,7 @@
  * the device-made projects measure.
  */
 
-import { AMP_HOLD, RETRIG_COUNT, RETRIG_TIME, PICKUP_GAIN, RECORD_FADE } from './otValueTables';
+import { AMP_HOLD, NOTE_LENGTH, RETRIG_COUNT, RETRIG_TIME, PICKUP_GAIN, RECORD_FADE } from './otValueTables';
 import { getFxMainLabels, fxShortName } from './fxLabels';
 
 export type Widget =
@@ -254,8 +254,8 @@ const ARP_KEYS = [
     .flatMap(note => [`${note} MAJ`, `${note} MIN`]),
 ];
 
-/** The sixteen MIDI channels, stored from zero and shown from one. */
-const MIDI_CHANNELS = Array.from({ length: 16 }, (_, i) => String(i + 1));
+/** Off, then the sixteen MIDI channels, each stored as its own number. */
+const MIDI_CHANNELS = ['OFF', ...Array.from({ length: 16 }, (_, i) => String(i + 1))];
 
 /** Which inputs the recorder samples - the same five choices a Thru machine has. */
 const RECORD_SOURCES = ['-', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'MAIN', 'CUE'];
@@ -306,7 +306,8 @@ const MIDI: Record<string, FieldSpec> = {
   // The note itself, shown the way a keyboard names it
   'midi_notes.note': { min: 0, max: 127, default: 48, widget: 'unipolar', display: 'note' },
   'midi_notes.vel': U(0, 127, 100),
-  'midi_notes.len': U(0, 127, 6),
+  // A note division where the device names one, the bare number elsewhere
+  'midi_notes.len': { min: 0, max: 127, default: 6, widget: 'unipolar', table: NOTE_LENGTH },
   // The three extra notes are offsets from the first
   'midi_notes.not2': { min: 0, max: 127, default: 64, widget: 'bipolar', center: 64, display: 'offset' },
   'midi_notes.not3': { min: 0, max: 127, default: 64, widget: 'bipolar', center: 64, display: 'offset' },
@@ -314,9 +315,9 @@ const MIDI: Record<string, FieldSpec> = {
   'midi_notes.chan': SELECT(0, MIDI_CHANNELS),
   // Bank, Program and Sub Bank each carry one past the top of the byte for "off",
   // which is where a track that sends none of them rests
-  'midi_notes.bank': { min: 0, max: 128, default: 128, widget: 'unipolar', options: [{ value: 128, label: 'Off' }] },
-  'midi_notes.prog': { min: 0, max: 128, default: 128, widget: 'unipolar', options: [{ value: 128, label: 'Off' }] },
-  'midi_notes.sbnk': { min: 0, max: 128, default: 128, widget: 'unipolar', options: [{ value: 128, label: 'Off' }] },
+  'midi_notes.bank': { min: 0, max: 128, default: 128, widget: 'unipolar', options: [{ value: 128, label: 'OFF' }] },
+  'midi_notes.prog': { min: 0, max: 128, default: 128, widget: 'unipolar', options: [{ value: 128, label: 'OFF' }] },
+  'midi_notes.sbnk': { min: 0, max: 128, default: 128, widget: 'unipolar', options: [{ value: 128, label: 'OFF' }] },
 
   'midi_arps.tran': { min: 0, max: 127, default: 64, widget: 'bipolar', center: 64, display: 'offset' },
   'midi_arps.leg': TOGGLE(0, ['OFF', 'ON']),
@@ -324,7 +325,7 @@ const MIDI: Record<string, FieldSpec> = {
   // Ninety-six speeds, shown as the multiple they are
   'midi_arps.spd': { min: 0, max: 95, default: 5, widget: 'unipolar', display: 'times' },
   'midi_arps.rnge': SELECT(0, ARP_RANGES),
-  'midi_arps.nlen': U(0, 127, 6),
+  'midi_arps.nlen': { min: 0, max: 127, default: 6, widget: 'unipolar', table: NOTE_LENGTH },
   'midi_arps.len': SELECT(7, Array.from({ length: 16 }, (_, i) => String(i + 1))),
   'midi_arps.key': SELECT(0, ARP_KEYS),
 
@@ -346,6 +347,20 @@ for (const [section, numbers] of [
     MIDI[`${section}.cc${n}`] = U(0, 127, 0);
     MIDI[`${section}.cc${n}_num`] = U(0, 127, 0);
   }
+}
+
+/**
+ * The switch of a CTRL page's control, which the device keeps apart from its value: a
+ * control that is off reads OFF and sends nothing (manual 15.4.7). Null for any other field.
+ */
+export const ctrlSwitch = (section: string, field: string): string | null =>
+  (/^midi_ctrl[12]s$/.test(section) && /^(pb|at|cc\d+)$/.test(field) ? `${field}_on` : null);
+
+for (const [section, names] of [
+  ['midi_ctrl1s', ['pb', 'at', 'cc1', 'cc2', 'cc3', 'cc4']],
+  ['midi_ctrl2s', ['cc5', 'cc6', 'cc7', 'cc8', 'cc9', 'cc10']],
+] as const) {
+  for (const name of names) MIDI[`${section}.${name}_on`] = TOGGLE(0, ['OFF', 'ON']);
 }
 
 /** AMP, LFO and the other pages, which every audio machine shares. */

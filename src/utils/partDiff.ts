@@ -108,6 +108,8 @@ function paramOf(field: string): string {
   if (lfo) return `LFO${lfo[1]} ${lfo[2].toUpperCase()}`;
   const cc = field.match(/^cc(\d+)_num$/);
   if (cc) return `CC${cc[1]}#`;
+  // A CTRL control's switch reads under the control's own name: PB, OFF to ON
+  if (/^(pb|at|cc\d+)_on$/.test(field)) return field.slice(0, -3).toUpperCase();
   return NAMES[field] ?? field.toUpperCase();
 }
 

@@ -30,6 +30,22 @@ describe('ContextMenu', () => {
     }
   })
 
+  it('closes on a pick, except from an item that stays', async () => {
+    const onClose = vi.fn(), onSelect = vi.fn()
+    render(
+      <ContextMenu x={0} y={0} onClose={onClose}>
+        <MenuItem label="Shift right" icon="fa-arrow-right" enabled stays onSelect={onSelect} />
+        <MenuItem label="Copy" icon="fa-copy" enabled onSelect={onSelect} />
+      </ContextMenu>,
+    )
+    await userEvent.click(screen.getByRole('menuitem', { name: /Shift right/ }))
+    await userEvent.click(screen.getByRole('menuitem', { name: /Shift right/ }))
+    expect(onSelect).toHaveBeenCalledTimes(2)
+    expect(onClose).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('menuitem', { name: /Copy/ }))
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
   it('does not count a scrollbar as room', () => {
     const restore = sized(200, 100, { w: 1009, h: 753 })
     try {

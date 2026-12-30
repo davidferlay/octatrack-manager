@@ -268,6 +268,8 @@ export interface TrackInfo {
   fx2_type?: number | null;
   /** The linked part's value under each of the 30 lock positions, in lock-record order */
   part_values: number[];
+  /** Which of PB, AT and CC1-CC10 the linked part has on; empty on audio tracks, absent in older mocks */
+  ctrl_on?: boolean[];
 }
 
 export interface Pattern {
@@ -490,6 +492,13 @@ export interface PartTrackMidiCtrl1 {
   cc2_num: number;               // CC2 number
   cc3_num: number;               // CC3 number
   cc4_num: number;               // CC4 number
+  // 1 while the track sends the control, 0 where the device shows OFF
+  pb_on: number;
+  at_on: number;
+  cc1_on: number;
+  cc2_on: number;
+  cc3_on: number;
+  cc4_on: number;
 }
 
 export interface PartTrackMidiCtrl2 {
@@ -508,6 +517,13 @@ export interface PartTrackMidiCtrl2 {
   cc8_num: number;               // CC8 number
   cc9_num: number;               // CC9 number
   cc10_num: number;              // CC10 number
+  // 1 while the track sends the control, 0 where the device shows OFF
+  cc5_on: number;
+  cc6_on: number;
+  cc7_on: number;
+  cc8_on: number;
+  cc9_on: number;
+  cc10_on: number;
 }
 
 export interface PartData {

@@ -5,8 +5,8 @@ import { clampToSpec, formatSpecValue } from '../utils/partFieldSpecs'
 import type { PatternEdit } from '../utils/patternSettings'
 import { REC_SOURCES, SLICE, lockByte, recDetailItems, stepDetailGroups, type DetailItem } from '../utils/stepDetails'
 import {
-  CONDITIONS, MICRO_OFFSETS, WAITS_ON_DEVICE, addableLocks, conditionCode, editTargets, isReadOnly,
-  microLabel, microOffset, sampleLockOptions, waitsOnDevice,
+  CONDITIONS, MICRO_OFFSETS, addableLocks, conditionCode, ctrlOff, editTargets, isReadOnly,
+  microLabel, microOffset, sampleLockOptions,
 } from '../utils/stepEdits'
 import { SOURCE_NAMES } from '../utils/trigBrushes'
 import { NOTE_POSITIONS, NotesModal } from './NotesModal'
@@ -281,9 +281,9 @@ export function StepEditor({ steps, track, length, showRec, sampleSlots, project
   const lockItem = (item: DetailItem) => {
     const position = item.position!
     const spec = item.spec ?? null
-    if (!editable || !targets.length || !spec || isReadOnly(track, position, spec)) {
-      return textItem(item, editable && targets.length && waitsOnDevice(track, position) ? WAITS_ON_DEVICE : undefined)
-    }
+    const title = ctrlOff(track, position)
+      ? `${item.label} is OFF in the Part: the Octatrack reads this lock as OFF until it is switched on there` : undefined
+    if (!editable || !targets.length || !spec || isReadOnly(track, position, spec)) return textItem(item, title)
     const bytes = targets.map((s) => lockByte(s, position, midi))
     const held = bytes.some((b) => b !== null)
     const start = bytes.find((b) => b !== null) ?? track.part_values[position]
@@ -318,7 +318,7 @@ export function StepEditor({ steps, track, length, showRec, sampleSlots, project
       )
     }
     return (
-      <Item key={keyOf(position)} label={item.label} group>
+      <Item key={keyOf(position)} label={item.label} title={title} group>
         {control}
         {held && (
           <button

@@ -186,10 +186,17 @@ describe('partChanges', () => {
       [c => { c.part.midi_lfos[0].spd1 = 40 }, 'M1', 'LFO', 'SPD1'],
       [c => { c.part.midi_ctrl1s[0].cc2_num = 5 }, 'M1', 'CTRL1 SETUP', 'CC2#'],
       [c => { c.part.midi_ctrl2s[0].cc5 = 9 }, 'M1', 'CTRL2', 'CC5'],
+      [c => { c.part.midi_ctrl1s[0].pb_on = 0 }, 'M1', 'CTRL1', 'PB'],
     ]
     for (const [edit, track, page, param] of cases) {
       expect(changed(edit), `${page} ${param}`).toMatchObject([{ track, page, param }])
     }
+  })
+
+  it('reads a CTRL control switched off as OFF', () => {
+    expect(changed(c => { c.part.midi_ctrl2s[0].cc7_on = 0 })).toMatchObject([
+      { page: 'CTRL2', param: 'CC7', saved: 'ON', current: 'OFF' },
+    ])
   })
 
   it('names an effect SETUP knob after the effect loaded in that block', () => {

@@ -104,7 +104,7 @@ The track header on the AMP and ALL pages carries TRK and CUE, the device's mixe
 
 ### MIDI Track Pages (M1–M8)
 
-- **NOTE Page:** Edit the MIDI channel, notes, velocity, and length for external sequencing.
+- **NOTE Page:** Edit the MIDI channel, notes, velocity, and length for external sequencing. LEN, like NLEN on the ARP page, reads as a note length (1/16, 3/32, INF) where the Octatrack names one. CHAN on OFF sends nothing.
 
 ![Parts Editor - MIDI Notes page](/img/screenshots/parts-editor-notes.png)
 
@@ -116,7 +116,7 @@ The track header on the AMP and ALL pages carries TRK and CUE, the device's mixe
 
 ![Parts Editor - MIDI LFO page](/img/screenshots/parts-editor-midi-lfo.png)
 
-- **CTRL Pages:** Configure the MIDI CC parameters for external gear control.
+- **CTRL Pages:** Configure pitch bend, aftertouch and the MIDI CC parameters for external gear control. Each one is OFF until it is switched on, and sends nothing while it is. In Edit mode, the power button in the corner of a parameter switches it on or off, as [FUNC] + a press on its knob does on the Octatrack; its value is kept while OFF.
 
 ![Parts Editor - MIDI CTRL1 page](/img/screenshots/parts-editor-ctrl1.png)
 

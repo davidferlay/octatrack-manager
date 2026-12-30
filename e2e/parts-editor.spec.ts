@@ -118,11 +118,14 @@ async function setupTauriMocks(page: Page, options?: MockOptions) {
       track_id: trackId,
       pb: 0, at: 0, cc1: 0, cc2: 0, cc3: 0, cc4: 0,
       cc1_num: 1, cc2_num: 2, cc3_num: 3, cc4_num: 4,
+      // M1 sends PB only
+      pb_on: trackId === 0 ? 1 : 0, at_on: 0, cc1_on: 0, cc2_on: 0, cc3_on: 0, cc4_on: 0,
     })
     const makeMidiCtrl2 = (trackId: number) => ({
       track_id: trackId,
       cc5: 0, cc6: 0, cc7: 0, cc8: 0, cc9: 0, cc10: 0,
       cc5_num: 5, cc6_num: 6, cc7_num: 7, cc8_num: 8, cc9_num: 9, cc10_num: 10,
+      cc5_on: 0, cc6_on: 0, cc7_on: 0, cc8_on: 0, cc9_on: 0, cc10_on: 0,
     })
     const tracks = [0, 1, 2, 3, 4, 5, 6, 7]
     const makePart = (partId: number, atkOverride?: number) => ({
@@ -1119,6 +1122,37 @@ test.describe('Parts Editor - Field ranges and widgets', () => {
 
   const paramSelect = (page: Page, label: string) =>
     paramItem(page, label).locator('select.param-select')
+
+  test('a CTRL control is switched on and off beside its value', async ({ page }) => {
+    await selectTrack(page, '8')
+    await page.locator('.parts-page-tabs .parts-tab', { hasText: 'CTRL 1' }).click()
+    const saved = async () => {
+      const calls = await getInvokeCalls(page, 'save_parts')
+      return calls[calls.length - 1]?.args.partsData[0].midi_ctrl1s[0]
+    }
+    const at = paramInput(page, 'AT')
+    await expect(at).toHaveValue('OFF')
+    await expect(at).not.toBeEditable()
+    // The wheel does nothing on a control that is off
+    await paramItem(page, 'AT').hover()
+    await page.mouse.wheel(0, -120)
+    const box = await paramItem(page, 'AT').boundingBox()
+
+    await paramItem(page, 'AT').getByRole('button', { name: 'AT on' }).click()
+    await expect(at).toHaveValue('0')
+    await expect.poll(saved).toMatchObject({ at_on: 1, at: 0, pb_on: 1 })
+    expect(await paramItem(page, 'AT').boundingBox()).toEqual(box)
+
+    // Off again keeps the value set in between
+    await at.fill('9')
+    await at.blur()
+    await paramItem(page, 'AT').getByRole('button', { name: 'AT on' }).click()
+    await expect(at).toHaveValue('OFF')
+    await expect.poll(saved).toMatchObject({ at_on: 0, at: 9 })
+
+    // The CC numbers have no switch
+    await expect(paramItem(page, 'CC1#').getByRole('button')).toHaveCount(0)
+  })
 
   test('the AMP page offers the five parameters the device has, and no sixth', async ({ page }) => {
     await page.locator('.parts-page-tabs .parts-tab', { hasText: 'AMP' }).click()

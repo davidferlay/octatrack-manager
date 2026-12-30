@@ -341,6 +341,8 @@ pub struct TrackInfo {
     /// The linked part's value under each of the 30 lock positions, in lock-record
     /// order: where a new lock and a knob start from
     pub part_values: Vec<u8>,
+    /// Which of PB, AT and CC1-CC10 the part has on for a MIDI track; empty on audio tracks
+    pub ctrl_on: Vec<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -593,6 +595,13 @@ pub struct PartTrackMidiCtrl1 {
     pub cc2_num: u8, // CC2 number
     pub cc3_num: u8, // CC3 number
     pub cc4_num: u8, // CC4 number
+    // Whether the track sends each control: 0 shows OFF on the device, [FUNC] + knob switches it
+    pub pb_on: u8,
+    pub at_on: u8,
+    pub cc1_on: u8,
+    pub cc2_on: u8,
+    pub cc3_on: u8,
+    pub cc4_on: u8,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -612,6 +621,13 @@ pub struct PartTrackMidiCtrl2 {
     pub cc8_num: u8,  // CC8 number
     pub cc9_num: u8,  // CC9 number
     pub cc10_num: u8, // CC10 number
+    // Whether the track sends each control, as on CTRL1
+    pub cc5_on: u8,
+    pub cc6_on: u8,
+    pub cc7_on: u8,
+    pub cc8_on: u8,
+    pub cc9_on: u8,
+    pub cc10_on: u8,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1565,6 +1581,22 @@ fn midi_part_values(part: &ot_tools_io::parts::Part, track: usize) -> Vec<u8> {
     .concat()
 }
 
+/// Which controls a MIDI track sends: PB, AT, CC1-CC4, then CC5-CC10.
+///
+/// The two bytes after CTRL2's values hold them, one byte per page with bit 0 on the page's
+/// first knob. A control whose bit is clear reads OFF on the device, and keeps its value.
+fn midi_ctrl_on(part: &ot_tools_io::parts::Part, track: usize) -> Vec<bool> {
+    let flags = part.midi_track_params_values[track].unknown;
+    (0..12).map(|i| flags[i / 6] >> (i % 6) & 1 == 1).collect()
+}
+
+/// Writes one page's six switches, leaving the byte's two other bits as they are
+fn set_midi_ctrl_on(flags: &mut u8, on: [u8; 6]) {
+    for (i, on) in on.into_iter().enumerate() {
+        *flags = *flags & !(1 << i) | u8::from(on != 0) << i;
+    }
+}
+
 pub(crate) fn parse_micro_timing(bytes: [u8; 2]) -> Option<String> {
     let raw = (bytes[0] % 32) + if bytes[1] >= 128 { 128 } else { 0 };
     // 0 is on the grid, which is not worth showing
@@ -2420,6 +2452,7 @@ fn read_project_banks_internal(
                                 fx1_type: Some(linked_part.audio_track_fx1[idx]),
                                 fx2_type: Some(linked_part.audio_track_fx2[idx]),
                                 part_values: audio_part_values(linked_part, idx),
+                                ctrl_on: Vec::new(),
                             });
                         }
 
@@ -2675,6 +2708,8 @@ fn read_project_banks_internal(
 
                             let default_note = Some(track_default_note);
 
+                            let linked_part =
+                                &bank_data.parts.unsaved.0[(part_assignment as usize).min(3)];
                             tracks.push(TrackInfo {
                                 track_id: (idx + 8) as u8,
                                 track_type: "MIDI".to_string(),
@@ -2715,10 +2750,8 @@ fn read_project_banks_internal(
                                 machine_type: None,
                                 fx1_type: None,
                                 fx2_type: None,
-                                part_values: midi_part_values(
-                                    &bank_data.parts.unsaved.0[(part_assignment as usize).min(3)],
-                                    idx,
-                                ),
+                                part_values: midi_part_values(linked_part, idx),
+                                ctrl_on: midi_ctrl_on(linked_part, idx),
                             });
                         }
 
@@ -3636,6 +3669,8 @@ pub(crate) fn part_data(part: &ot_tools_io::parts::Part, part_id: u8) -> PartDat
             ),
         });
 
+        let ctrl_on = midi_ctrl_on(part, track_id as usize);
+
         // Get MIDI CTRL1 parameters
         let midi_ctrl1_params = &part.midi_track_params_values[track_id as usize].ctrl1;
         let midi_ctrl1_setup = &part.midi_track_params_setup[track_id as usize].ctrl1;
@@ -3654,6 +3689,12 @@ pub(crate) fn part_data(part: &ot_tools_io::parts::Part, part_id: u8) -> PartDat
             cc2_num: midi_ctrl1_setup.cc2,
             cc3_num: midi_ctrl1_setup.cc3,
             cc4_num: midi_ctrl1_setup.cc4,
+            pb_on: ctrl_on[0] as u8,
+            at_on: ctrl_on[1] as u8,
+            cc1_on: ctrl_on[2] as u8,
+            cc2_on: ctrl_on[3] as u8,
+            cc3_on: ctrl_on[4] as u8,
+            cc4_on: ctrl_on[5] as u8,
         });
 
         // Get MIDI CTRL2 parameters
@@ -3676,6 +3717,12 @@ pub(crate) fn part_data(part: &ot_tools_io::parts::Part, part_id: u8) -> PartDat
             cc8_num: midi_ctrl2_setup.cc8,
             cc9_num: midi_ctrl2_setup.cc9,
             cc10_num: midi_ctrl2_setup.cc10,
+            cc5_on: ctrl_on[6] as u8,
+            cc6_on: ctrl_on[7] as u8,
+            cc7_on: ctrl_on[8] as u8,
+            cc8_on: ctrl_on[9] as u8,
+            cc9_on: ctrl_on[10] as u8,
+            cc10_on: ctrl_on[11] as u8,
         });
     }
 
@@ -4274,6 +4321,12 @@ pub(crate) fn write_part_data(part: &mut ot_tools_io::parts::Part, data: &PartDa
             part.midi_track_params_setup[track_id].ctrl1.cc2 = midi_ctrl1.cc2_num;
             part.midi_track_params_setup[track_id].ctrl1.cc3 = midi_ctrl1.cc3_num;
             part.midi_track_params_setup[track_id].ctrl1.cc4 = midi_ctrl1.cc4_num;
+
+            let c = midi_ctrl1;
+            set_midi_ctrl_on(
+                &mut part.midi_track_params_values[track_id].unknown[0],
+                [c.pb_on, c.at_on, c.cc1_on, c.cc2_on, c.cc3_on, c.cc4_on],
+            );
         }
 
         // Update MIDI CTRL2 parameters
@@ -4292,6 +4345,12 @@ pub(crate) fn write_part_data(part: &mut ot_tools_io::parts::Part, data: &PartDa
             part.midi_track_params_setup[track_id].ctrl2.cc8 = midi_ctrl2.cc8_num;
             part.midi_track_params_setup[track_id].ctrl2.cc9 = midi_ctrl2.cc9_num;
             part.midi_track_params_setup[track_id].ctrl2.cc10 = midi_ctrl2.cc10_num;
+
+            let c = midi_ctrl2;
+            set_midi_ctrl_on(
+                &mut part.midi_track_params_values[track_id].unknown[1],
+                [c.cc5_on, c.cc6_on, c.cc7_on, c.cc8_on, c.cc9_on, c.cc10_on],
+            );
         }
     }
 }
@@ -10976,6 +11035,21 @@ pub(crate) mod tests {
                 [m1.part_values[0], m1.part_values[1], m1.part_values[24]],
                 [60, 90, 7]
             );
+        }
+
+        /// The controls the linked part has on, for the CTRL locks the device reads OFF
+        #[test]
+        fn a_midi_track_carries_the_linked_parts_controls() {
+            let project = TestProject::with_modified_bank(0, |bank| {
+                bank.patterns.0[0].part_assignment = 1;
+                bank.parts.unsaved.0[0].midi_track_params_values[0].unknown = [0x3f, 0x3f];
+                bank.parts.unsaved.0[1].midi_track_params_values[0].unknown = [0b10, 0b10_0000];
+            });
+            let on = track_steps(&project, 8).ctrl_on;
+            assert_eq!(on.len(), 12);
+            let lit: Vec<usize> = (0..12).filter(|&i| on[i]).collect();
+            assert_eq!(lit, [1, 11], "AT and CC10");
+            assert!(track_steps(&project, 0).ctrl_on.is_empty());
         }
     }
 
@@ -20821,7 +20895,10 @@ pub(crate) mod tests {
             match v {
                 serde_json::Value::Number(n) => {
                     let keep = key.ends_with("_id") || key.ends_with("_type");
-                    if !keep {
+                    if key.ends_with("_on") {
+                        // A CTRL switch is one bit
+                        *v = serde_json::Value::from(1 - n.as_u64().unwrap());
+                    } else if !keep {
                         *v = serde_json::Value::from(if n.as_u64() == Some(2) { 3 } else { 2 });
                     }
                 }
@@ -22430,6 +22507,43 @@ pub(crate) mod tests {
                 "128 is Off, one past the byte, and is as high as Bank goes"
             );
             assert_eq!(reloaded.parts[0].midi_lfos[0].lfo1_pmtr, 29);
+        }
+
+        /// PB, AT and the CCs have an on/off bit each, in the two bytes after the CTRL2
+        /// values. Asserted on the file itself: the offsets are the ones the OS wrote.
+        #[test]
+        fn test_save_parts_data_switches_midi_controls_on_and_off() {
+            let project = TestProject::with_modified_bank(0, |bank| {
+                let tracks = &mut bank.parts.unsaved.0[0].midi_track_params_values;
+                tracks[0].unknown = [0b1100_0001, 0];
+                tracks[1].unknown = [0, 0b0001];
+            });
+            let bank = Path::new(&project.path).join("bank01.work");
+            // The PART block header, the MIDI values, the track, its 30 values
+            let flags = |bytes: &[u8], track: usize| {
+                let part = bytes.windows(8).position(|w| w == b"PART\0\0\0\0").unwrap();
+                let at = part + 0x3eb + 32 * track + 30;
+                [bytes[at], bytes[at + 1]]
+            };
+            assert_eq!(flags(&std::fs::read(&bank).unwrap(), 0), [0b1100_0001, 0]);
+
+            let mut parts = read_parts_data(&project.path, "A").unwrap().parts;
+            let (c1, c2) = (&parts[0].midi_ctrl1s, &parts[0].midi_ctrl2s);
+            assert_eq!([c1[0].pb_on, c1[0].at_on, c1[0].cc4_on], [1, 0, 0]);
+            assert_eq!([c2[0].cc5_on, c2[1].cc5_on, c2[1].cc6_on], [0, 1, 0]);
+
+            parts[0].midi_ctrl1s[0].pb_on = 0;
+            parts[0].midi_ctrl1s[0].cc4_on = 1;
+            parts[0].midi_ctrl2s[0].cc10_on = 1;
+            save_parts_data(&project.path, "A", parts).unwrap();
+
+            let bytes = std::fs::read(&bank).unwrap();
+            assert_eq!(
+                flags(&bytes, 0),
+                [0b1110_0000, 0b0010_0000],
+                "the bits this app does not know stay"
+            );
+            assert_eq!(flags(&bytes, 1), [0, 1], "M2 is not touched");
         }
 
         /// The MIDI channel is left as found: the editor only ever offers a valid one,
