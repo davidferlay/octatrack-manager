@@ -54,6 +54,7 @@ These files are copied directly if they meet the Octatrack's specifications:
 The following formats are **not** playable on the Octatrack, but Octatrack Manager will automatically convert them to **WAV 44.1 kHz** during the import process:
 - **MP3**, **FLAC**, **OGG Vorbis**, **M4A / AAC**.
 - **WAV/AIFF at other sample rates:** (e.g., 48 kHz, 96 kHz) are automatically resampled to 44.1 kHz using high-quality Sinc interpolation.
+- **WAV/AIFF with more than two channels:** mixed to stereo.
 
 ---
 

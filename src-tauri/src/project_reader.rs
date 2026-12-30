@@ -667,22 +667,21 @@ struct AudioInfo {
 
 fn check_audio_compatibility(file_path: &Path) -> AudioInfo {
     // Try to open as WAV file first
-    if let Ok(reader) = hound::WavReader::open(file_path) {
-        let spec = reader.spec();
+    if let Some((spec, _)) = wav_spec(file_path) {
         let sample_rate = spec.sample_rate;
         let bits_per_sample = spec.bits_per_sample as u32;
 
-        // Octatrack supports 16 or 24 bit / 44.1 kHz
-        let valid_bit_depth = bits_per_sample == 16 || bits_per_sample == 24;
+        // Octatrack supports 16 or 24 bit / 44.1 kHz, mono or stereo
+        let valid_format = (bits_per_sample == 16 || bits_per_sample == 24) && spec.channels <= 2;
         let correct_sample_rate = sample_rate == 44100;
 
-        let compatibility = if valid_bit_depth && correct_sample_rate {
+        let compatibility = if valid_format && correct_sample_rate {
             "compatible".to_string()
-        } else if valid_bit_depth && !correct_sample_rate {
-            // Wrong sample rate but valid bit depth - plays at wrong speed
+        } else if valid_format && !correct_sample_rate {
+            // Wrong sample rate but valid format - plays at wrong speed
             "wrong_rate".to_string()
         } else {
-            // Invalid bit depth - incompatible
+            // Invalid bit depth or too many channels - incompatible
             "incompatible".to_string()
         };
 
@@ -702,17 +701,18 @@ fn check_audio_compatibility(file_path: &Path) -> AudioInfo {
             let sample_rate = info.sample_rate as u32;
             let bits_per_sample = info.comm_sample_size as u32;
 
-            // Octatrack supports 16 or 24 bit / 44.1 kHz
-            let valid_bit_depth = bits_per_sample == 16 || bits_per_sample == 24;
+            // Octatrack supports 16 or 24 bit / 44.1 kHz, mono or stereo
+            let valid_format =
+                (bits_per_sample == 16 || bits_per_sample == 24) && info.channels <= 2;
             let correct_sample_rate = sample_rate == 44100;
 
-            let compatibility = if valid_bit_depth && correct_sample_rate {
+            let compatibility = if valid_format && correct_sample_rate {
                 "compatible".to_string()
-            } else if valid_bit_depth && !correct_sample_rate {
-                // Wrong sample rate but valid bit depth - plays at wrong speed
+            } else if valid_format && !correct_sample_rate {
+                // Wrong sample rate but valid format - plays at wrong speed
                 "wrong_rate".to_string()
             } else {
-                // Invalid bit depth - incompatible
+                // Invalid bit depth or too many channels - incompatible
                 "incompatible".to_string()
             };
 
@@ -5822,11 +5822,9 @@ fn replace_block_fields_surgical(
 /// OT default audio-editor attributes for a freshly-assigned (or reset) sample, keyed by
 /// uppercased field name. Matches what the hardware writes on assign:
 /// GAIN=48, TSMODE=2, TRIGQUANTIZATION=-1, and LOOPMODE=1 for FLEX / 0 for STATIC.
-/// Timing fields (BPMx24, TRIM_BARSx100) are marked for deletion here; `assign_samples_to_slots`
-/// then sets TRIM_BARSx100 from the audio file (see `compute_assign_timing`),
-/// while `reset_slot_attributes` leaves them deleted so the OT recomputes on load.
-/// OT does not write a per-slot BPMx24 on assign (it appears only when a slot is
-/// switched to Tempo calculation mode), so it stays deleted in both cases.
+/// Timing fields (BPMx24, TRIM_BARSx100) are marked for deletion here; `assign_fields` then
+/// sets TRIM_BARSx100 from the audio file. OT does not write a per-slot BPMx24 on assign (it
+/// appears only when a slot is switched to Tempo calculation mode), so it stays deleted.
 fn default_attr_fields(slot_type_upper: &str) -> std::collections::HashMap<String, String> {
     let mut f = std::collections::HashMap::new();
     f.insert("GAIN".to_string(), "48".to_string());
@@ -5867,10 +5865,8 @@ fn slot_attributes_at_default(slot: &SlotAttributes, one_shot: bool) -> bool {
 
 /// Read (frame count, sample rate) from a WAV or AIFF file. Returns None if unreadable.
 pub(crate) fn audio_frames_and_rate(path: &Path) -> Option<(u64, u32)> {
-    if let Ok(reader) = hound::WavReader::open(path) {
-        let spec = reader.spec();
-        let channels = (spec.channels as u64).max(1);
-        return Some((reader.len() as u64 / channels, spec.sample_rate));
+    if let Some((spec, frames)) = wav_spec(path) {
+        return Some((frames, spec.sample_rate));
     }
     if let Ok(file) = std::fs::File::open(path) {
         let mut stream = std::io::BufReader::new(file);
@@ -5990,6 +5986,24 @@ fn one_shot_fields() -> std::collections::HashMap<String, String> {
     f.insert("BPMX24".to_string(), "2880".to_string());
     f.insert("TRIM_BARSX100".to_string(), FIELD_DELETE.to_string());
     f
+}
+
+/// What the device writes for this sample: a one-shot's fields, or the defaults with its
+/// auto-detected `TRIM_BARSx100` (and no per-slot `BPMx24`). The OS does not work the tempo out
+/// again on load: a slot with neither field is taken as 120 BPM.
+fn assign_fields(
+    audio_file_path: &Path,
+    slot_type_upper: &str,
+) -> std::collections::HashMap<String, String> {
+    let mut fields = default_attr_fields(slot_type_upper);
+    match compute_assign_timing(audio_file_path) {
+        Some(AssignTiming::OneShot) => fields = one_shot_fields(),
+        Some(AssignTiming::Bars(trim_barsx100)) => {
+            fields.insert("TRIM_BARSX100".to_string(), trim_barsx100.to_string());
+        }
+        None => {}
+    }
+    fields
 }
 
 /// Input for assigning audio files to sample slots.
@@ -6125,16 +6139,7 @@ pub fn assign_samples_to_slots(
         }
 
         if a.set_defaults {
-            // What the device writes for this sample: a one-shot's fields, or the defaults with
-            // its auto-detected TRIM_BARSx100 (and no per-slot BPMx24)
-            match compute_assign_timing(&audio) {
-                Some(AssignTiming::OneShot) => fields.extend(one_shot_fields()),
-                Some(AssignTiming::Bars(trim_barsx100)) => {
-                    fields.extend(default_attr_fields(&slot_type_upper));
-                    fields.insert("TRIM_BARSX100".to_string(), trim_barsx100.to_string());
-                }
-                None => fields.extend(default_attr_fields(&slot_type_upper)),
-            }
+            fields.extend(assign_fields(&audio, &slot_type_upper));
         }
 
         field_updates.insert((slot_type_upper.clone(), a.slot_index), fields);
@@ -6284,8 +6289,8 @@ pub(crate) fn backup_and_delete_file(
 /// Reset the audio-editor attributes of the given slots to OT defaults.
 ///
 /// Attributes are tied to the slot, not the audio file, so this works on empty slots too:
-/// - Slots with a sample: rewrite GAIN/TSMODE/LOOPMODE/TRIGQUANTIZATION to defaults (keeping
-///   PATH) and strip stale BPMx24/TRIM_BARSx100. Any sibling `.ot` is backed up then deleted
+/// - Slots with a sample: rewrite GAIN/TSMODE/LOOPMODE/TRIGQUANTIZATION and the tempo to what
+///   an assign of the sample writes (keeping PATH). Any sibling `.ot` is backed up then deleted
 ///   so it can't re-impose custom attributes.
 /// - Empty slots: drop any stray `[SAMPLE]` block so the slot matches hardware (no block).
 pub fn reset_slot_attributes(
@@ -6332,7 +6337,7 @@ pub fn reset_slot_attributes(
         _ => unreachable!(),
     };
     let targets: std::collections::HashSet<u16> = slot_indices.iter().copied().collect();
-    let mut filled: Vec<(u16, bool)> = Vec::new();
+    let mut filled = std::collections::HashMap::new();
     let mut empty: Vec<u16> = Vec::new();
     for slot in all_slots {
         let sid = slot.slot_id as u16;
@@ -6348,7 +6353,10 @@ pub fn reset_slot_attributes(
                 if audio.starts_with(normalize_path_lexically(project_dir)) {
                     backup_and_delete_ot_sibling(project_dir, p, "reset_attributes")?;
                 }
-                filled.push((sid, is_one_shot(&project_dir.join(p))));
+                filled.insert(
+                    (slot_type_upper.clone(), sid),
+                    assign_fields(&project_dir.join(p), &slot_type_upper),
+                );
             }
             _ => empty.push(sid),
         }
@@ -6359,23 +6367,8 @@ pub fn reset_slot_attributes(
         clear_sample_slots(project_path, &slot_type_upper, empty)?;
     }
 
-    // Filled slots: normalize attributes to defaults in one batched write.
-    if !filled.is_empty() {
-        let defaults = default_attr_fields(&slot_type_upper);
-        let mut field_updates: std::collections::HashMap<
-            (String, u16),
-            std::collections::HashMap<String, String>,
-        > = std::collections::HashMap::new();
-        for (sid, one_shot) in &filled {
-            let fields = if *one_shot {
-                one_shot_fields()
-            } else {
-                defaults.clone()
-            };
-            field_updates.insert((slot_type_upper.clone(), *sid), fields);
-        }
-        replace_sample_fields_surgical(&project_file_path, &field_updates)?;
-    }
+    // Filled slots, in one batched write
+    replace_sample_fields_surgical(&project_file_path, &filled)?;
 
     // Re-read affected slots for the response.
     let metadata = read_project_metadata(project_path)?;
@@ -8091,12 +8084,39 @@ struct AudioPcmInfo {
     bits_per_sample: u16,
 }
 
+/// Format, channels, rate and frame count of a WAV file.
+///
+/// `hound` does not skip the pad byte after an odd-sized chunk, so it gives up on files the
+/// Octatrack plays. Our own scan takes over for these. None for a format other than integer or
+/// float, which the Octatrack refuses.
+pub(crate) fn wav_spec(path: &Path) -> Option<(hound::WavSpec, u64)> {
+    if let Ok(reader) = hound::WavReader::open(path) {
+        return Some((reader.spec(), reader.duration() as u64));
+    }
+    let (info, format, sample_rate) = scan_wav(path)?;
+    let spec = hound::WavSpec {
+        channels: info.num_channels,
+        sample_rate,
+        bits_per_sample: info.bits_per_sample,
+        sample_format: match format {
+            1 => hound::SampleFormat::Int,
+            3 => hound::SampleFormat::Float,
+            _ => return None,
+        },
+    };
+    Some((spec, info.num_sample_frames))
+}
+
 /// Read PCM metadata from a WAV file by parsing the RIFF/WAV header.
 fn read_wav_pcm_info(path: &Path) -> Option<AudioPcmInfo> {
+    scan_wav(path).map(|(info, _, _)| info)
+}
+
+/// PCM metadata, format tag (1 = integer, 3 = float) and sample rate of a WAV file.
+fn scan_wav(path: &Path) -> Option<(AudioPcmInfo, u16, u32)> {
     use std::io::{Read, Seek, SeekFrom};
     let mut f = std::fs::File::open(path).ok()?;
     let mut buf4 = [0u8; 4];
-    let mut buf2 = [0u8; 2];
 
     // RIFF header
     f.read_exact(&mut buf4).ok()?;
@@ -8109,6 +8129,8 @@ fn read_wav_pcm_info(path: &Path) -> Option<AudioPcmInfo> {
         return None;
     }
 
+    let mut format: u16 = 0;
+    let mut sample_rate: u32 = 0;
     let mut num_channels: u16 = 0;
     let mut bits_per_sample: u16 = 0;
     let mut block_align: u16 = 0;
@@ -8126,26 +8148,21 @@ fn read_wav_pcm_info(path: &Path) -> Option<AudioPcmInfo> {
         let chunk_size = u32::from_le_bytes(buf4) as u64;
 
         if &chunk_id == b"fmt " {
-            // audio_format (2 bytes)
-            f.seek(SeekFrom::Current(2)).ok()?;
-            // num_channels (2 bytes)
-            f.read_exact(&mut buf2).ok()?;
-            num_channels = u16::from_le_bytes(buf2);
-            // sample_rate (4 bytes)
-            f.seek(SeekFrom::Current(4)).ok()?;
-            // byte_rate (4 bytes)
-            f.seek(SeekFrom::Current(4)).ok()?;
-            // block_align (2 bytes)
-            f.read_exact(&mut buf2).ok()?;
-            block_align = u16::from_le_bytes(buf2);
-            // bits_per_sample (2 bytes)
-            f.read_exact(&mut buf2).ok()?;
-            bits_per_sample = u16::from_le_bytes(buf2);
-            // Seek to end of fmt chunk (may have extra bytes)
-            let remaining = chunk_size.saturating_sub(16);
-            if remaining > 0 {
-                f.seek(SeekFrom::Current(remaining as i64)).ok()?;
+            let mut fmt = vec![0u8; (chunk_size as usize).clamp(16, 40)];
+            f.read_exact(&mut fmt).ok()?;
+            let u16_at = |i: usize| u16::from_le_bytes([fmt[i], fmt[i + 1]]);
+            format = u16_at(0);
+            if format == 0xFFFE && fmt.len() >= 26 {
+                format = u16_at(24); // extensible: the real format opens the sub-format GUID
             }
+            num_channels = u16_at(2);
+            sample_rate = u32::from_le_bytes([fmt[4], fmt[5], fmt[6], fmt[7]]);
+            block_align = u16_at(12);
+            bits_per_sample = u16_at(14);
+            // To the end of the chunk, with its pad byte if it has one
+            let end = chunk_size + chunk_size % 2;
+            let remaining = end.saturating_sub(fmt.len() as u64);
+            f.seek(SeekFrom::Current(remaining as i64)).ok()?;
         } else if &chunk_id == b"data" {
             data_chunk_size = Some(chunk_size);
             break;
@@ -8167,11 +8184,12 @@ fn read_wav_pcm_info(path: &Path) -> Option<AudioPcmInfo> {
 
     let num_sample_frames = data_size / block_align as u64;
 
-    Some(AudioPcmInfo {
+    let info = AudioPcmInfo {
         num_channels,
         num_sample_frames,
         bits_per_sample,
-    })
+    };
+    Some((info, format, sample_rate))
 }
 
 /// Read PCM metadata from an AIFF/AIFF-C file.
@@ -8272,12 +8290,12 @@ fn get_flex_ram_usage(path: &Path, load_24bit_flex: bool) -> u64 {
 }
 
 /// The Octatrack-style size of an audio file: the raw PCM sample-data byte count
-/// (`frames × channels × bytes_per_sample`, 3 bytes for 24-bit, 2 for 16-bit), not the
+/// (`frames × channels × bytes_per_sample`, 1 to 4 bytes for 8 to 32 bit), not the
 /// on-disk file size. This mirrors how flex RAM usage is measured. Returns None when the
 /// audio header can't be parsed (caller decides the fallback).
 pub fn ot_pcm_data_size(path: &Path) -> Option<u64> {
     let info = read_wav_pcm_info(path).or_else(|| read_aiff_pcm_info(path))?;
-    let bytes_per_sample: u64 = if info.bits_per_sample > 16 { 3 } else { 2 };
+    let bytes_per_sample = info.bits_per_sample.div_ceil(8) as u64;
     Some(info.num_sample_frames * info.num_channels as u64 * bytes_per_sample)
 }
 
@@ -10007,6 +10025,18 @@ pub struct CopySlotsResult {
     pub shared_files_kept: u32,
 }
 
+/// The attributes `copy_sample_slots` can copy, as the Tools tab names them
+const SLOT_ATTRIBUTES: [&str; 8] = [
+    "gain",
+    "bpm",
+    "timestretch",
+    "loop",
+    "trig_quant",
+    "trim",
+    "loop_point",
+    "slices",
+];
+
 /// Copy sample slots from the current project to a destination project.
 ///
 /// # Arguments
@@ -10070,6 +10100,31 @@ pub fn copy_sample_slots(
         if !are_projects_in_same_set(source_project, dest_project)? {
             return Err("Projects must be in the same Set for 'move_to_pool' mode".to_string());
         }
+    }
+
+    // Some of the attributes only: the rest is what "Don't copy" leaves, the destination's own
+    // or, in an empty slot, what the device writes for a new sample. Else that slot had no trim
+    // end, no tempo and a gain of +12 dB, and the device dropped it on its next save.
+    let all_picked = SLOT_ATTRIBUTES
+        .iter()
+        .all(|a| attribute_selection.iter().any(|s| s == a));
+    if copy_assignments && copy_attributes && !all_picked {
+        let copy = |assignments: bool, attributes: bool| {
+            copy_sample_slots(
+                source_project,
+                dest_project,
+                slot_type,
+                source_indices.clone(),
+                dest_indices.clone(),
+                assignments,
+                audio_mode,
+                attributes,
+                attribute_selection.clone(),
+            )
+        };
+        let result = copy(true, false)?;
+        copy(false, true)?;
+        return Ok(result);
     }
 
     let source_path = Path::new(source_project);
@@ -10417,10 +10472,11 @@ pub fn copy_sample_slots(
         // Override field values with raw values from source project.work to avoid
         // ot-tools-io round-trip issues:
         // - TRIGQUANTIZATION=-1 normalized to 255
-        // - BPMx24 defaulting to 2880 when source has no BPMx24 line
+        // - BPMx24 read as 2880 when source has no BPMx24 line
         // - TRIM_BARSx100 not modeled at all (lost on round-trip)
         if copy_attributes || copy_assignments {
             let raw_source_fields = read_raw_sample_fields(&source_project_file_path)?;
+            let raw_dest_fields = read_raw_sample_fields(&dest_final_path)?;
             for (&src_slot_id_val, &dest_slot_id_val) in
                 source_indices.iter().zip(dest_indices.iter())
             {
@@ -10433,6 +10489,14 @@ pub fn copy_sample_slots(
                 for stype in &types_to_check {
                     let src_key = (stype.to_string(), src_slot_id_val as u16);
                     let dest_key = (stype.to_string(), dest_slot_id_val as u16);
+                    // The trim itself is in markers.work: picked alone it has no field here, but
+                    // the bars it lasts have to follow it
+                    if copy_attributes
+                        && attr_selected("trim")
+                        && raw_dest_fields.contains_key(&dest_key)
+                    {
+                        field_updates.entry(dest_key.clone()).or_default();
+                    }
                     if let Some(raw_fields) = raw_source_fields.get(&src_key) {
                         if let Some(dest_fields) = field_updates.get_mut(&dest_key) {
                             if copy_attributes {
@@ -10440,7 +10504,6 @@ pub fn copy_sample_slots(
                                 // instead of the ot-tools-io parsed value
                                 let attr_field_map: &[(&str, &str)] = &[
                                     ("gain", "GAIN"),
-                                    ("bpm", "BPMX24"),
                                     ("timestretch", "TSMODE"),
                                     ("loop", "LOOPMODE"),
                                     ("trig_quant", "TRIGQUANTIZATION"),
@@ -10462,11 +10525,34 @@ pub fn copy_sample_slots(
                                     }
                                 }
 
-                                // Copy TRIM_BARSx100 from source if present
-                                // (not modeled by ot-tools-io, so must be read raw)
-                                if let Some(trim_val) = raw_fields.get("TRIM_BARSX100") {
-                                    dest_fields
-                                        .insert("TRIM_BARSX100".to_string(), trim_val.clone());
+                                // The tempo is either BPMx24 or TRIM_BARSx100, the bars the trim
+                                // lasts. Never both: the device takes the last one it reads, so
+                                // the source's replaces the destination's
+                                const TEMPO: [&str; 2] = ["BPMX24", "TRIM_BARSX100"];
+                                for key in TEMPO {
+                                    dest_fields.remove(key);
+                                }
+                                if attr_selected("bpm") {
+                                    if TEMPO.iter().any(|k| raw_fields.contains_key(*k)) {
+                                        for key in TEMPO {
+                                            let value = raw_fields.get(key).cloned();
+                                            dest_fields.insert(
+                                                key.to_string(),
+                                                value.unwrap_or_else(|| FIELD_DELETE.to_string()),
+                                            );
+                                        }
+                                    }
+                                } else if attr_selected("trim") {
+                                    // The bars go with the length they fill, a BPM is neither
+                                    // brought nor replaced
+                                    let dest_has_bpm = raw_dest_fields
+                                        .get(&dest_key)
+                                        .is_some_and(|f| f.contains_key(TEMPO[0]));
+                                    if let Some(bars) =
+                                        raw_fields.get(TEMPO[1]).filter(|_| !dest_has_bpm)
+                                    {
+                                        dest_fields.insert(TEMPO[1].to_string(), bars.clone());
+                                    }
                                 }
                             }
                         }
@@ -24178,10 +24264,10 @@ pub(crate) mod tests {
                 extract_field_from_output(&output, "FLEX", 1, "TRIGQUANTIZATION"),
                 Some("3".to_string())
             );
-            // TRIM_BARSx100 should be copied from source (400) when copy_attributes=true
+            // TRIM_BARSx100 is the sample's tempo: it goes with bpm or trim, not with this one
             assert_eq!(
                 extract_field_from_output(&output, "FLEX", 1, "TRIM_BARSx100"),
-                Some("400".to_string())
+                Some("200".to_string())
             );
             // PATH should NOT change (no assignments)
             assert_eq!(
@@ -24216,6 +24302,81 @@ pub(crate) mod tests {
                 extract_field_from_output(&output, "FLEX", 1, "TRIM_BARSx100"),
                 Some("400".to_string())
             );
+        }
+
+        /// The tempo is one of two fields, and the device takes the last one it reads (OS 1.40C on
+        /// octemu, 2026-12-30): a copy must never leave the destination's next to the source's.
+        #[test]
+        fn test_surgical_copy_leaves_one_tempo_field() {
+            type Tempo = (Option<u16>, Option<u16>); // BPMx24, TRIM_BARSx100
+            let cases: [(&[&str], Tempo, Tempo, Tempo); 7] = [
+                (
+                    &["bpm"],
+                    (None, Some(400)),
+                    (Some(2880), None),
+                    (None, Some(400)),
+                ),
+                (
+                    &["bpm"],
+                    (Some(2400), None),
+                    (None, Some(200)),
+                    (Some(2400), None),
+                ),
+                (
+                    &["bpm"],
+                    (Some(2400), None),
+                    (Some(2880), None),
+                    (Some(2400), None),
+                ),
+                // The bars go with the length they fill, a BPM is neither brought nor replaced
+                (
+                    &["trim"],
+                    (None, Some(400)),
+                    (None, Some(200)),
+                    (None, Some(400)),
+                ),
+                (
+                    &["trim"],
+                    (Some(2400), None),
+                    (None, Some(200)),
+                    (None, Some(200)),
+                ),
+                (
+                    &["trim"],
+                    (None, Some(400)),
+                    (Some(2880), None),
+                    (Some(2880), None),
+                ),
+                // No tempo to copy: the destination's is better than none, read as 120 BPM
+                (
+                    &["bpm", "trim"],
+                    (None, None),
+                    (None, Some(200)),
+                    (None, Some(200)),
+                ),
+            ];
+            for (picked, source, dest, expected) in cases {
+                for slot_type in ["FLEX", "STATIC"] {
+                    let output = run_surgical_copy(
+                        &[(slot_type, 1, "kick.wav", source.0, Some(-1), source.1)],
+                        &[(slot_type, 1, "kick.wav", dest.0, Some(-1), dest.1)],
+                        false,
+                        true,
+                        picked,
+                        &slot_type.to_lowercase(),
+                        &[1],
+                    );
+                    let field = |f| {
+                        extract_field_from_output(&output, slot_type, 1, f)
+                            .map(|v| v.parse::<u16>().unwrap())
+                    };
+                    assert_eq!(
+                        (field("BPMx24"), field("TRIM_BARSx100")),
+                        expected,
+                        "{slot_type} {picked:?}, source {source:?}, dest {dest:?}"
+                    );
+                }
+            }
         }
 
         #[test]
@@ -24257,10 +24418,10 @@ pub(crate) mod tests {
                 extract_field_from_output(&output, "FLEX", 1, "LOOPMODE"),
                 Some("1".to_string())
             );
-            // TRIM_BARSx100 copied from source
+            // TRIM_BARSx100 is the sample's tempo: it goes with bpm or trim, not with this one
             assert_eq!(
                 extract_field_from_output(&output, "FLEX", 1, "TRIM_BARSx100"),
-                Some("400".to_string())
+                Some("200".to_string())
             );
         }
 
@@ -24281,10 +24442,10 @@ pub(crate) mod tests {
                 Some("-1".to_string()),
                 "TRIGQUANTIZATION=-1 should be preserved from source, not normalized to 255"
             );
-            // TRIM_BARSx100 copied from source
+            // TRIM_BARSx100 is the sample's tempo: it goes with bpm or trim, not with this one
             assert_eq!(
                 extract_field_from_output(&output, "FLEX", 1, "TRIM_BARSx100"),
-                Some("400".to_string())
+                Some("200".to_string())
             );
         }
 
@@ -26577,12 +26738,8 @@ pub(crate) mod tests {
             assert_eq!(field("LOOPMODE"), Some("1".to_string()));
             assert_eq!(field("TRIM_BARSx100"), Some("800".to_string()));
             assert_eq!(field("TRIGQUANTIZATION"), Some("-1".to_string()));
-            // Source has no BPMx24 for slot 1 — dest keeps its existing value
-            assert_eq!(
-                field("BPMx24"),
-                Some("2880".to_string()),
-                "Dest BPMx24 should be preserved when source lacks it"
-            );
+            // The source's tempo is in TRIM_BARSx100: dest's own BPMx24=2880 is gone
+            assert_eq!(field("BPMx24"), None);
 
             // Check markers
             let markers = MarkersFile::from_data_file(&dest_dir.join("markers.work")).unwrap();
@@ -26635,34 +26792,36 @@ pub(crate) mod tests {
         }
 
         #[test]
-        fn test_real_data_preserves_trim_bars() {
-            let (src_dir, dest_dir, _src_temp, _dest_temp) = setup_fixture_projects();
-
-            copy_sample_slots(
-                src_dir.to_str().unwrap(),
-                dest_dir.to_str().unwrap(),
-                "flex",
-                vec![1],
-                vec![1],
-                true,
-                "mirror",
-                true,
-                vec!["gain".into()], // Only gain, but TRIM_BARSx100 should still be preserved
-            )
-            .unwrap();
-
-            let output = read_fixture_project_work(&dest_dir);
-            let trim_bars = surgical_write_tests::extract_field_from_output(
-                &output,
-                "FLEX",
-                1,
-                "TRIM_BARSx100",
-            );
-            assert_eq!(
-                trim_bars,
-                Some("800".to_string()),
-                "TRIM_BARSx100 must be copied from source"
-            );
+        fn test_real_data_trim_bars_go_with_the_tempo() {
+            // TRIM_BARSx100 is the sample's tempo, BPMx24 the other way to write it. A slot has
+            // one of the two, the last line wins on the device. Here the source has bars, the
+            // destination a BPM: it goes only when the tempo is picked
+            for (picked, bars, bpm) in [
+                (vec!["gain"], None, Some("2880")),
+                (vec!["trim"], None, Some("2880")),
+                (vec!["gain", "bpm"], Some("800"), None),
+                (vec!["bpm", "trim"], Some("800"), None),
+            ] {
+                let (src_dir, dest_dir, _src_temp, _dest_temp) = setup_fixture_projects();
+                copy_sample_slots(
+                    src_dir.to_str().unwrap(),
+                    dest_dir.to_str().unwrap(),
+                    "flex",
+                    vec![1],
+                    vec![1],
+                    true,
+                    "mirror",
+                    true,
+                    picked.iter().map(|s| s.to_string()).collect(),
+                )
+                .unwrap();
+                let output = read_fixture_project_work(&dest_dir);
+                let field =
+                    |f| surgical_write_tests::extract_field_from_output(&output, "FLEX", 1, f);
+                assert_eq!(field("PATH").as_deref(), Some("bass_loop.wav"));
+                assert_eq!(field("TRIM_BARSx100").as_deref(), bars, "{picked:?}");
+                assert_eq!(field("BPMx24").as_deref(), bpm, "{picked:?}");
+            }
         }
 
         #[test]
@@ -26685,12 +26844,8 @@ pub(crate) mod tests {
 
             let output = read_fixture_project_work(&dest_dir);
             let bpm = surgical_write_tests::extract_field_from_output(&output, "FLEX", 1, "BPMx24");
-            // Source slot 1 has no BPMx24 — dest's existing BPMx24=2880 should be preserved (not removed)
-            assert_eq!(
-                bpm,
-                Some("2880".to_string()),
-                "Dest BPMx24 preserved when source lacks it"
-            );
+            // Its tempo is in TRIM_BARSx100: dest's own BPMx24=2880 has to go, or it could win
+            assert_eq!(bpm, None);
         }
 
         #[test]
@@ -27283,6 +27438,122 @@ pub(crate) mod tests {
         // a resample alone would not make it playable.
         let both = write_minimal_wav(dir.path(), "both.wav", 2, 48000, 8, 100);
         assert_eq!(inspect_audio_file(&both).compatibility, "incompatible");
+    }
+
+    /// A WAV made of the given chunks, each padded to an even size as RIFF asks.
+    fn write_wav_chunks(dir: &Path, name: &str, chunks: &[(&[u8; 4], &[u8])]) -> PathBuf {
+        let mut body = b"WAVE".to_vec();
+        for (id, data) in chunks {
+            body.extend_from_slice(*id);
+            body.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            body.extend_from_slice(data);
+            if data.len() % 2 == 1 {
+                body.push(0);
+            }
+        }
+        let mut wav = b"RIFF".to_vec();
+        wav.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        wav.extend_from_slice(&body);
+        let path = dir.join(name);
+        fs::write(&path, wav).unwrap();
+        path
+    }
+
+    /// A `fmt ` chunk body for the given format tag (1 = integer, 3 = float, 7 = u-law).
+    fn fmt_chunk(tag: u16, channels: u16, rate: u32, bits: u16) -> Vec<u8> {
+        let align = channels * bits / 8;
+        let mut b = Vec::new();
+        b.extend_from_slice(&tag.to_le_bytes());
+        b.extend_from_slice(&channels.to_le_bytes());
+        b.extend_from_slice(&rate.to_le_bytes());
+        b.extend_from_slice(&(rate * align as u32).to_le_bytes());
+        b.extend_from_slice(&align.to_le_bytes());
+        b.extend_from_slice(&bits.to_le_bytes());
+        b
+    }
+
+    /// The Octatrack skips the pad byte after an odd-sized chunk and plays the file (checked
+    /// with 1.40C). `hound` does not, and such a file used to read as "unknown", with no frame
+    /// count: assigned to a slot, it got a trim end of 0.
+    #[test]
+    fn test_wav_with_odd_sized_chunks_before_the_audio_is_read() {
+        let dir = TempDir::new().unwrap();
+        let wav = write_wav_chunks(
+            dir.path(),
+            "odd.wav",
+            &[
+                (b"JUNK", &[b'x'; 27]),
+                (b"fmt ", &fmt_chunk(1, 2, 44100, 16)),
+                (b"bext", &[b'y'; 603]),
+                (b"data", &[0; 400]),
+            ],
+        );
+        assert!(
+            hound::WavReader::open(&wav).is_err(),
+            "hound reads it now: the fallback can go"
+        );
+        assert_eq!(audio_frames_and_rate(&wav), Some((100, 44100)));
+        let c = inspect_audio_file(&wav);
+        assert_eq!(
+            (c.compatibility.as_str(), c.ot_size_bytes),
+            ("compatible", 400)
+        );
+
+        // The rate and the depth still count
+        for (rate, bits, verdict) in [(48000, 24, "wrong_rate"), (44100, 8, "incompatible")] {
+            let fmt = fmt_chunk(1, 1, rate, bits);
+            let wav = write_wav_chunks(
+                dir.path(),
+                "odd2.wav",
+                &[(b"LIST", b"odd"), (b"fmt ", &fmt), (b"data", &[0; 60])],
+            );
+            assert_eq!(inspect_audio_file(&wav).compatibility, verdict);
+        }
+
+        // An extensible header says which format it is further on
+        for (sub, verdict) in [(1u16, "compatible"), (7, "unknown")] {
+            let mut fmt = fmt_chunk(0xFFFE, 1, 44100, 16);
+            fmt.extend_from_slice(&[22, 0, 16, 0, 4, 0, 0, 0]);
+            fmt.extend_from_slice(&sub.to_le_bytes());
+            fmt.extend_from_slice(&[0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71]);
+            let wav = write_wav_chunks(
+                dir.path(),
+                "ext.wav",
+                &[(b"LIST", b"odd"), (b"fmt ", &fmt), (b"data", &[0; 60])],
+            );
+            assert_eq!(inspect_audio_file(&wav).compatibility, verdict, "tag {sub}");
+        }
+
+        // u-law: the Octatrack answers ERR, and so must we not call it compatible
+        let ulaw = write_wav_chunks(
+            dir.path(),
+            "ulaw.wav",
+            &[(b"fmt ", &fmt_chunk(7, 1, 44100, 8)), (b"data", &[0; 60])],
+        );
+        assert_eq!(inspect_audio_file(&ulaw).compatibility, "unknown");
+    }
+
+    /// The Octatrack takes mono and stereo only: its browser shows ERR for more channels.
+    #[test]
+    fn test_more_than_two_channels_is_incompatible() {
+        let dir = TempDir::new().unwrap();
+        let quad = write_minimal_wav(dir.path(), "quad.wav", 4, 44100, 16, 100);
+        assert_eq!(inspect_audio_file(&quad).compatibility, "incompatible");
+        let quad = write_minimal_wav(dir.path(), "quad48.wav", 4, 48000, 24, 100);
+        assert_eq!(inspect_audio_file(&quad).compatibility, "incompatible");
+        let aiff = write_minimal_aiff(dir.path(), "quad.aiff", b"AIFF", 4, 100, 16);
+        assert_eq!(inspect_audio_file(&aiff).compatibility, "incompatible");
+    }
+
+    /// Sizes read in the Octatrack's file browser for 1.5 s of mono: 0.06 MB in 8 bit, 0.12 in
+    /// 16 bit, 0.25 in 32 bit.
+    #[test]
+    fn test_ot_pcm_data_size_of_8_and_32_bit() {
+        let dir = TempDir::new().unwrap();
+        for (bits, size) in [(8, 66150), (16, 132300), (24, 198450), (32, 264600)] {
+            let wav = write_minimal_wav(dir.path(), "s.wav", 1, 44100, bits, 66150);
+            assert_eq!(ot_pcm_data_size(&wav), Some(size), "{bits} bit");
+        }
     }
 
     #[test]
@@ -28674,6 +28945,64 @@ pub(crate) mod tests {
             assert!(block.contains("PATH=hat.wav\r\nBPMx24=2880\r"), "{block}");
         }
 
+        /// The file plays on the Octatrack; with no frame count it got a trim end of 0
+        #[test]
+        fn test_assign_a_wav_with_an_odd_sized_chunk_sets_its_trim_end() {
+            let dir = setup_project_for_assign(&[]);
+            let project = dir.path().to_str().unwrap();
+            let fmt = super::fmt_chunk(1, 1, 44100, 16);
+            let chunks: [(&[u8; 4], &[u8]); 3] =
+                [(b"LIST", b"odd"), (b"fmt ", &fmt), (b"data", &[0; 200_000])];
+            super::write_wav_chunks(dir.path(), "odd.wav", &chunks);
+            MarkersFile::default()
+                .to_data_file(&dir.path().join("markers.work"))
+                .unwrap();
+            let slot = SlotAssignment {
+                slot_index: 1,
+                audio_path: "odd.wav".to_string(),
+                set_defaults: true,
+            };
+            assign_samples_to_slots(project, "STATIC", vec![slot]).unwrap();
+            let markers = MarkersFile::from_data_file(&dir.path().join("markers.work")).unwrap();
+            assert_eq!(markers.static_slots[0].trim_end, 100_000);
+            assert!(sample_block(dir.path(), "STATIC", 1).contains("TRIM_BARSx100="));
+        }
+
+        #[test]
+        fn test_reset_leaves_a_slot_as_a_fresh_assign_does() {
+            // The device does not work the tempo out again on load: without TRIM_BARSx100 it
+            // takes 120 BPM, and a 100 BPM loop no longer follows the project (OS 1.40C on
+            // octemu, 2026-12-30)
+            for (slot_type, file, frames) in [
+                ("FLEX", "loop.wav", 211_680), // 2 bars at 100 BPM
+                ("STATIC", "loop.wav", 211_680),
+                ("FLEX", "hat.wav", 22_050), // a one-shot
+            ] {
+                let dir = setup_project_for_assign(&[]);
+                let project = dir.path().to_str().unwrap();
+                write_silent_wav(&dir.path().join(file), frames);
+                let slot = SlotAssignment {
+                    slot_index: 1,
+                    audio_path: file.to_string(),
+                    set_defaults: true,
+                };
+                assign_samples_to_slots(project, slot_type, vec![slot]).unwrap();
+                let fresh = sample_block(dir.path(), slot_type, 1);
+                assert_eq!(
+                    fresh.contains("TRIM_BARSx100=200\r"),
+                    file == "loop.wav",
+                    "{fresh}"
+                );
+
+                let work = dir.path().join("project.work");
+                let text = std::fs::read_to_string(&work).unwrap();
+                let changed = fresh.replace("GAIN=48", "GAIN=90").replace("=200", "=400");
+                std::fs::write(&work, text.replace(&fresh, &changed)).unwrap();
+                reset_slot_attributes(project, slot_type, vec![1]).unwrap();
+                assert_eq!(sample_block(dir.path(), slot_type, 1), fresh, "{file}");
+            }
+        }
+
         #[test]
         fn test_a_fresh_one_shot_reads_as_at_default() {
             let dir = setup_project_for_assign(&[]);
@@ -29032,6 +29361,67 @@ pub(crate) mod tests {
             );
             let m = MarkersFile::from_data_file(&dest.join("markers.work")).unwrap();
             assert_eq!(m.static_slots[0].trim_end, 100_000);
+        }
+
+        #[test]
+        fn test_copy_slots_with_one_attribute_still_assigns_like_the_device_does() {
+            // Only the gain asked for, into an empty slot: the rest has to be what an assign
+            // writes. It was trim end 0, which the device does not play, and no tempo
+            let (_set, src, dest) = copy_slots_set();
+            let copy = |attributes: bool, picked: Vec<String>| {
+                copy_sample_slots(
+                    src.to_str().unwrap(),
+                    dest.to_str().unwrap(),
+                    "static",
+                    vec![1],
+                    vec![1],
+                    true,
+                    "copy",
+                    attributes,
+                    picked,
+                )
+                .unwrap();
+            };
+            let trim_end = || {
+                let m = MarkersFile::from_data_file(&dest.join("markers.work")).unwrap();
+                (m.static_slots[0].trim_end, m.static_slots[0].slice_count)
+            };
+            copy(true, vec!["loop".to_string()]);
+            let block = sample_block(&dest, "STATIC", 1);
+            assert!(
+                block.contains("GAIN=48\r") && block.contains("TRIM_BARSx100=100\r"),
+                "the tempo of the sample itself, the source's was not picked: {block}"
+            );
+            assert_eq!(
+                trim_end(),
+                (100_000, 0),
+                "the whole sample, without the slices"
+            );
+
+            // Into a slot in use, what is not picked stays; only the trim follows the sample
+            let used = block.replace("GAIN=48", "GAIN=60");
+            let file = dest.join("project.work");
+            let text = std::fs::read(&file).unwrap();
+            let at = text
+                .windows(block.len())
+                .position(|w| w == block.as_bytes())
+                .unwrap();
+            let mut edited = text.clone();
+            edited.splice(at..at + block.len(), used.bytes());
+            std::fs::write(&file, edited).unwrap();
+            copy(true, vec!["slices".to_string()]);
+            assert_eq!(sample_block(&dest, "STATIC", 1), used);
+            assert_eq!(trim_end(), (100_000, 3));
+
+            // Everything picked: the source's own trim, as before
+            copy(
+                true,
+                crate::project_reader::SLOT_ATTRIBUTES
+                    .map(String::from)
+                    .to_vec(),
+            );
+            assert_eq!(trim_end(), (90_000, 3));
+            assert!(sample_block(&dest, "STATIC", 1).contains("TRIM_BARSx100=400\r"));
         }
 
         #[test]

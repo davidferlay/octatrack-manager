@@ -3,7 +3,8 @@ import { test, expect, Page } from '@playwright/test'
 // Mocks the Audio Pool page with one compatible and two incompatible pool files.
 // fix_pool_files calls are recorded on window.__fixCalls for assertions. Pass
 // projectFiles to also seed one sibling project directory (PROJ1) whose
-// audio files list_audio_files_recursive returns for that project's path.
+// audio files list_audio_files_recursive returns for that project's path; one named
+// quad.wav has four channels.
 async function setupMocks(page: Page, options: { projectFiles?: string[]; rejectListSetProjects?: boolean } = {}) {
   await page.addInitScript((opts: { projectFiles: string[]; rejectListSetProjects: boolean }) => {
     const { projectFiles, rejectListSetProjects } = opts
@@ -41,13 +42,13 @@ async function setupMocks(page: Page, options: { projectFiles?: string[]; reject
             return (args?.paths ?? []).map((p: string) => ({
               path: p,
               ot_size_bytes: 1024,
-              compatibility: p.endsWith('snare48.wav') ? 'wrong_rate' : p.endsWith('loop.mp3') ? 'unknown' : 'compatible',
+              compatibility: p.endsWith('snare48.wav') ? 'wrong_rate' : p.endsWith('loop.mp3') ? 'unknown' : p.endsWith('quad.wav') ? 'incompatible' : 'compatible',
             }))
           case 'get_audio_files_info':
             return (args?.paths ?? []).map((p: string) => ({
               name: p.split('/').pop(),
               size: p.endsWith('loop.mp3') ? 4096 : 2048,
-              channels: 2,
+              channels: p.endsWith('quad.wav') ? 4 : 2,
               bit_rate: p.endsWith('loop.mp3') ? null : 16,
               sample_rate: p.endsWith('snare48.wav') ? 48000 : p.endsWith('loop.mp3') ? null : 44100,
               is_directory: false,
@@ -650,5 +651,27 @@ test.describe('Audio Pool — list_set_projects failure resilience', () => {
     // reported, not masked by the failed project-listing step
     await expect(page.locator('.tools-missing-files-summary')).toContainText('2')
     await expect(page.getByText('the whole Audio Pool is playable')).toHaveCount(0)
+  })
+})
+
+test.describe('Audio Pool — a file with more than two channels', () => {
+  test.beforeEach(async ({ page }) => {
+    await setupMocks(page, { projectFiles: ['/test/set/PROJ1/quad.wav'] })
+    await openPage(page)
+  })
+
+  test('is listed for its channels, to be mixed to stereo, and fixed like the others', async ({ page }) => {
+    await page.locator('.header-tab', { hasText: 'Tools' }).click()
+    await page.getByLabel('Include all projects of Set').check()
+    await page.locator('.tools-execute-btn', { hasText: 'Execute' }).click()
+    const modal = page.locator('.fix-pool-modal')
+    const row = modal.locator('tbody tr', { hasText: 'quad.wav' })
+    await expect(row.getByText('Channels', { exact: true })).toBeVisible()
+    await expect(row.getByText('Channels', { exact: true })).toHaveAttribute('title', /mono and stereo only/)
+    await expect(row.getByText('Mix to stereo', { exact: true })).toBeVisible()
+
+    await modal.getByRole('button', { name: 'Apply Changes' }).click()
+    await expect.poll(() => page.evaluate(() => (window as any).__fixCalls[0]?.filePaths))
+      .toContain('/test/set/PROJ1/quad.wav')
   })
 })

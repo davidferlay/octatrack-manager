@@ -27,7 +27,8 @@ The scan checks whether a file conforms to Elektron's specification, not whether
 | Reason | Compat badge | Plays on the device? |
 |--------|--------------|----------------------|
 | Sample rate is not 44.1 kHz | straight face | Yes, at the wrong speed and pitch |
-| Bit depth is not 16 or 24 | sad face | Usually not |
+| Bit depth is not 16 or 24 | sad face | 8-bit and 32-bit integer do, 32-bit float does not |
+| More than two channels | sad face | No |
 | A format the Octatrack cannot read (MP3, FLAC, OGG, M4A, AAC) | `??` | No |
 | A WAV or AIFF whose header cannot be parsed | `??` | Often yes |
 

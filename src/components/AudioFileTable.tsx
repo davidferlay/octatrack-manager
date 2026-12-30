@@ -313,7 +313,7 @@ export function CompatBadge({ compatibility }: { compatibility: string | undefin
     case 'wrong_rate':
       return <span className="compat-badge compat-wrong-rate" title="Wrong sample rate (plays at wrong speed)">:|</span>;
     case 'incompatible':
-      return <span className="compat-badge compat-incompatible" title="Incompatible bit depth">:(</span>;
+      return <span className="compat-badge compat-incompatible" title="Incompatible bit depth, or more than two channels">:(</span>;
     case 'unsupported_format':
       return <span className="compat-badge compat-unknown" title="Audio format the Octatrack cannot play (convert to WAV)">??</span>;
     case 'unknown':

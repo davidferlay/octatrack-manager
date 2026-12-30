@@ -127,7 +127,7 @@ pub enum PatternEdit {
         steps: Vec<u8>,
         count: u8,
     },
-    /// The micro-timing offset, -23 to +23 in 1/384 of a step
+    /// The micro-timing offset, -23 to +23 in 1/384 of a whole note (24 per step)
     MicroTiming {
         track: u8,
         steps: Vec<u8>,

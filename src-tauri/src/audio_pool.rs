@@ -269,16 +269,15 @@ fn extract_audio_metadata(path: &PathBuf) -> (Option<u32>, Option<u32>, Option<u
 }
 
 /// Extract metadata from WAV files
-fn extract_wav_metadata(path: &PathBuf) -> (Option<u32>, Option<u32>, Option<u32>) {
-    match hound::WavReader::open(path) {
-        Ok(reader) => {
-            let spec = reader.spec();
+fn extract_wav_metadata(path: &Path) -> (Option<u32>, Option<u32>, Option<u32>) {
+    match crate::project_reader::wav_spec(path) {
+        Some((spec, _)) => {
             let channels = Some(spec.channels as u32);
             let sample_rate = Some(spec.sample_rate);
             let bit_rate = Some(spec.bits_per_sample as u32);
             (channels, bit_rate, sample_rate)
         }
-        Err(_) => (None, None, None),
+        None => (None, None, None),
     }
 }
 
@@ -391,12 +390,13 @@ fn needs_conversion(path: &Path) -> bool {
     match ext.as_deref() {
         // WAV and AIFF are potentially compatible, but may need sample rate/bit depth conversion
         Some("wav") => {
-            if let Ok(reader) = hound::WavReader::open(path) {
-                let spec = reader.spec();
-                // Needs conversion if sample rate isn't 44.1kHz or bit depth is not 16/24
+            if let Some((spec, _)) = crate::project_reader::wav_spec(path) {
+                // Needs conversion if sample rate isn't 44.1kHz, bit depth is not 16/24, or
+                // there are more than two channels
                 spec.sample_rate != OCTATRACK_SAMPLE_RATE
                     || spec.bits_per_sample < 16
                     || spec.bits_per_sample > 24
+                    || spec.channels > 2
             } else {
                 true // Can't read, try to convert anyway
             }
@@ -412,9 +412,11 @@ fn needs_conversion(path: &Path) -> bool {
                         aifc::SampleFormat::I32 => 32,
                         _ => 0,
                     };
-                    // Needs conversion if sample rate isn't 44.1kHz or bit depth is not 16/24
+                    // Needs conversion if sample rate isn't 44.1kHz, bit depth is not 16/24, or
+                    // there are more than two channels
                     (info.sample_rate as u32) != OCTATRACK_SAMPLE_RATE
                         || !(16..=24).contains(&bit_depth)
+                        || info.channels > 2
                 } else {
                     true
                 }
@@ -643,6 +645,8 @@ where
     // Check cancellation before resampling
     check_cancelled()?;
 
+    let all_samples = fold_to_stereo(all_samples);
+
     // Resample if necessary
     let resampled: Vec<Vec<f32>> = if needs_resampling {
         progress_callback("resampling", decode_end);
@@ -679,6 +683,24 @@ where
     progress_callback("complete", 1.0);
 
     Ok(())
+}
+
+/// Fold more than two channels to stereo, the most the Octatrack plays: channels 1, 3, 5... go
+/// left, 2, 4, 6... right, and a last one without a partner goes to both.
+// ponytail: plain average, fine for multitrack recorders; a surround file wants its speaker layout
+fn fold_to_stereo(channels: Vec<Vec<f32>>) -> Vec<Vec<f32>> {
+    let n = channels.len();
+    if n <= 2 {
+        return channels;
+    }
+    let side = |first: usize| -> Vec<f32> {
+        let alone = (first == 1 && n % 2 == 1).then_some(n - 1);
+        let from: Vec<usize> = (first..n).step_by(2).chain(alone).collect();
+        (0..channels[0].len())
+            .map(|i| from.iter().map(|&c| channels[c][i]).sum::<f32>() / from.len() as f32)
+            .collect()
+    };
+    vec![side(0), side(1)]
 }
 
 /// Resample audio with progress reporting and cancellation support
@@ -2851,6 +2873,61 @@ mod tests {
         let dest_path = result.unwrap();
         let reader = hound::WavReader::open(&dest_path).unwrap();
         assert_eq!(reader.spec().sample_rate, 44100);
+    }
+
+    /// The Octatrack refuses more than two channels, so such a file is folded to stereo:
+    /// channels 1 and 3 go left, 2 and 4 right.
+    #[test]
+    fn test_copy_four_channel_wav_makes_it_stereo() {
+        let temp_dir = TempDir::new().unwrap();
+        let source_path = temp_dir.path().join("quad.wav");
+        let dest_dir = temp_dir.path().join("dest");
+        fs::create_dir(&dest_dir).unwrap();
+        let spec = hound::WavSpec {
+            channels: 4,
+            sample_rate: 44100,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut writer = hound::WavWriter::create(&source_path, spec).unwrap();
+        for _ in 0..1000 {
+            for s in [8000i16, -4000, 4000, 0] {
+                writer.write_sample(s).unwrap();
+            }
+        }
+        writer.finalize().unwrap();
+        assert!(super::needs_conversion(&source_path));
+
+        let dest = copy_single_file_with_progress(
+            source_path.to_str().unwrap(),
+            dest_dir.to_str().unwrap(),
+            false,
+            |_, _| {},
+            None,
+        )
+        .unwrap();
+        let mut reader = hound::WavReader::open(&dest).unwrap();
+        let got = reader.spec();
+        assert_eq!(
+            (got.channels, got.sample_rate, got.bits_per_sample),
+            (2, 44100, 16)
+        );
+        assert_eq!(reader.duration(), 1000);
+        let frame: Vec<i16> = reader.samples().take(2).map(|s| s.unwrap()).collect();
+        assert!((frame[0] - 6000).abs() <= 1, "left: {}", frame[0]);
+        assert!((frame[1] + 2000).abs() <= 1, "right: {}", frame[1]);
+        assert!(!super::needs_conversion(Path::new(&dest)));
+    }
+
+    #[test]
+    fn test_fold_to_stereo_shares_a_channel_without_a_partner() {
+        let folded = super::fold_to_stereo(vec![vec![0.4], vec![0.2], vec![0.8]]);
+        assert_eq!(folded.len(), 2);
+        assert!((folded[0][0] - 0.6).abs() < 1e-6 && (folded[1][0] - 0.5).abs() < 1e-6);
+        for n in 1..=2 {
+            let same = vec![vec![0.5f32, -0.5]; n];
+            assert_eq!(super::fold_to_stereo(same.clone()), same);
+        }
     }
 
     #[test]

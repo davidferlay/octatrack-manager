@@ -256,6 +256,26 @@ describe('Reason and Action columns', () => {
     expect(screen.getByText('odd.wav').closest('tr')!).toHaveTextContent('Header')
   })
 
+  it('tells more than two channels from a wrong bit depth, and filters on it', async () => {
+    const quad: IncompatibleFile = { path: '/proj/quad.wav', compatibility: 'incompatible', source: 'project' }
+    invokeMock.mockResolvedValue([
+      { path: '/proj/quad.wav', size: 1, bit_rate: 16, sample_rate: 44100, channels: 4 },
+      { path: '/proj/depth.wav', size: 1, bit_rate: 8, sample_rate: 44100, channels: 2 },
+    ])
+    const four = [...mixed, quad]
+    render(<TestHarness files={four} />)
+    const row = (name: string) => screen.getByText(name).closest('tr')!
+    await waitFor(() => expect(row('quad.wav')).toHaveTextContent('Channels'))
+    expect(row('quad.wav')).toHaveTextContent('Mix to stereo')
+    expect(row('quad.wav').querySelector('td[title^="More than two channels"]')).not.toBeNull()
+    expect(row('depth.wav')).toHaveTextContent('Bit depth')
+    expect(row('depth.wav')).toHaveTextContent('Convert to 16-bit')
+    await filterBy('Reason', 'Channels')
+    expect(screen.queryByText('depth.wav')).not.toBeInTheDocument()
+    expect(screen.getByText('quad.wav')).toBeInTheDocument()
+    invokeMock.mockReset()
+  })
+
   it('spells out in the cell title that an unparseable header may still play', () => {
     render(<TestHarness files={mixed} />)
     const cell = screen.getByText('odd.wav').closest('tr')!.querySelector('td[title*="header"]')

@@ -64,13 +64,14 @@ function projectRootFor(path: string, poolPath: string, source: 'pool' | 'projec
 }
 
 /** What the fix will actually do to this file, from its metadata: the backend rewrites
-    as WAV, resamples to 44.1 kHz and clamps the bit depth to 16..24 - only the steps
-    this file needs are listed. */
-function actionFor(name: string, bit: number | null, khz: number | null): { label: string; title: string } {
+    as WAV, resamples to 44.1 kHz, clamps the bit depth to 16..24 and folds more than two
+    channels to stereo - only the steps this file needs are listed. */
+function actionFor(name: string, bit: number | null, khz: number | null, channels: number | null): { label: string; title: string } {
   const isWav = name.toLowerCase().endsWith('.wav');
   const ops: string[] = [];
   if (khz != null && khz !== 44100) ops.push('Resample to 44.1 kHz');
   if (bit != null && (bit < 16 || bit > 24)) ops.push(`Convert to ${bit < 16 ? 16 : 24}-bit`);
+  if (channels != null && channels > 2) ops.push('Mix to stereo');
   if (!isWav) ops.push('Rewrite as WAV');
   const label = ops.length ? ops.join(', ') : 'Convert to 44.1 kHz WAV';
   const title = label + '; replace original file, update slot references';
@@ -82,6 +83,7 @@ function reasonLabel(compatibility: string): string {
   switch (compatibility) {
     case 'wrong_rate': return 'Sample rate';
     case 'incompatible': return 'Bit depth';
+    case 'channels': return 'Channels';
     case 'unsupported_format': return 'Format';
     case 'unknown': return 'Header';
     default: return compatibility;
@@ -93,6 +95,7 @@ function reasonTitle(compatibility: string): string {
   switch (compatibility) {
     case 'wrong_rate': return 'Sample rate is not 44.1 kHz - plays at the wrong speed on the Octatrack';
     case 'incompatible': return 'Bit depth is not 16 or 24 bit';
+    case 'channels': return 'More than two channels - the Octatrack plays mono and stereo only';
     case 'unsupported_format': return 'Audio format the Octatrack cannot read';
     case 'unknown': return 'WAV/AIFF header could not be parsed - the audio itself may still play on the device';
     default: return compatibility;
@@ -212,6 +215,7 @@ interface FileMeta {
   size: number;
   bit_rate: number | null;
   sample_rate: number | null;
+  channels: number | null;
 }
 
 /** Bit/kHz/Size metadata per file, fetched once (files sit scattered across subfolders). */
@@ -238,7 +242,8 @@ interface PoolRow {
   khz: number | null;
   size: number | null;
   location: string;
-  /** Raw compatibility bucket the scan put this file in - drives the Reason column and filter. */
+  /** Compatibility bucket the scan put this file in ('channels' split off 'incompatible') -
+      drives the Reason column and filter. */
   reason: string;
   action: string;
   actionTitle: string;
@@ -375,7 +380,8 @@ export function usePoolTable(
     const name = baseName(f.path);
     const bit = meta[f.path]?.bit_rate ?? null;
     const khz = meta[f.path]?.sample_rate ?? null;
-    const { label, title } = actionFor(name, bit, khz);
+    const channels = meta[f.path]?.channels ?? null;
+    const { label, title } = actionFor(name, bit, khz, channels);
     const projectRoot = projectRootFor(f.path, poolPath, f.source);
     return {
       path: f.path,
@@ -385,7 +391,7 @@ export function usePoolTable(
       khz,
       size: meta[f.path]?.size ?? null,
       location: poolLocation(f.path, poolPath),
-      reason: f.compatibility,
+      reason: f.compatibility === 'incompatible' && channels != null && channels > 2 ? 'channels' : f.compatibility,
       action: label,
       actionTitle: title,
       usageEntries: usageMap?.[usageKey(f.path)] ?? [],
