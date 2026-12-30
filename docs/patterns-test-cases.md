@@ -118,10 +118,10 @@
 | PT170 | Copy / Paste | Empty step | Copy a step without a trig, paste it on a step with one | The step is empty |
 | PT171 | Copy / Paste | Swing trigs stay | With a swing over 50, copy step 2 (swing trig) to step 5 | Step 5 takes the trig, not the swing trig |
 | PT172 | Copy / Paste | Whole track | Copy a track with its own swing and locks, paste it on another track in another pattern | The track shows the same trigs, locks and settings |
-| PT173 | Copy / Paste | Whole pattern | Copy a pattern using Part 1, paste it on one using Part 2 | The 16 tracks and the settings are those of the copied pattern; the Part is still Part 2 |
+| PT173 | Copy / Paste | Whole pattern | Copy a pattern using Part 1, paste it on one using Part 2 | The 16 tracks and the settings are those of the copied pattern; it now uses Part 1 |
 | PT174 | Copy / Paste | To another bank | Copy a pattern, switch to another bank, paste | The pattern shows in the other bank |
 | PT175 | Copy / Paste | Audio and MIDI apart | Copy steps, then a track, of an audio track; open the menu of a MIDI track | Paste is grey; hovering it says an audio track cannot go on a MIDI track |
-| PT176 | Copy / Paste | Clear | Clear the selected steps, then the track, then the pattern | The trigs go at each level; the settings, the Part and the swing trigs stay |
+| PT176 | Copy / Paste | Clear | In PER TRACK mode, with a swing over 50, a 12-step track and swing trigs moved: clear the selected steps, then the track, then the pattern | The trigs go at each level. Clear track puts the swing trigs back on the even steps. Clear pattern puts the track back to 16 steps at 1x and the master length to 64 at 1x. Swing amount, tempo and Part stay |
 | PT177 | Copy / Paste | Keys | With a step selected, press Ctrl+C, select another, press Ctrl+V, then Delete | The step is copied, pasted, then cleared |
 | PT178 | Copy / Paste | Keys in a field | Focus the Tempo field, press Ctrl+C, Ctrl+V and Delete | They act on the text of the field; no step changes |
 | PT179 | Copy / Paste | View mode | Switch to View mode, open the menu | Copy works; Paste and Clear are grey, Edit mode only |

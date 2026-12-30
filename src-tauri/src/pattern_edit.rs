@@ -145,16 +145,19 @@ pub enum PatternEdit {
         data: TrackData,
         from: String,
     },
-    /// A copied pattern but for the part it is linked to, which stays (manual 12.9.1)
+    /// A copied pattern, the link to its part included: the device copies the whole block
+    /// (OS 1.40C on octemu, 2026-12-29)
     PastePattern {
         data: Box<Pattern>,
         from: String,
     },
-    /// Every trig of the track, those past its end included; its settings stay
+    /// Every trig of the track, those past its end included, and the swing trigs back on the
+    /// even steps; its settings stay
     ClearTrack {
         track: u8,
     },
-    /// As `ClearTrack`, on the 16 tracks
+    /// As `ClearTrack` on the 16 tracks, which also go back to 16 steps at 1x, and the PER
+    /// TRACK master length and speed to 64 at 1x. The other settings and the part link stay
     ClearPattern,
 }
 
@@ -748,9 +751,7 @@ pub fn apply_pattern_edit(
             format!("Paste {from} on {} of pattern {n}", track_name(track))
         }
         PatternEdit::PastePattern { ref data, ref from } => {
-            let part = p.part_assignment;
             p.clone_from(data);
-            p.part_assignment = part;
             format!("Paste {from} on pattern {n}")
         }
         PatternEdit::ClearTrack { track } => {
@@ -759,6 +760,13 @@ pub fn apply_pattern_edit(
         }
         PatternEdit::ClearPattern => {
             (0..16).for_each(|track| clear_trigs(p, track));
+            for t in 0..8 {
+                p.audio_track_trigs.0[t].scale_per_track_mode = Default::default();
+                p.midi_track_trigs.0[t].scale_per_track_mode = Default::default();
+            }
+            let s = &mut p.scale;
+            (s.master_len_per_track_multiplier, s.master_len_per_track) = (0, 64);
+            s.master_scale_per_track = 2;
             format!("Clear pattern {n}")
         }
     };
@@ -943,12 +951,22 @@ fn paste_step(p: &mut Pattern, track: u8, data: &StepData) {
     }
 }
 
-/// The Clear brush on each step holding something
+/// The device's track clear: a new track's trigs (swing trigs on every even step), locks and
+/// step bytes. OS 1.40C on octemu, 2026-12-29: count and micro-timing go too, unlike the
+/// Clear brush, which works on steps
 fn clear_trigs(p: &mut Pattern, track: u8) {
-    for st in 0..64 {
-        if step_from(p, track, st, TrigBrush::Erase).is_some() {
-            apply_trig(p, track, st, TrigBrush::Erase, false);
-        }
+    if track < 8 {
+        let t = &mut p.audio_track_trigs.0[track as usize];
+        t.trig_masks = Default::default();
+        t.plocks = Default::default();
+        t.trig_offsets_repeats_conditions = [[0, 0]; 64];
+    } else {
+        let t = &mut p.midi_track_trigs.0[track as usize - 8];
+        let unknown = t.trig_masks.unknown;
+        t.trig_masks = Default::default();
+        t.trig_masks.unknown = unknown;
+        *t.plocks = Default::default();
+        t.trig_offsets_repeats_conditions = [[0, 0]; 64];
     }
 }
 
@@ -3096,7 +3114,7 @@ mod tests {
     }
 
     #[test]
-    fn a_pasted_pattern_is_the_copied_one_but_for_its_part() {
+    fn a_pasted_pattern_is_the_copied_one_part_link_included() {
         let mut bank = filled_bank();
         bank.patterns.0[0].part_assignment = 2;
         bank.patterns.0[0].scale.master_len = 32;
@@ -3119,13 +3137,9 @@ mod tests {
         let after = bank.to_bytes().unwrap();
         let starts = pattern_block_starts(&before);
         let (src, dst) = (starts[0], starts[6]);
-        let part = 36588 - 5;
-        assert_eq!(after[dst + part], 1);
-        assert_eq!(after[dst..dst + part], before[src..src + part]);
-        assert_eq!(
-            after[dst + part + 1..dst + 36588],
-            before[src + part + 1..src + 36588]
-        );
+        // Part 3 comes along: pattern 7 was on Part 2 (OS 1.40C, octemu, 2026-12-29)
+        assert_eq!((before[dst + 36588 - 5], after[dst + 36588 - 5]), (1, 2));
+        assert_eq!(after[dst..dst + 36588], before[src..src + 36588]);
         assert_eq!(after[..dst], before[..dst]);
         let n = before.len() - 2;
         assert_eq!(after[dst + 36588..n], before[dst + 36588..n]);
@@ -3142,17 +3156,15 @@ mod tests {
             for st in [0, 2, 39] {
                 assert_eq!(after[record(&after, track, st)..][..32], [255; 32], "{st}");
             }
-            // As the Clear brush: the condition goes, count and micro-timing stay
-            assert_eq!(
-                after[step_bytes_at(&after, track, 0)..][..2],
-                [3 << 5 | 6, 0x80]
-            );
+            // Condition, count and micro-timing go on every step, as on the device
+            assert_eq!(after[step_bytes_at(&after, track, 0)..][..128], [0; 128]);
+            // The swing trigs go back to every even step
+            let swing = block + if track < 8 { 73 } else { 33 };
+            assert_eq!(after[swing..swing + 8], [0xAA; 8]);
             let kept = |i: usize| {
                 let at = i - block;
-                let swing = if track < 8 { 73..81 } else { 33..41 };
-                // Swing trigs, then what lies between the masks and the lock records
-                let settings = if track < 8 { 89..98 } else { 49..57 };
-                swing.contains(&at) || settings.contains(&at)
+                // What lies between the masks and the lock records
+                (if track < 8 { 89..98 } else { 49..57 }).contains(&at)
             };
             assert!(diff.iter().all(|&i| i > block && !kept(i)), "{diff:?}");
             // The neighbour is left alone
@@ -3163,13 +3175,29 @@ mod tests {
     }
 
     #[test]
-    fn a_cleared_pattern_loses_the_trigs_of_its_16_tracks_and_nothing_else() {
+    fn a_cleared_pattern_resets_what_the_device_resets() {
         let mut bank = filled_bank();
         for t in [7u8, 15] {
             trig_on(&mut bank, t, &[63]);
         }
-        bank.patterns.0[0].part_assignment = 2;
-        bank.patterns.0[0].scale.master_len = 32;
+        let p = &mut bank.patterns.0[0];
+        p.part_assignment = 2;
+        p.tempo_1 = 9;
+        p.chain_behaviour.use_pattern_setting = 5;
+        (p.scale.master_len, p.scale.master_scale) = (48, 3);
+        p.scale.scale_mode = 1;
+        p.scale.master_len_per_track_multiplier = 255;
+        p.scale.master_len_per_track = 255;
+        p.scale.master_scale_per_track = 4;
+        for t in [0usize, 7] {
+            for s in [
+                &mut p.audio_track_trigs.0[t].scale_per_track_mode,
+                &mut p.midi_track_trigs.0[t].scale_per_track_mode,
+            ] {
+                (s.per_track_len, s.per_track_scale) = (12, 4);
+            }
+            p.audio_track_trigs.0[t].pattern_settings.plays_free = 1;
+        }
         bank.patterns.0[1] = bank.patterns.0[0].clone();
         apply_pattern_edit(&mut bank, 0, &PatternEdit::ClearPattern).unwrap();
         let p = &bank.patterns.0[0];
@@ -3178,7 +3206,25 @@ mod tests {
                 assert_eq!(main_kind(p, t, st), "none", "track {t} step {st}");
             }
         }
-        assert_eq!((p.part_assignment, p.scale.master_len), (2, 32));
+        for t in [0usize, 7] {
+            for s in [
+                &p.audio_track_trigs.0[t].scale_per_track_mode,
+                &p.midi_track_trigs.0[t].scale_per_track_mode,
+            ] {
+                assert_eq!((s.per_track_len, s.per_track_scale), (16, 2));
+            }
+            assert_eq!(p.audio_track_trigs.0[t].pattern_settings.plays_free, 1);
+        }
+        let s = &p.scale;
+        assert_eq!(
+            (s.master_len_per_track_multiplier, s.master_len_per_track),
+            (0, 64)
+        );
+        assert_eq!(s.master_scale_per_track, 2);
+        // The rest stays: length, speed, mode, chain, tempo, part, swing amount
+        assert_eq!((s.master_len, s.master_scale, s.scale_mode), (48, 3, 1));
+        assert_eq!((p.part_assignment, p.tempo_1), (2, 9));
+        assert_eq!(p.chain_behaviour.use_pattern_setting, 5);
         assert_eq!(p.audio_track_trigs.0[0].swing_amount, 12);
         assert_eq!(main_kind(&bank.patterns.0[1], 0, 0), "trig");
     }

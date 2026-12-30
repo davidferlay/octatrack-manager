@@ -261,11 +261,14 @@ The app holds one copy at a time, the last one made, until the project is closed
 
 - Steps: a step carries its trig, slide and recorder trigs, parameter and sample locks, condition, trig count and micro-timing. The swing trigs stay with their place. One copied step goes on every selected step; several go from the first selected step on, at the distances they had, and those that would fall past the last step are left out (the Paste line says how many). A copied step without a trig empties the one it lands on
 - Track: every trig of the track and its settings (swing, start silent, plays free, length and speed among them)
-- Pattern: the 16 tracks and all the pattern's settings, tempo and scale included. The pattern pasted on keeps the Part it is linked to
+- Pattern: the 16 tracks and all the pattern's settings, tempo and scale included, and the link to its Part, as on the Octatrack. The Part itself is not copied: in another bank, the pattern uses that bank's Part of the same number
 
 Steps and tracks go from an audio track to an audio track, or from a MIDI track to a MIDI track. Otherwise the Paste line is grey, and hovering it says why. Locks are copied as they are stored: on a track with another machine or other effects, the same locks act on that track's parameters.
 
-Clear on steps does what the Clear brush does. Clear track and Clear pattern do it on every step, those past the length included; the settings and the swing trigs stay.
+Clear on steps does what the Clear brush does. Clear track and Clear pattern do what the Octatrack's own clear does, on every step, those past the length included:
+
+- Clear track: trigs, locks, conditions, trig counts and micro-timing go, and the swing trigs go back to every even step. The track's settings stay
+- Clear pattern: the same on the 16 tracks, each of which also goes back to 16 steps at 1x, and the PER TRACK master length to 64 steps at 1x. The other settings and the Part stay
 
 Each paste and each clear is one write and one Undo step, for example "Paste T2 of A01 on T3 of pattern 5".
 
