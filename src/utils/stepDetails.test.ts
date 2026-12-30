@@ -20,7 +20,7 @@ describe('stepDetailGroups', () => {
         { label: 'Trig Type', text: 'Trigger' }, { label: 'Condition', text: 'Fill' }, { label: 'Repeats', text: '2x' },
         { label: 'Micro-timing', text: '+1/32' }, { label: 'Sample Slot', text: '3' }] },
       { page: 'SRC', items: [{ label: 'STRT (Start)', text: '6' }] },
-      { page: 'AMP', items: [{ label: 'VOL (Volume)', text: '36' }] },
+      { page: 'AMP', items: [{ label: 'VOL (Volume)', text: '+36' }] },
       { page: 'LFO', items: [{ label: 'LFO1 Speed', text: '40' }] },
       { page: 'FX1', items: [{ label: 'BASE', text: '90' }] },
     ])
@@ -33,7 +33,7 @@ describe('stepDetailGroups', () => {
     }))
     const groups = stepDetailGroups(steps, track(), opts)
     expect(groupOf(groups, 'TRIG')).toContainEqual({ label: 'Condition', text: '1:2' })
-    expect(groupOf(groups, 'AMP')).toEqual([{ label: 'VOL (Volume)', text: 'mixed -4 to 36 (3 of 4)' }])
+    expect(groupOf(groups, 'AMP')).toEqual([{ label: 'VOL (Volume)', text: 'mixed -4 to +36 (3 of 4)' }])
   })
 
   it('several steps: only those with a trig are summed up', () => {
@@ -88,7 +88,7 @@ describe('stepDetailGroups', () => {
     })
     const groups = stepDetailGroups([s], midiTrack(), opts)
     expect(groups.map((g) => g.page)).toEqual(['TRIG', 'ARP', 'LFO', 'CTRL1', 'CTRL2'])
-    expect(groupOf(groups, 'ARP')).toEqual([{ label: 'TRAN', text: '6' }])
+    expect(groupOf(groups, 'ARP')).toEqual([{ label: 'TRAN', text: '+6' }])
     expect(groupOf(groups, 'CTRL1')).toEqual([{ label: 'CC1', text: '5' }])
     expect(groupOf(groups, 'CTRL2')).toEqual([{ label: 'CC10', text: '127' }])
   })
@@ -169,7 +169,7 @@ describe('stepDetailGroups: lock positions', () => {
     const locked = step(0, { trigger: true, midi_plocks: midiLocks({ midi: { note: 72, not2: 71 } }) })
     const notes = itemsOf(stepDetailGroups([locked], midiTrack({ default_note: 48 }), edit), 'NOTE')
     expect(notes).toContainEqual(expect.objectContaining({ label: 'NOTE', text: 'C5', position: 0 }))
-    expect(notes).toContainEqual(expect.objectContaining({ label: 'NOT2', text: '7', position: 3 }))
+    expect(notes).toContainEqual(expect.objectContaining({ label: 'NOT2', text: '+7', position: 3 }))
     const plain = step(0, { trigger: true })
     const defaults = itemsOf(stepDetailGroups([plain], midiTrack({ default_note: 48 }), edit), 'NOTE')
     expect(defaults).toContainEqual(expect.objectContaining({ label: 'NOTE', text: 'C3 (default)', position: 0 }))

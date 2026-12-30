@@ -314,7 +314,7 @@ const RECORDER: Record<string, FieldHelp> = {
     },
   },
   'recorders.qpl': {
-    text: 'Quantises manual trigging of the recorder buffer. It has no effect on recorder trigs placed in the sequencer. This is the same setting as QUANTIZED TRIG in the audio editor.',
+    text: 'Quantises manual trigging of the recorder buffer. It has no effect on recorder trigs placed in the sequencer. The Octatrack takes it from QUANTIZED TRIG of the recorder buffer, one setting for the whole project, and does not read the value stored here in the Part.',
     values: {
       OFF: 'playback starts at once',
       PLEN: 'playback starts when the pattern has played its full length',
@@ -341,13 +341,13 @@ const MIDI: Record<string, FieldHelp> = {
   },
   'midi_notes.chan': { text: 'MIDI channel the track sends on. OFF sends nothing.' },
   'midi_notes.bank': {
-    text: 'Bank change message (MSB) sent whenever a pattern on another Part becomes active. Off sends none.',
+    text: 'Bank change message (MSB) sent whenever a pattern on another Part becomes active. OFF sends none.',
   },
   'midi_notes.prog': {
-    text: 'Program change message sent whenever a pattern on another Part becomes active. Off sends none.',
+    text: 'Program change message sent whenever a pattern on another Part becomes active. OFF sends none.',
   },
   'midi_notes.sbnk': {
-    text: 'Sub-bank change message (LSB) sent whenever a pattern on another Part becomes active. Off sends none.',
+    text: 'Sub-bank change message (LSB) sent whenever a pattern on another Part becomes active. OFF sends none.',
   },
   'midi_arps.tran': {
     text: 'Transposes the arpeggio in semitones. It transposes the track note trigs too, even with MODE off.',
@@ -380,7 +380,7 @@ const MIDI: Record<string, FieldHelp> = {
   'midi_arps.nlen': { text: 'Length of the arpeggiated notes.' },
   'midi_arps.len': { text: 'Length of the arpeggio, up to sixteen steps.' },
   'midi_arps.key': {
-    text: 'Forces the arpeggiated notes and their offsets into a key. Affects the track note trigs even with MODE off. Off lets every note play as set.',
+    text: 'Forces the arpeggiated notes and their offsets into a key. Affects the track note trigs even with MODE off. OFF lets every note play as set.',
   },
   'midi_ctrl1s.pb': { text: 'Pitch bend value the track sends. Sends nothing while OFF.' },
   'midi_ctrl1s.at': { text: 'Aftertouch value the track sends. Sends nothing while OFF.' },
@@ -447,7 +447,7 @@ const FX: Record<number, Record<string, string>> = {
     DIR: 'How much dry signal is mixed in with the delay. At minimum only the delay is heard.',
     SYNC: 'Whether the delay time follows the tempo.',
     LOCK: 'Freezes the delay buffer so it works as a repeater. With FB at 127 and SEND at 0 the buffer repeats indefinitely.',
-    PASS: 'How the dry signal is routed while LOCK is on. 0 leaves only the buffer, which is what a repeater wants; 1 mixes dry back in.',
+    PASS: 'How the dry signal is routed while LOCK is on. OFF leaves only the buffer, which is what a repeater wants; ON mixes dry back in.',
   },
   // 2-band parametric EQ
   12: {
@@ -495,7 +495,7 @@ const FX: Record<number, Record<string, string>> = {
     FB: 'Feedback of the delay taps.',
     WID: 'Stereo width of the chorus output.',
     MIX: 'Balance between the dry signal and the chorused one.',
-    TAPS: 'How many chorus taps are used, from two to ten.',
+    TAPS: 'How many chorus taps are used.',
     FBLP: 'Low pass filtering of the feedback signal.',
   },
   // Comb filter

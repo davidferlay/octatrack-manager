@@ -74,7 +74,7 @@ export function slotsForTrack(
   const specFor = (field: string | null): FieldSpec | null => {
     // XVOL has no Parts spec on purpose - only a scene can set it - so it brings its own
     if (field === 'xvol') return SCENE_XVOL_SPEC;
-    return field ? fieldSpec(field, machineType) : null;
+    return field ? fieldSpec(field, machineType, { fx1Type, fx2Type }) : null;
   };
 
   const page = (

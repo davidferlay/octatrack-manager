@@ -496,9 +496,9 @@ test.describe('Parts Editor - Layout', () => {
     await selectTrack(page, '0')
     await page.locator('.parts-page-tabs .parts-tab', { hasText: 'FX1' }).click()
     await expect(page.locator('.params-column-label', { hasText: 'MAIN - FILTER' })).toBeVisible()
-    await expect(page.getByText('BASE', { exact: true })).toBeVisible()
+    await expect(page.locator('.param-label', { hasText: /^BASE$/ })).toBeVisible()
     // The device labels it WDTH, and the filter fills all six knobs
-    await expect(page.getByText('WDTH', { exact: true })).toBeVisible()
+    await expect(page.locator('.param-label', { hasText: /^WDTH$/ })).toBeVisible()
   })
 
   /**
@@ -941,7 +941,7 @@ test.describe('Parts Editor - Track and Cue volume', () => {
     // AMP's own VOL is a different control in the parameter grid, and reads either
     // side of its centre as the device shows it - the fixture's 100 is 36 above it
     const main = page.locator('.parts-params-section', { hasText: 'MAIN' }).first()
-    await expect(main.locator('.param-item', { hasText: 'VOL' }).locator('input')).toHaveValue('36')
+    await expect(main.locator('.param-item', { hasText: 'VOL' }).locator('input')).toHaveValue('+36')
   })
 
   test('the levels show on the ALL page as well as AMP', async ({ page }) => {
@@ -1123,6 +1123,20 @@ test.describe('Parts Editor - Field ranges and widgets', () => {
   const paramSelect = (page: Page, label: string) =>
     paramItem(page, label).locator('select.param-select')
 
+  test("a MIDI track's LFO has the same lists as an audio track's", async ({ page }) => {
+    await selectTrack(page, '8')
+    await page.locator('.parts-page-tabs .parts-tab', { hasText: 'LFO' }).click()
+    const wave = paramSelect(page, 'WAVE')
+    await expect(wave.locator('option')).toHaveCount(19)
+    await wave.selectOption({ label: 'SAW' })
+    await paramSelect(page, 'MULT').selectOption({ label: '64X' })
+    await paramSelect(page, 'TRIG').selectOption({ label: 'SYNC HALF' })
+    await expect.poll(async () => {
+      const calls = await getInvokeCalls(page, 'save_parts')
+      return calls[calls.length - 1]?.args.partsData[0].midi_lfos[0]
+    }).toMatchObject({ lfo1_wave: 2, lfo1_mult: 6, lfo1_trig: 7 })
+  })
+
   test('a CTRL control is switched on and off beside its value', async ({ page }) => {
     await selectTrack(page, '8')
     await page.locator('.parts-page-tabs .parts-tab', { hasText: 'CTRL 1' }).click()
@@ -1168,11 +1182,11 @@ test.describe('Parts Editor - Field ranges and widgets', () => {
     await page.locator('.parts-page-tabs .parts-tab', { hasText: 'SRC' }).click()
     const ptch = paramInput(page, 'PTCH')
     // The fixture's default of 64 is the centre, so it reads as no change
-    await expect(ptch).toHaveValue('0.0')
+    await expect(ptch).toHaveValue('+0.0')
 
     await ptch.fill('999')
     await ptch.blur()
-    await expect(ptch).toHaveValue('12.0')
+    await expect(ptch).toHaveValue('+12.0')
     const calls = await getInvokeCalls(page, 'save_parts')
     expect(calls[calls.length - 1].args.partsData[0].machines[0].machine_params.ptch).toBe(124)
   })
@@ -1852,13 +1866,40 @@ test.describe('Parts Editor - Effect page layout', () => {
       .toEqual(['TIME', 'DAMP', 'GATE', 'HP', 'LP', 'MIX', 'GVOL', 'BAL', 'MONO', 'MIXF'])
 
     await enterEditMode(page)
-    const mixf = page.locator('.param-item').filter({ hasText: 'MIXF' }).locator('input.param-value')
-    await mixf.fill('1')
-    await mixf.blur()
-    const calls = await getInvokeCalls(page, 'save_parts')
-    const fx = calls[calls.length - 1].args.partsData[0].fxs[0]
-    expect(fx.fx1_setup6).toBe(1)
-    expect(fx.fx1_setup4).toBe(0)
+    // Two settings, so a click switches it
+    const mixf = page.locator('.param-item').filter({ hasText: 'MIXF' }).locator('button.param-toggle')
+    await expect(mixf).toHaveText('MIX')
+    await mixf.click()
+    await expect(mixf).toHaveText('SEND')
+    await expect.poll(async () => {
+      const calls = await getInvokeCalls(page, 'save_parts')
+      return calls[calls.length - 1]?.args.partsData[0].fxs[0]
+    }).toMatchObject({ fx1_setup6: 1, fx1_setup4: 0 })
+  })
+
+  test('an effect setting offers the names the device shows, and stores their position', async ({ page }) => {
+    await openFx1(page, 4) // FILTER
+    await enterEditMode(page)
+    const item = (label: string) => page.locator('.param-item')
+      .filter({ has: page.locator('.param-label', { hasText: new RegExp(`^${label}$`) }) })
+    const hp = item('HP').locator('button.param-toggle')
+    await expect(hp).toHaveText('12dB')
+    await hp.click()
+    await expect(hp).toHaveText('24dB')
+    // MAIN has a Q too, the resonance: a number
+    const q = item('Q').locator('select.param-select')
+    expect(await q.locator('option').allTextContents()).toEqual(['NONE', 'HP', 'LP', 'BOTH'])
+    await q.selectOption('BOTH')
+    // DIST is a knob that reads OFF at its bottom, and takes the word back
+    const dist = item('DIST').locator('input.param-value')
+    await expect(dist).toHaveValue('OFF')
+    await dist.fill('9')
+    await dist.blur()
+
+    await expect.poll(async () => {
+      const calls = await getInvokeCalls(page, 'save_parts')
+      return calls[calls.length - 1]?.args.partsData[0].fxs[0]
+    }).toMatchObject({ fx1_setup1: 1, fx1_setup2: 0, fx1_setup5: 3, fx1_setup6: 9, fx1_param3: 0 })
   })
 
   test('the comb filter puts MIX last, past its empty slot', async ({ page }) => {
@@ -2368,11 +2409,8 @@ test.describe('Parts Editor - Effect type', () => {
     expect(fx.fx2_setup1).toBe(1) // TYPE, which the device shows as 2
   })
 
-  /**
-   * A knob position the effect leaves blank is one the device never writes, so the
-   * reset has to step over it rather than zeroing it.
-   */
-  test('steps over the positions the new effect leaves blank', async ({ page }) => {
+  /** The device writes all twelve bytes, the positions the effect shows nothing for included. */
+  test('resets the positions the new effect leaves blank too', async ({ page }) => {
     await enterEditMode(page)
     // FX2, which holds the delay in the fixture - its FB is the second position, the
     // one the spring reverb leaves blank
@@ -2385,10 +2423,10 @@ test.describe('Parts Editor - Effect type', () => {
 
     // The spring reverb leaves its second and third MAIN positions blank
     const saved = await savedAfter(page, () => fxPicker(page).selectOption('21'))
-    expect(saved.fxs[0].fx2_param2).toBe(99)
+    expect(saved.fxs[0].fx2_param2).toBe(0)
   })
 
-  test('leaves a block set to OFF as it was', async ({ page }) => {
+  test('zeroes a block set to OFF, as the device does', async ({ page }) => {
     await enterEditMode(page)
     await page.locator('.parts-page-tabs .parts-tab', { hasText: /^FX1$/ }).click()
     const base = page.locator('.param-item')
@@ -2399,7 +2437,7 @@ test.describe('Parts Editor - Effect type', () => {
 
     const fx = (await savedAfter(page, () => fxPicker(page).selectOption('0'))).fxs[0]
     expect(fx.fx1_type).toBe(0)
-    expect(fx.fx1_param1).toBe(77)
+    expect(fx.fx1_param1).toBe(0)
   })
 
   test('resets the other block when that one changes', async ({ page }) => {
@@ -2751,7 +2789,7 @@ test.describe('Scenes', () => {
   test('reads a value the way the device does, not as a raw byte', async ({ page }) => {
     // AMP VOL is centred, so the stored 100 reads as +36 from the middle
     const value = page.locator('.scene-track').first().locator('input.scene-value').first()
-    await expect(value).toHaveValue('36')
+    await expect(value).toHaveValue('+36')
     // The byte behind it is not shown anywhere - what the device reads is the value
     await expect(value).not.toHaveAttribute('title', /Stored as/)
   })
@@ -2768,7 +2806,7 @@ test.describe('Scenes', () => {
     // Position one of a Flex machine is PTCH, and it reads in semitones
     await expect(rows.nth(0)).toContainText('SRC')
     await expect(rows.nth(0)).toContainText('PTCH')
-    await expect(rows.nth(0).locator('input.scene-value')).toHaveValue('1.2')
+    await expect(rows.nth(0).locator('input.scene-value')).toHaveValue('+1.2')
   })
 
   test('names an FX position after the effect that is loaded', async ({ page }) => {
@@ -2910,10 +2948,10 @@ test.describe('Scenes', () => {
 
     test('steps a value with the wheel', async ({ page }) => {
       const value = page.locator('input.scene-value').first()
-      await expect(value).toHaveValue('36')
+      await expect(value).toHaveValue('+36')
       await value.hover()
       await page.mouse.wheel(0, -120)
-      await expect(value).toHaveValue('37')
+      await expect(value).toHaveValue('+37')
     })
 
     /**
@@ -4049,7 +4087,7 @@ test.describe('Scenes', () => {
         .filter({ has: page.locator('.scene-row-label', { hasText: /^VOL$/ }) })
       // AMP VOL is centred, so a stored 100 reads as its distance from the middle
       await expect(vol.locator('.scene-matrix-cell').first().locator('input'))
-        .toHaveValue('36')
+        .toHaveValue('+36')
     })
 
     test('marks the crossfader ends and the chosen scene', async ({ page }) => {
@@ -5281,7 +5319,7 @@ test.describe('Scenes - Reload value from Part and pin', () => {
     const cell = page.locator('.scene-value-wrap.param-changed')
     await cell.click({ button: 'right' })
     const menu = page.getByRole('menu')
-    await expect(menu.getByRole('menuitem')).toHaveText([/Reload value from Part \(\d+\)$/, 'Pin value - Exclude it from Part reload'])
+    await expect(menu.getByRole('menuitem')).toHaveText([/Reload value from Part \(\+26\)$/, 'Pin value - Exclude it from Part reload'])
     await menu.getByRole('menuitem', { name: 'Pin value - Exclude it from Part reload' }).click()
 
     const calls = await getInvokeCalls(page, 'set_part_locks')

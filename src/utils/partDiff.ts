@@ -154,7 +154,7 @@ function nameOn(part: PartData, section: Section, trackId: number, field: string
     if (!label) return null;
     return {
       page: kind === 'setup' ? `${page} SETUP` : page, param: label,
-      read: reading(fieldSpec(field, type)),
+      read: reading(fieldSpec(field, type, { fx1Type: fx.fx1_type, fx2Type: fx.fx2_type })),
       help: helpTitle(label, fieldHelp(field, type, { label, fxType })),
     };
   }

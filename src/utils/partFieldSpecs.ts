@@ -15,7 +15,8 @@
  */
 
 import { AMP_HOLD, NOTE_LENGTH, RETRIG_COUNT, RETRIG_TIME, PICKUP_GAIN, RECORD_FADE } from './otValueTables';
-import { getFxMainLabels, fxShortName } from './fxLabels';
+import { getFxMainLabels, getFxSetupLabels, fxShortName } from './fxLabels';
+import { fxDefaults } from './fxDefaults';
 
 export type Widget =
   /** 0..max, rising from the left - the usual knob. */
@@ -43,7 +44,11 @@ export interface FieldSpec {
    */
   options?: { value: number; label: string }[];
   /** How the number reads to a human, where it is not just the number. */
-  display?: 'semitones' | 'offset' | 'note' | 'times' | 'plusOne';
+  display?: 'semitones' | 'offset' | 'note' | 'times' | 'plusOne' | 'degrees';
+  /** For a 'note' display, the note 0 reads as, where it is not C-1. */
+  lowest?: number;
+  /** For an 'offset' display, what the centre reads as, where it is not '+0'. */
+  zero?: string;
   /**
    * The exact string the device shows for each stored value, where the parameter is
    * not a plain scale - a time, a note division, a word at one end.
@@ -249,7 +254,7 @@ const MIDI_TARGET: FieldSpec = {
 const ARP_MODES = ['OFF', 'TRUE', 'UP', 'DOWN', 'CYCL', 'SHFL', 'RND'];
 const ARP_RANGES = ['1 OCT', '2 OCT', '3 OCT', '4 OCT', '5 OCT', '6 OCT', '7 OCT', '8 OCT'];
 const ARP_KEYS = [
-  'Off',
+  'OFF',
   ...['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
     .flatMap(note => [`${note} MAJ`, `${note} MIN`]),
 ];
@@ -280,11 +285,11 @@ const RECORDER: Record<string, FieldSpec> = {
   'recorders.in_ab': SELECT(1, INPUTS_AB),
   'recorders.in_cd': SELECT(1, INPUTS_CD),
   'recorders.rlen': {
-    min: 0, max: 64, default: 64, widget: 'unipolar', display: 'times',
+    min: 0, max: 64, default: 64, widget: 'unipolar', display: 'plusOne',
     options: [{ value: 64, label: 'MAX' }],
   },
   'recorders.trig': SELECT(0, RECORD_TRIGS),
-  'recorders.src3': SELECT(0, RECORD_SOURCES),
+  'recorders.src3': SELECT(9, RECORD_SOURCES),
   'recorders.xloop': TOGGLE(1, ['OFF', 'ON']),
   // The fades count sequencer steps, in sixteenths below the first whole one
   'recorders.fin': { min: 0, max: 112, default: 0, widget: 'unipolar', table: RECORD_FADE },
@@ -305,13 +310,14 @@ const RECORDER: Record<string, FieldSpec> = {
 const MIDI: Record<string, FieldSpec> = {
   // The note itself, shown the way a keyboard names it
   'midi_notes.note': { min: 0, max: 127, default: 48, widget: 'unipolar', display: 'note' },
-  'midi_notes.vel': U(0, 127, 100),
+  // 0 sends a note off (manual, 15.4.1)
+  'midi_notes.vel': { min: 0, max: 127, default: 100, widget: 'unipolar', options: [{ value: 0, label: 'OFF' }] },
   // A note division where the device names one, the bare number elsewhere
   'midi_notes.len': { min: 0, max: 127, default: 6, widget: 'unipolar', table: NOTE_LENGTH },
   // The three extra notes are offsets from the first
-  'midi_notes.not2': { min: 0, max: 127, default: 64, widget: 'bipolar', center: 64, display: 'offset' },
-  'midi_notes.not3': { min: 0, max: 127, default: 64, widget: 'bipolar', center: 64, display: 'offset' },
-  'midi_notes.not4': { min: 0, max: 127, default: 64, widget: 'bipolar', center: 64, display: 'offset' },
+  'midi_notes.not2': { min: 0, max: 127, default: 64, widget: 'bipolar', center: 64, display: 'offset', zero: '0' },
+  'midi_notes.not3': { min: 0, max: 127, default: 64, widget: 'bipolar', center: 64, display: 'offset', zero: '0' },
+  'midi_notes.not4': { min: 0, max: 127, default: 64, widget: 'bipolar', center: 64, display: 'offset', zero: '0' },
   'midi_notes.chan': SELECT(0, MIDI_CHANNELS),
   // Bank, Program and Sub Bank each carry one past the top of the byte for "off",
   // which is where a track that sends none of them rests
@@ -329,7 +335,8 @@ const MIDI: Record<string, FieldSpec> = {
   'midi_arps.len': SELECT(7, Array.from({ length: 16 }, (_, i) => String(i + 1))),
   'midi_arps.key': SELECT(0, ARP_KEYS),
 
-  'midi_ctrl1s.pb': { min: 0, max: 127, default: 64, widget: 'bipolar', center: 64, display: 'offset' },
+  // The device shows 0 to 127, not a bend either side of a centre
+  'midi_ctrl1s.pb': U(0, 127, 64),
   'midi_ctrl1s.at': U(0, 127, 0),
 
   // A MIDI track's LFOs modulate its own parameters, not an audio track's
@@ -338,16 +345,12 @@ const MIDI: Record<string, FieldSpec> = {
   'midi_lfos.lfo3_pmtr': MIDI_TARGET,
 };
 
-// The CC values and the CC numbers behind them, which are plain MIDI ranges
-for (const [section, numbers] of [
-  ['midi_ctrl1s', [1, 2, 3, 4]],
-  ['midi_ctrl2s', [5, 6, 7, 8, 9, 10]],
-] as const) {
-  for (const n of numbers) {
-    MIDI[`${section}.cc${n}`] = U(0, 127, 0);
-    MIDI[`${section}.cc${n}_num`] = U(0, 127, 0);
-  }
-}
+// CC1 to CC10: the CC number and the value a new project gives each, both plain MIDI ranges
+[[7, 127], [1, 0], [2, 0], [10, 64], [71, 0], [72, 0], [73, 0], [74, 0], [75, 0], [76, 0]].forEach(([number, value], i) => {
+  const field = `${i < 4 ? 'midi_ctrl1s' : 'midi_ctrl2s'}.cc${i + 1}`;
+  MIDI[field] = U(0, 127, value);
+  MIDI[`${field}_num`] = U(0, 127, number);
+});
 
 /**
  * The switch of a CTRL page's control, which the device keeps apart from its value: a
@@ -367,7 +370,7 @@ for (const [section, names] of [
 const SHARED: Record<string, FieldSpec> = {
   'atk': U(0, 127, 0),
   'hold': { min: 0, max: 127, default: 127, widget: 'unipolar', table: AMP_HOLD },
-  'rel': U(0, 127, 127),
+  'rel': { min: 0, max: 127, default: 127, widget: 'unipolar', options: [{ value: 127, label: 'INF' }] },
   'vol': { min: 0, max: 127, default: 64, widget: 'bipolar', center: 64, display: 'offset' },
   // Reads -64 to +63 around its centre
   'bal': { min: 0, max: 127, default: 64, widget: 'bipolar', center: 64, display: 'offset' },
@@ -571,24 +574,24 @@ export function lfoTargetOptions(
   fx1Type?: number,
   fx2Type?: number,
 ): { value: number; label: string }[] {
+  // The device names a knob the machine or the effect does not use after its position
+  const unused = (i: number) => `<${String.fromCharCode(65 + i)}>`;
   // An effect target names that effect's own parameter - the device shows the effect
   // and the parameter, so "MIX" on a plate reverb rather than a slot number
   const fxNames = (slot: 'FX1' | 'FX2', type?: number) => {
     const effect = fxShortName(type, slot);
     return [0, 1, 2, 3, 4, 5].map(i => {
       const name = type === undefined ? null : getFxMainLabels(type)[i];
-      // The device names a slot the effect does not use after the slot itself,
-      // which is what <B> and the rest mean on its own display
-      return `${effect} ${name || `<${String.fromCharCode(65 + i)}>`}`;
+      return `${effect} ${name || unused(i)}`;
     });
   };
   // A track whose machine is not known yet falls back to numbered parameters rather
   // than borrowing another machine's names
   const known = ['Static', 'Flex', 'Thru', 'Neighbor', 'Pickup'].includes(machineType ?? '');
-  const src = known ? machineParamLabels(machineType, true) : [];
+  const src = known ? machineParamLabels(machineType, true) : null;
   return [
     ...[0, 1, 2, 3, 4, 5].map(i => ({
-      value: i, label: `SRC ${src[i] ?? `P0${i + 1}`}`,
+      value: i, label: `SRC ${src ? src[i] ?? unused(i) : `P0${i + 1}`}`,
     })),
     ...['ATK', 'HOLD', 'REL', 'VOL', 'BAL', 'XVOL']
       .map((name, i) => ({ value: 12 + i, label: `AMP ${name}` })),
@@ -615,6 +618,8 @@ export function fieldSpec(
   if (!isDeviceField(field)) return null;
   const midi = MIDI[field] ?? RECORDER[field];
   if (midi) return midi;
+  // A MIDI track's LFOs differ from an audio track's in what they modulate, and only there
+  if (field.startsWith('midi_lfos.')) field = field.slice('midi_lfos.'.length);
   // An LFO's target names the parameters of the machine the track runs
   if (/^lfo[123]_pmtr$/.test(field)) {
     return { ...TARGET, options: lfoTargetOptions(machineType, ctx?.fx1Type, ctx?.fx2Type) };
@@ -630,27 +635,83 @@ export function fieldSpec(
     }
     return spec;
   }
-  const fx = /^fx([12])_param1$/.exec(field);
-  if (fx && (fx[1] === '1' ? ctx?.fx1Type : ctx?.fx2Type) === DELAY) return DELAY_TIME;
+  const fx = /^fx([12])_(param|setup)([1-6])$/.exec(field);
+  if (fx) return fxSpec(fx[1] === '1' ? ctx?.fx1Type : ctx?.fx2Type, fx[2] === 'setup', Number(fx[3]) - 1);
   return SHARED[field] ?? UNMEASURED;
 }
 
-/** What a field falls back to until its real range is measured on the device. */
+/** What a field falls back to when its effect is not known, or does not use that position. */
 const UNMEASURED: FieldSpec = { min: 0, max: 127, default: 0, widget: 'unipolar', maxUnverified: true };
 
-/** The DELAY effect's number, as the part stores it in an effect slot */
-const DELAY = 8;
-// DELAY TIME shows one more than it stores, 1 (1/128) to 128: the device shows 128 for 127
-// (round 4) and the manual's table starts at 1 (appendix B). Its factory value is not measured
-const DELAY_TIME: FieldSpec = { ...UNMEASURED, display: 'plusOne', maxUnverified: undefined };
+/** Reads either side of its centre: -64 to +63 */
+const SIGNED: FieldSpec = { min: 0, max: 127, default: 64, widget: 'bipolar', center: 64, display: 'offset' };
 
-/** Keeps a value inside what the device accepts. Out-of-range input lands on the edge. */
+const ON_OFF = TOGGLE(0, ['OFF', 'ON']);
+
+/**
+ * The effect parameters that are not a plain 0 to 127, by effect number, then the position
+ * on its MAIN (`main`) or SETUP (`setup`) page. Read off OS 1.40C, every value of every one.
+ */
+const FX_SPECS: Record<number, { main?: Record<number, FieldSpec>; setup?: Record<number, FieldSpec> }> = {
+  // FILTER: DPTH. SETUP: HP, LP, ENV, HOLD, Q, DIST
+  4: {
+    main: { 3: SIGNED },
+    setup: {
+      0: TOGGLE(0, ['12dB', '24dB']), 1: TOGGLE(0, ['12dB', '24dB']), 2: TOGGLE(1, ['BASE', 'WDTH']),
+      3: ON_OFF, 4: SELECT(3, ['NONE', 'HP', 'LP', 'BOTH']),
+      5: { ...UNMEASURED, options: [{ value: 0, label: 'OFF' }] },
+    },
+  },
+  // SPATIALIZER SETUP: PHSE, M/S, MG, SG
+  5: { setup: { 1: SELECT(1, ['NONE', 'L', 'R', 'L,R']), 3: ON_OFF, 4: SIGNED, 5: SIGNED } },
+  // DELAY: TIME, 1 (1/128) to 128. SETUP: X, TAPE, SYNC, LOCK, PASS
+  8: {
+    main: { 0: { ...UNMEASURED, display: 'plusOne' } },
+    setup: { 0: ON_OFF, 1: ON_OFF, 3: ON_OFF, 4: ON_OFF, 5: ON_OFF },
+  },
+  // EQ: GN1, GN2. SETUP: TYP1, TYP2
+  12: {
+    main: { 1: SIGNED, 4: SIGNED },
+    setup: { 0: SELECT(1, ['LOW', 'PEQ', 'HIGH']), 3: SELECT(1, ['LOW', 'PEQ', 'HIGH']) },
+  },
+  // DJ EQ: LOWG, MIDG, HI G
+  13: { main: { 3: SIGNED, 4: SIGNED, 5: SIGNED } },
+  // PHASER: CNTR, FB. SETUP: NUM, the stages
+  16: { main: { 0: SIGNED, 3: SIGNED }, setup: { 1: SELECT(2, ['2', '4', '6', '8', '10']) } },
+  // FLANGER: FB
+  17: { main: { 3: SIGNED } },
+  // CHORUS SETUP: TAPS
+  18: { setup: { 0: SELECT(2, ['1', '2', '3', '4', '5']) } },
+  // COMB FILTER: PTCH, a note from A#0 to A9, TUNE, FB
+  19: {
+    main: {
+      0: { min: 0, max: 107, default: 26, widget: 'unipolar', display: 'note', lowest: 22 },
+      1: SIGNED, 3: SIGNED,
+    },
+  },
+  // PLATE REVERB SETUP: BAL, MIXF
+  20: { setup: { 1: SIGNED, 5: TOGGLE(0, ['MIX', 'SEND']) } },
+  // SPRING REVERB SETUP: TYPE, BAL
+  21: { setup: { 0: SELECT(1, ['1', '2', '3']), 1: SIGNED } },
+  // DARK REVERB SETUP: BAL, MIXF
+  22: { setup: { 1: SIGNED, 5: TOGGLE(0, ['MIX', 'SEND']) } },
+  // LO-FI SETUP: AMPH
+  28: { setup: { 2: { ...UNMEASURED, display: 'degrees', options: [{ value: 0, label: 'OFF' }] } } },
+};
+
+/** An effect parameter: its own spec, else a plain 0 to 127, at the value loading the effect gives it. */
+function fxSpec(type: number | undefined, setup: boolean, index: number): FieldSpec {
+  const page = setup ? 'setup' : 'main';
+  const label = type !== undefined && (setup ? getFxSetupLabels : getFxMainLabels)(type)[index];
+  if (!label || type === undefined || !fxDefaults(type)) return UNMEASURED;
+  const { maxUnverified: _, ...spec } = FX_SPECS[type]?.[page]?.[index] ?? UNMEASURED;
+  return { ...spec, default: fxDefaults(type)?.[page][index] ?? spec.default };
+}
+
 /**
  * Whether the device can actually hold this raw value.
  *
- * Most fields run straight through their range. A few are sparse: RTIM offers 120 times
- * over the byte's 128 values, and the eight it leaves out are ones the device's own
- * encoder steps over rather than settings it can be left on.
+ * Most fields run straight through their range. XVOL and XLV hold only its two ends.
  */
 function isLegal(raw: number, spec: FieldSpec): boolean {
   if (raw < spec.min || raw > spec.max) return false;
@@ -658,6 +719,7 @@ function isLegal(raw: number, spec: FieldSpec): boolean {
   return (spec.table as Record<number, string>)[raw] !== undefined;
 }
 
+/** Keeps a value inside what the device accepts. Out-of-range input lands on the edge. */
 export function clampToSpec(value: number, spec: FieldSpec): number {
   if (!Number.isFinite(value)) return spec.default;
   const bounded = Math.min(spec.max, Math.max(spec.min, Math.round(value)));
@@ -697,18 +759,22 @@ export function formatSpecValue(value: number, spec: FieldSpec): string {
   if (typeof tabled === 'string') return tabled;
   // Pitch is stored five steps to the semitone, and reads in semitones
   if (spec.display === 'semitones' && spec.center !== undefined) {
-    return ((value - spec.center) / 5).toFixed(1);
+    return signed((value - spec.center) / 5, 1);
   }
   if (spec.display === 'offset' && spec.center !== undefined) {
-    return String(value - spec.center);
+    return signed(value - spec.center, 0, spec.zero);
   }
-  if (spec.display === 'note') return noteName(value);
+  if (spec.display === 'note') return noteName(value + (spec.lowest ?? 0));
   if (spec.display === 'times') return `x${value + 1}`;
   if (spec.display === 'plusOne') return String(value + 1);
-  const fromTable = spec.table?.[value as keyof typeof spec.table];
-  if (typeof fromTable === 'string') return fromTable;
+  // The full turn over 128 positions, counted from 1: 0 is the OFF below it
+  if (spec.display === 'degrees') return `${Math.floor((value - 1) * 360 / 128)}°`;
   return String(value);
 }
+
+/** As the device writes a value either side of a centre: '-12', '+0', '+3' */
+const signed = (n: number, digits = 0, zero = '+0'): string =>
+  (n === 0 && !digits ? zero : `${n < 0 ? '' : '+'}${n.toFixed(digits)}`);
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
@@ -719,17 +785,10 @@ export function noteName(value: number): string {
 
 /** Turns what a human typed back into the raw byte, for a field that reads differently. */
 export function parseSpecValue(text: string, spec: FieldSpec): number | null {
-  // A value the device shows by name reads back by that name, so what is on screen can
-  // be typed straight back in - otherwise MIN and MAX would be unsettable by hand
-  const named = text.trim().toUpperCase();
-  if (named) {
-    const option = spec.options?.find(o => o.label.toUpperCase() === named);
-    if (option) return option.value;
-    const entries = Array.isArray(spec.table)
-      ? spec.table.map((label, value) => [value, label] as const)
-      : Object.entries(spec.table ?? {}).map(([v, label]) => [Number(v), label] as const);
-    const hit = entries.find(([, label]) => label.toUpperCase() === named);
-    if (hit) return hit[0];
+  // What is on screen can be typed straight back in, a name like MIN or C3 included
+  const shown = text.trim().toUpperCase();
+  for (let v = spec.min; v <= spec.max; v++) {
+    if (isLegal(v, spec) && formatSpecValue(v, spec).toUpperCase() === shown) return v;
   }
   // A multiplier reads back the way it is shown, with or without its leading x
   const n = parseFloat(spec.display === 'times' ? text.replace(/^\s*x/i, '') : text);
@@ -741,5 +800,6 @@ export function parseSpecValue(text: string, spec: FieldSpec): number | null {
     return Math.round(spec.center + n);
   }
   if (spec.display === 'times' || spec.display === 'plusOne') return Math.round(n) - 1;
+  if (spec.display === 'degrees') return Math.round(n * 128 / 360) + 1;
   return Math.round(n);
 }

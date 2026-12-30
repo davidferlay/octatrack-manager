@@ -1901,7 +1901,7 @@ test.describe('Patterns tab - step editing', () => {
     await openEditor(page)
     await stepCell(page, 0).click()
     await stepCell(page, 1).click({ modifiers: ['Shift'] })
-    await expect(lock(page, 'VOL (Volume)').getByRole('slider')).toHaveText('mixed -14 to 36')
+    await expect(lock(page, 'VOL (Volume)').getByRole('slider')).toHaveText('mixed -14 to +36')
   })
 
   test('a placed trig stays drawn until its write lands', async ({ page }) => {

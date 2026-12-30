@@ -50,7 +50,7 @@ The Parts Editor is organized into several pages, mirroring exactly the Octatrac
 
 <img src={require('@site/static/img/screenshots/parts-editor-amp.png').default} alt="Parts Editor - AMP page" style={{width: '54%', display: 'block', margin: '0 auto'}} />
 
-- **FX1 & FX2 Pages:** Edit the two effect slots for each track. The effect loaded in a slot can be changed from its heading - see [Changing a track's effects](#changing-a-tracks-effects) below.
+- **FX1 & FX2 Pages:** Edit the two effect slots for each track. Settings read as on the Octatrack: a filter's Q is NONE, HP, LP or BOTH, a comb filter's PTCH is a note. The effect loaded in a slot can be changed from its heading - see [Changing a track's effects](#changing-a-tracks-effects) below.
 
 ![Parts Editor - FX page](/img/screenshots/parts-editor-fx.png)
 

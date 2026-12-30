@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { FX_DEFAULTS, fxDefaults } from './fxDefaults'
-import { getFxMainLabels, getFxSetupLabels, FX_TYPES } from './fxLabels'
+import { FX_TYPES } from './fxLabels'
 
 /** Every effect that has a page. OFF has none. */
 const EFFECTS = FX_TYPES.map(fx => fx.value).filter(v => v !== 0)
@@ -12,37 +12,20 @@ describe('what the device writes when an effect is loaded', () => {
     }
   })
 
-  it('has none for a block set to OFF, which shows nothing to reset', () => {
-    expect(fxDefaults(0)).toBeUndefined()
+  it('zeroes a block set to OFF', () => {
+    expect(fxDefaults(0)).toEqual({ main: [0, 0, 0, 0, 0, 0], setup: [0, 0, 0, 0, 0, 0] })
   })
 
-  /**
-   * The gaps matter as much as the values. A knob position the effect leaves blank is
-   * one the device never writes, so writing a value there would put a byte somewhere
-   * the hardware did not - and a position it does use needs a value, or the parameter
-   * keeps whatever the previous effect left in it.
-   */
-  it('writes exactly the positions the effect uses, and no others', () => {
-    const wrong: string[] = []
-    for (const fx of EFFECTS) {
-      const defaults = fxDefaults(fx)!
-      const pages = [
-        ['MAIN', getFxMainLabels(fx), defaults.main],
-        ['SETUP', getFxSetupLabels(fx), defaults.setup],
-      ] as const
-      for (const [page, labels, values] of pages) {
-        labels.forEach((label, i) => {
-          const used = label !== ''
-          const written = values[i] !== null
-          if (used !== written) {
-            wrong.push(`${fx} ${page} ${i + 1} (${label || 'blank'}): ${
-              written ? 'writes a value into a blank position' : 'leaves a used position unset'
-            }`)
-          }
-        })
-      }
-    }
-    expect(wrong).toEqual([])
+  it('has none for an effect it does not know', () => {
+    expect(fxDefaults(99)).toBeUndefined()
+  })
+
+  it('writes the positions an effect does not use as the device does', () => {
+    // Read back on the device's OS, and what every compressor of the real banks holds
+    expect(fxDefaults(24)!.setup).toEqual([0, 1, 127, 0, 0, 0])
+    expect(fxDefaults(19)!.main[4]).toBe(127)
+    expect(fxDefaults(5)!.setup[2]).toBe(127)
+    expect(fxDefaults(21)!.main.slice(1, 3)).toEqual([0, 0])
   })
 
   it('gives each page six positions', () => {
@@ -55,17 +38,16 @@ describe('what the device writes when an effect is loaded', () => {
   it('stays inside a byte', () => {
     for (const { main, setup } of Object.values(FX_DEFAULTS)) {
       for (const value of [...main, ...setup]) {
-        if (value === null) continue
         expect(value).toBeGreaterThanOrEqual(0)
         expect(value).toBeLessThanOrEqual(127)
       }
     }
   })
 
-  it('leaves the whole setup page alone for the effects that have none', () => {
+  it('zeroes the setup page of the effects that have none', () => {
     // DJ EQ, flanger and comb filter
     for (const fx of [13, 17, 19]) {
-      expect(fxDefaults(fx)!.setup, String(fx)).toEqual([null, null, null, null, null, null])
+      expect(fxDefaults(fx)!.setup, String(fx)).toEqual([0, 0, 0, 0, 0, 0])
     }
   })
 
@@ -100,6 +82,8 @@ describe('what the device writes when an effect is loaded', () => {
     expect(fxDefaults(18)!.setup[0]).toBe(2)
     // The spring reverb reads type 2
     expect(fxDefaults(21)!.setup[0]).toBe(1)
+    // The delay's TIME reads 48, one more than it stores
+    expect(fxDefaults(8)!.main[0]).toBe(47)
     // The comb filter's pitch reads C 3
     expect(fxDefaults(19)!.main[0]).toBe(26)
     // Both reverbs come up with MIXF on MIX rather than SEND

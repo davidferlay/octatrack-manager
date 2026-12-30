@@ -466,9 +466,7 @@ export default function PartsPanel({
    *
    * The device resets them - a block holds one set of twelve bytes, not one per effect,
    * so without the reset a reverb's decay time would arrive as a phaser's centre
-   * frequency. The values come from the hardware, one effect at a time; see
-   * `fxDefaults`. A knob position the effect does not use is left alone, and a block
-   * set to OFF is left alone entirely, because the device shows nothing for it.
+   * frequency. See `fxDefaults` for the values, which OFF has as well.
    */
   const changeFxType = useCallback((
     partId: number,
@@ -486,14 +484,8 @@ export default function PartsPanel({
       fx[`${slot}_type`] = nextType;
 
       const defaults = fxDefaults(nextType);
-      if (defaults) {
-        defaults.main.forEach((value, i) => {
-          if (value !== null) fx[`${slot}_param${i + 1}`] = value;
-        });
-        defaults.setup.forEach((value, i) => {
-          if (value !== null) fx[`${slot}_setup${i + 1}`] = value;
-        });
-      }
+      defaults?.main.forEach((value, i) => { fx[`${slot}_param${i + 1}`] = value; });
+      defaults?.setup.forEach((value, i) => { fx[`${slot}_setup${i + 1}`] = value; });
 
       const newData = [...prev];
       newData[partIndex] = updatedPart;
@@ -616,27 +608,23 @@ export default function PartsPanel({
     key?: string | number,
     machineType?: string
   ) => {
-    // SETUP LEN is named after the SLIC setting next to it, so that one field needs
-    // to see its neighbour's value. Read from state rather than threaded through all
-    // the call sites, which only ever pass values from this same part.
-    // SETUP LEN is named after the SLIC setting next to it, an LFO target is named
-    // after the machine and the effects the track actually runs, and DELAY TIME reads
-    // differently from other effects' first parameter
+    // SETUP LEN is named after the SLIC setting next to it, an LFO target after the machine
+    // and the effects the track runs, and an effect parameter reads as its effect has it.
+    // Read from state rather than threaded through all the call sites, which only ever pass
+    // values from this same part.
     const part = partsData.find(p => p.part_id === partId);
-    const slicContext = field === 'machine_setup.len' || /^lfo[123]_pmtr$/.test(field) || /^fx[12]_param1$/.test(field)
-      ? {
-          slic: part?.machines[trackId]?.machine_setup?.slic,
-          fx1Type: part?.fxs[trackId]?.fx1_type,
-          fx2Type: part?.fxs[trackId]?.fx2_type,
-        }
-      : undefined;
+    const context = {
+      slic: part?.machines[trackId]?.machine_setup?.slic,
+      fx1Type: part?.fxs[trackId]?.fx1_type,
+      fx2Type: part?.fxs[trackId]?.fx2_type,
+    };
     // A MIDI track's fields are named per page - NOTE and ARP both have a LEN, and
     // its LFOs modulate its own parameters - so they are looked up section and all
     const specKey = typeof section === 'string'
       && (section.startsWith('midi_') || section === 'recorders')
       ? `${section}.${field}`
       : field;
-    const spec = fieldSpec(specKey, machineType, slicContext);
+    const spec = fieldSpec(specKey, machineType, context);
     if (!spec) return null;
 
     // An effect knob means whatever the loaded effect says it means, so the help has

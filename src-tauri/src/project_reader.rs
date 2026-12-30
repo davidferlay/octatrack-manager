@@ -3742,7 +3742,6 @@ pub(crate) fn part_data(part: &ot_tools_io::parts::Part, part_id: u8) -> PartDat
     }
 }
 
-/// Save modified Parts data back to a bank file
 /// Pulls a value into range, for a field whose floor is not zero.
 fn clamp_opt(value: &mut Option<u8>, min: u8, max: u8) {
     if let Some(v) = value {
@@ -3750,13 +3749,6 @@ fn clamp_opt(value: &mut Option<u8>, min: u8, max: u8) {
     }
 }
 
-/// Holds every Part value to what the Octatrack itself produces.
-///
-/// The editor already offers only valid values, but this is what reaches the bank
-/// file, and a bank file is read by the hardware. Ranges are measured from projects
-/// made on the device with each field driven to its minimum and its maximum; fields
-/// whose range has not been measured (the effect pages) are left alone rather than
-/// guessed at.
 /// The name the device shows for a machine's stored byte.
 fn machine_type_name(byte: u8) -> &'static str {
     match byte {
@@ -3819,6 +3811,38 @@ fn machine_type_byte(name: &str) -> Option<u8> {
     }
 }
 
+/// The highest value of each SETUP position of an effect, where it stops short of 127.
+/// Measured by turning every knob past its end on OS 1.40C. 255 leaves a position alone:
+/// a plain 0 to 127, or one the effect does not use, which the device never writes.
+fn fx_setup_max(fx_type: u8) -> [u8; 6] {
+    const ANY: u8 = 255;
+    match fx_type {
+        4 => [1, 1, 1, 1, 3, ANY],               // FILTER: HP, LP, ENV, HOLD, Q
+        5 => [ANY, 3, ANY, 1, ANY, ANY],         // SPATIALIZER: PHSE, M/S
+        8 => [1, 1, ANY, 1, 1, 1],               // DELAY: X, TAPE, SYNC, LOCK, PASS
+        12 => [2, ANY, ANY, 2, ANY, ANY],        // EQ: TYP1, TYP2
+        16 => [ANY, 4, ANY, ANY, ANY, ANY],      // PHASER: NUM
+        18 => [4, ANY, ANY, ANY, ANY, ANY],      // CHORUS: TAPS
+        20 | 22 => [ANY, ANY, ANY, ANY, ANY, 1], // PLATE and DARK REVERB: MIXF
+        21 => [2, ANY, ANY, ANY, ANY, ANY],      // SPRING REVERB: TYPE
+        _ => [ANY; 6],
+    }
+}
+
+/// The COMB FILTER's PTCH stops at A9, 107 notes above its lowest.
+fn fx_param1_max(fx_type: u8) -> u8 {
+    if fx_type == 19 {
+        107
+    } else {
+        255
+    }
+}
+
+/// Holds every Part value to what the Octatrack itself produces.
+///
+/// The editor already offers only valid values, but this is what reaches the bank
+/// file, and a bank file is read by the hardware. Ranges are measured on the device's
+/// OS, with each field driven to its minimum and its maximum.
 fn clamp_part_data(part: &mut PartData, machine_types: &[u8; 8]) {
     for (track_id, machine) in part.machines.iter_mut().enumerate() {
         // The byte the save path is about to write decides which machine this is, so
@@ -3874,6 +3898,24 @@ fn clamp_part_data(part: &mut PartData, machine_types: &[u8; 8]) {
         amp.amp_setup_fx1 = amp.amp_setup_fx1.min(3);
         amp.amp_setup_fx2 = amp.amp_setup_fx2.min(3);
     }
+    for fx in part.fxs.iter_mut() {
+        fx.fx1_param1 = fx.fx1_param1.min(fx_param1_max(fx.fx1_type));
+        fx.fx2_param1 = fx.fx2_param1.min(fx_param1_max(fx.fx2_type));
+        let [a, b, c, d, e, f] = fx_setup_max(fx.fx1_type);
+        fx.fx1_setup1 = fx.fx1_setup1.min(a);
+        fx.fx1_setup2 = fx.fx1_setup2.min(b);
+        fx.fx1_setup3 = fx.fx1_setup3.min(c);
+        fx.fx1_setup4 = fx.fx1_setup4.min(d);
+        fx.fx1_setup5 = fx.fx1_setup5.min(e);
+        fx.fx1_setup6 = fx.fx1_setup6.min(f);
+        let [a, b, c, d, e, f] = fx_setup_max(fx.fx2_type);
+        fx.fx2_setup1 = fx.fx2_setup1.min(a);
+        fx.fx2_setup2 = fx.fx2_setup2.min(b);
+        fx.fx2_setup3 = fx.fx2_setup3.min(c);
+        fx.fx2_setup4 = fx.fx2_setup4.min(d);
+        fx.fx2_setup5 = fx.fx2_setup5.min(e);
+        fx.fx2_setup6 = fx.fx2_setup6.min(f);
+    }
     for rec in part.recorders.iter_mut() {
         // Five input choices each, as a Thru machine has
         rec.in_ab = rec.in_ab.min(4);
@@ -3903,10 +3945,10 @@ fn clamp_part_data(part: &mut PartData, machine_types: &[u8; 8]) {
         note.bank = note.bank.min(128);
         note.prog = note.prog.min(128);
         note.sbnk = note.sbnk.min(128);
-        // CHAN is deliberately not held to 0-15 here. Every MIDI track of the 354
-        // banks to hand sits inside that range, but the editor is not the only thing
-        // that writes one, and narrowing a value this code has never seen would
-        // change it rather than protect it.
+        // CHAN is deliberately not held to 0-16 (OFF, then 1 to 16) here. Every MIDI
+        // track of the 354 banks to hand sits inside that range, but the editor is not
+        // the only thing that writes one, and narrowing a value this code has never
+        // seen would change it rather than protect it.
     }
     for arp in part.midi_arps.iter_mut() {
         arp.leg = arp.leg.min(1);
@@ -4355,6 +4397,7 @@ pub(crate) fn write_part_data(part: &mut ot_tools_io::parts::Part, data: &PartDa
     }
 }
 
+/// Save modified Parts data back to a bank file
 pub fn save_parts_data(
     project_path: &str,
     bank_id: &str,
@@ -22474,6 +22517,46 @@ pub(crate) mod tests {
             assert_eq!(back.cd, 127);
             assert_eq!(back.qrec, 16);
             assert_eq!(back.qpl, 255, "OFF sits outside the range and is kept");
+        }
+
+        /// An effect's settings are short lists on some knobs and plain bytes on the
+        /// others, and which is which follows the effect the slot holds.
+        #[test]
+        fn test_save_parts_data_holds_effect_settings_to_the_device_range() {
+            let project = TestProject::new();
+            let mut parts = read_parts_data(&project.path, "A").unwrap();
+            let setup = |fx: &mut PartTrackFx, v: u8| {
+                fx.fx1_setup1 = v;
+                fx.fx1_setup2 = v;
+                fx.fx1_setup5 = v;
+                fx.fx1_setup6 = v;
+                fx.fx2_setup1 = v;
+                fx.fx2_setup6 = v;
+                fx.fx1_param1 = v;
+                fx.fx2_param1 = v;
+            };
+            let fxs = &mut parts.parts[0].fxs;
+            for (track, types) in [(0, (4, 8)), (1, (19, 20)), (2, (28, 21))] {
+                (fxs[track].fx1_type, fxs[track].fx2_type) = types;
+                setup(&mut fxs[track], 127);
+            }
+
+            save_parts_data(&project.path, "A", parts.parts.clone()).unwrap();
+
+            let back = read_parts_data(&project.path, "A").unwrap();
+            let fxs = &back.parts[0].fxs;
+            // FILTER: HP and LP 24dB, Q BOTH, DIST a plain byte. DELAY: X and PASS ON
+            assert_eq!((fxs[0].fx1_setup1, fxs[0].fx1_setup2), (1, 1));
+            assert_eq!((fxs[0].fx1_setup5, fxs[0].fx1_setup6), (3, 127));
+            assert_eq!((fxs[0].fx2_setup1, fxs[0].fx2_setup6), (1, 1));
+            assert_eq!((fxs[0].fx1_param1, fxs[0].fx2_param1), (127, 127));
+            // COMB FILTER: PTCH stops at A9, and it has no SETUP page to hold back.
+            // PLATE REVERB: only MIXF is a list
+            assert_eq!((fxs[1].fx1_param1, fxs[1].fx2_param1), (107, 127));
+            assert_eq!((fxs[1].fx1_setup1, fxs[1].fx1_setup6), (127, 127));
+            assert_eq!((fxs[1].fx2_setup1, fxs[1].fx2_setup6), (127, 1));
+            // SPRING REVERB: TYPE is the third spring at most
+            assert_eq!((fxs[2].fx1_setup5, fxs[2].fx2_setup1), (127, 2));
         }
 
         /// A MIDI track's own settings are short lists too, and the arpeggiator's

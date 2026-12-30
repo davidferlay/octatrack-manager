@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { machineTypesForTrack, MACHINE_TYPES, fieldSpec, stepInSpec, clampToSpec, ctrlSwitch, formatSpecValue, parseSpecValue, isDeviceField, noteName, machineParamLabels, SCENE_XVOL_SPEC, SCENE_XLV_SPEC, TRACK_LEVEL_SPEC } from './partFieldSpecs'
+import { FX_TYPES, getFxMainLabels, getFxSetupLabels } from './fxLabels'
+import { FX_DEFAULTS } from './fxDefaults'
 
 /**
  * The numbers asserted here are what the device itself wrote: each preset project was
@@ -158,7 +160,7 @@ describe('MIDI tracks', () => {
       .toEqual(['1 OCT', '2 OCT', '3 OCT', '4 OCT', '5 OCT', '6 OCT', '7 OCT', '8 OCT'])
     const keys = fieldSpec('midi_arps.key')!
     expect(keys.options).toHaveLength(25)
-    expect(keys.options![0].label).toBe('Off')
+    expect(keys.options![0].label).toBe('OFF')
     expect(keys.options![1].label).toBe('C MAJ')
     expect(keys.options![24].label).toBe('B MIN')
   })
@@ -297,6 +299,13 @@ describe('MIDI tracks', () => {
     expect(spring.options!.find(o => o.value === 19)!.label).toBe('SPRG <B>')
   })
 
+  it('marks a position the machine does not use the same way', () => {
+    const names = (machine: string) => fieldSpec('lfo1_pmtr', machine)!.options!
+      .filter(o => o.value < 6).map(o => o.label.slice(4))
+    expect(names('Thru')).toEqual(['INAB', 'VOL', '<C>', 'INCD', 'VOL', '<F>'])
+    expect(names('Pickup')).toEqual(['PTCH', 'DIR', 'LEN', '<D>', 'GAIN', 'OP'])
+  })
+
   it('falls back to the slot when the effect is not known', () => {
     const spec = fieldSpec('lfo1_pmtr', 'Flex')!
     expect(spec.options!.find(o => o.value === 18)!.label).toBe('FX1 <A>')
@@ -306,9 +315,26 @@ describe('MIDI tracks', () => {
     for (const f of ['midi_notes.not2', 'midi_notes.not3', 'midi_notes.not4', 'midi_arps.tran']) {
       const spec = fieldSpec(f)!
       expect(spec.widget, f).toBe('bipolar')
-      expect(formatSpecValue(64, spec)).toBe('0')
-      expect(formatSpecValue(70, spec)).toBe('6')
+      expect(formatSpecValue(70, spec)).toBe('+6')
+      expect(formatSpecValue(58, spec)).toBe('-6')
+      // An extra note at 0 is gone, and the device gives that 0 no sign
+      expect(formatSpecValue(64, spec), f).toBe(f.includes('not') ? '0' : '+0')
     }
+  })
+
+  it('reads VEL 0 as OFF, and pitch bend from 0 to 127', () => {
+    const vel = fieldSpec('midi_notes.vel')!
+    expect([0, 1, 127].map(v => formatSpecValue(v, vel))).toEqual(['OFF', '1', '127'])
+    expect(parseSpecValue('off', vel)).toBe(0)
+    const pb = fieldSpec('midi_ctrl1s.pb')!
+    expect([pb.widget, formatSpecValue(0, pb), formatSpecValue(127, pb)]).toEqual(['unipolar', '0', '127'])
+  })
+
+  it('gives a MIDI LFO the same named settings as an audio one', () => {
+    for (const f of ['lfo1_wave', 'lfo2_mult', 'lfo3_trig', 'spd1', 'dep3']) {
+      expect(fieldSpec(`midi_lfos.${f}`), f).toEqual(fieldSpec(f))
+    }
+    expect(formatSpecValue(3, fieldSpec('midi_lfos.lfo1_mult')!)).toBe('8X')
   })
 })
 
@@ -373,9 +399,92 @@ describe('what the device showed in round 4', () => {
   })
 })
 
+it('counts the recording length in steps, then MAX', () => {
+  const rlen = fieldSpec('recorders.rlen')!
+  expect([0, 15, 63, 64].map(v => formatSpecValue(v, rlen))).toEqual(['1', '16', '64', 'MAX'])
+  expect(['1', '64', 'max'].map(t => parseSpecValue(t, rlen))).toEqual([0, 63, 64])
+})
+
+it('has the CTRL and recorder values of a new project', () => {
+  const defaults = (names: string[]) => names.map(n => fieldSpec(n)!.default)
+  expect(defaults(['pb', 'at', 'cc1', 'cc2', 'cc3', 'cc4'].map(n => `midi_ctrl1s.${n}`))).toEqual([64, 0, 127, 0, 0, 64])
+  expect(defaults([1, 2, 3, 4].map(n => `midi_ctrl1s.cc${n}_num`))).toEqual([7, 1, 2, 10])
+  expect(defaults([5, 6, 7, 8, 9, 10].map(n => `midi_ctrl2s.cc${n}_num`))).toEqual([71, 72, 73, 74, 75, 76])
+  expect(formatSpecValue(fieldSpec('recorders.src3')!.default, fieldSpec('recorders.src3')!)).toBe('MAIN')
+})
+
+describe('the effect parameters', () => {
+  /** A parameter by the name on its knob, in the first effect slot */
+  const fx = (type: number, name: string) => {
+    const [main, setup] = [getFxMainLabels(type), getFxSetupLabels(type)]
+    const at = main.indexOf(name)
+    return fieldSpec(at >= 0 ? `fx1_param${at + 1}` : `fx1_setup${setup.indexOf(name) + 1}`, 'Flex', { fx1Type: type })!
+  }
+
+  it.each([
+    [4, 'HP', ['12dB', '24dB']], [4, 'LP', ['12dB', '24dB']], [4, 'ENV', ['BASE', 'WDTH']],
+    [4, 'HOLD', ['OFF', 'ON']],
+    [5, 'PHSE', ['NONE', 'L', 'R', 'L,R']], [5, 'M/S', ['OFF', 'ON']],
+    [8, 'X', ['OFF', 'ON']], [8, 'TAPE', ['OFF', 'ON']], [8, 'SYNC', ['OFF', 'ON']],
+    [8, 'LOCK', ['OFF', 'ON']], [8, 'PASS', ['OFF', 'ON']],
+    [12, 'TYP1', ['LOW', 'PEQ', 'HIGH']], [12, 'TYP2', ['LOW', 'PEQ', 'HIGH']],
+    [16, 'NUM', ['2', '4', '6', '8', '10']], [18, 'TAPS', ['1', '2', '3', '4', '5']],
+    [20, 'MIXF', ['MIX', 'SEND']], [21, 'TYPE', ['1', '2', '3']], [22, 'MIXF', ['MIX', 'SEND']],
+  ] as const)('effect %i offers the settings of %s the device has, and no other', (type, name, names) => {
+    const spec = fx(type, name)
+    expect(spec.options!.map(o => o.label)).toEqual(names)
+    expect([spec.min, spec.max]).toEqual([0, names.length - 1])
+  })
+
+  it('reads the lo-fi AMPH as an angle, OFF at the bottom', () => {
+    const spec = fx(28, 'AMPH')
+    expect([0, 1, 2, 3, 33, 65, 127].map(v => formatSpecValue(v, spec))).toEqual(['OFF', '0°', '2°', '5°', '90°', '180°', '354°'])
+    expect(['off', '0', '90', '180°', '354'].map(t => parseSpecValue(t, spec))).toEqual([0, 1, 33, 65, 127])
+    expect(spec.default).toBe(0)
+  })
+
+  it("tells the filter's two Qs apart", () => {
+    // MAIN has the resonance, SETUP which of the two cutoffs it applies to
+    const which = fieldSpec('fx1_setup5', 'Flex', { fx1Type: 4 })!
+    expect(which.options!.map(o => o.label)).toEqual(['NONE', 'HP', 'LP', 'BOTH'])
+  })
+
+  it('reads the gains and balances around a centre', () => {
+    for (const [type, name] of [
+      [4, 'DPTH'], [5, 'MG'], [5, 'SG'], [12, 'GN1'], [12, 'GN2'], [13, 'LOWG'], [13, 'MIDG'], [13, 'HI G'],
+      [16, 'CNTR'], [16, 'FB'], [17, 'FB'], [19, 'TUNE'], [19, 'FB'], [20, 'BAL'], [21, 'BAL'], [22, 'BAL'],
+    ] as const) {
+      expect([0, 64, 127].map(v => formatSpecValue(v, fx(type, name))), `${type} ${name}`).toEqual(['-64', '+0', '+63'])
+    }
+    // The chorus' feedback is not one of them
+    expect(formatSpecValue(64, fx(18, 'FB'))).toBe('64')
+  })
+
+  it('reads the comb filter PTCH as a note', () => {
+    const ptch = fx(19, 'PTCH')
+    expect([0, 26, 107].map(v => formatSpecValue(v, ptch))).toEqual(['A#0', 'C3', 'A9'])
+    expect(parseSpecValue('c3', ptch)).toBe(26)
+    expect(clampToSpec(127, ptch)).toBe(107)
+  })
+
+  it('has a value the effect loads with, inside its range, for every knob of every effect', () => {
+    for (const { value: type } of FX_TYPES.filter(t => t.value !== 0)) {
+      for (const [page, labels] of [['param', getFxMainLabels(type)], ['setup', getFxSetupLabels(type)]] as const) {
+        labels.forEach((label, i) => {
+          if (!label) return
+          const spec = fieldSpec(`fx2_${page}${i + 1}`, 'Flex', { fx2Type: type })!
+          expect(spec.maxUnverified, `${type} ${label}`).toBeUndefined()
+          expect(spec.default, `${type} ${label}`).toBe(FX_DEFAULTS[type][page === 'param' ? 'main' : 'setup'][i])
+          expect(clampToSpec(spec.default, spec), `${type} ${label}`).toBe(spec.default)
+        })
+      }
+    }
+  })
+})
+
 describe('fields nobody has measured yet', () => {
-  it('leaves the effect and MIDI fields usable instead of hiding them', () => {
-    for (const f of ['fx1_param1', 'fx2_setup3', 'note', 'vel']) {
+  it('leaves an effect parameter usable while its effect is not known', () => {
+    for (const f of ['fx1_param1', 'fx2_setup3']) {
       const spec = fieldSpec(f)!
       expect(spec).not.toBeNull()
       expect([spec.min, spec.max]).toEqual([0, 127])
@@ -459,8 +568,8 @@ describe('values the device does not show as plain numbers', () => {
 
   it('reads RATE either side of its centre, where it stops', () => {
     expect(formatSpecValue(0, flex('rate'))).toBe('-64')
-    expect(formatSpecValue(64, flex('rate'))).toBe('0')
-    expect(formatSpecValue(127, flex('rate'))).toBe('63')
+    expect(formatSpecValue(64, flex('rate'))).toBe('+0')
+    expect(formatSpecValue(127, flex('rate'))).toBe('+63')
   })
 
   it('counts retrigs and ends at INF', () => {
@@ -472,12 +581,7 @@ describe('values the device does not show as plain numbers', () => {
   it('shows the retrig time as the device writes it, decimal or division', () => {
     expect(formatSpecValue(0, flex('rtim'))).toBe('0.005')
     expect(formatSpecValue(7, flex('rtim'))).toBe('1/128')
-    expect(formatSpecValue(127, flex('rtim'))).toBe('8.000')
-  })
-
-  it('leaves a retrig time the device never produces as its number', () => {
-    // The encoder steps over these nine values
-    expect(formatSpecValue(1, flex('rtim'))).toBe('1')
+    expect(formatSpecValue(127, flex('rtim'))).toBe('8.0')
   })
 
   it('shows the recorder fades as the step counts the device shows', () => {
@@ -493,8 +597,8 @@ describe('values the device does not show as plain numbers', () => {
     for (const f of ['vol_ab', 'vol_cd']) {
       const spec = fieldSpec(`machine_params.${f}`, 'Thru')!
       expect(formatSpecValue(0, spec), f).toBe('-64')
-      expect(formatSpecValue(64, spec), f).toBe('0')
-      expect(formatSpecValue(127, spec), f).toBe('63')
+      expect(formatSpecValue(64, spec), f).toBe('+0')
+      expect(formatSpecValue(127, spec), f).toBe('+63')
     }
   })
 
@@ -514,13 +618,15 @@ describe('values the device does not show as plain numbers', () => {
   it('reads AMP VOL either side of its centre', () => {
     const vol = fieldSpec('vol')!
     expect(formatSpecValue(0, vol)).toBe('-64')
-    expect(formatSpecValue(64, vol)).toBe('0')
-    expect(formatSpecValue(127, vol)).toBe('63')
+    expect(formatSpecValue(64, vol)).toBe('+0')
+    expect(formatSpecValue(127, vol)).toBe('+63')
   })
 
   it('still shows the parameters that really are plain numbers', () => {
     expect(formatSpecValue(127, fieldSpec('atk')!)).toBe('127')
+    // REL ends at INF
     expect(formatSpecValue(126, fieldSpec('rel')!)).toBe('126')
+    expect(formatSpecValue(127, fieldSpec('rel')!)).toBe('INF')
     expect(formatSpecValue(127, flex('strt'))).toBe('127')
   })
 })
@@ -528,11 +634,11 @@ describe('values the device does not show as plain numbers', () => {
 describe('how a value reads', () => {
   it('shows PTCH in semitones, five steps to the semitone', () => {
     const ptch = fieldSpec('machine_params.ptch', 'Flex')!
-    expect(formatSpecValue(64, ptch)).toBe('0.0')
+    expect(formatSpecValue(64, ptch)).toBe('+0.0')
     expect(formatSpecValue(4, ptch)).toBe('-12.0')
-    expect(formatSpecValue(124, ptch)).toBe('12.0')
+    expect(formatSpecValue(124, ptch)).toBe('+12.0')
     expect(formatSpecValue(5, ptch)).toBe('-11.8')
-    expect(formatSpecValue(69, ptch)).toBe('1.0')
+    expect(formatSpecValue(69, ptch)).toBe('+1.0')
   })
 
   it('reads a typed semitone value back as the byte the device stores', () => {
@@ -540,15 +646,16 @@ describe('how a value reads', () => {
     expect(parseSpecValue('-12', ptch)).toBe(4)
     expect(parseSpecValue('0', ptch)).toBe(64)
     expect(parseSpecValue('12.0', ptch)).toBe(124)
+    expect(parseSpecValue('+12.0', ptch)).toBe(124)
     expect(parseSpecValue('-11.8', ptch)).toBe(5)
     expect(parseSpecValue('nonsense', ptch)).toBeNull()
   })
 
   it('shows a centred level as its distance from centre', () => {
     const bal = fieldSpec('bal')!
-    expect(formatSpecValue(64, bal)).toBe('0')
+    expect(formatSpecValue(64, bal)).toBe('+0')
     expect(formatSpecValue(0, bal)).toBe('-64')
-    expect(formatSpecValue(127, bal)).toBe('63')
+    expect(formatSpecValue(127, bal)).toBe('+63')
     expect(parseSpecValue('-64', bal)).toBe(0)
   })
 
@@ -634,44 +741,20 @@ describe('which machines a track can run', () => {
   })
 })
 
-/**
- * RTIM offers 120 retrig times over the byte's 128 values. The eight it leaves out are
- * ones the device's own encoder steps over, not settings it can be left on, so neither
- * stepping nor clamping may come to rest in one.
- */
-describe('values the device steps over', () => {
-  const rtim = () => fieldSpec('machine_params.rtim', 'Flex')!
-  const SKIPPED = [1, 2, 4, 5, 8, 11, 14, 16]
-
-  it('steps past a gap rather than into it', () => {
-    // 0 is a real value, 1 and 2 are not, 3 is
-    expect(stepInSpec(0, 1, rtim())).toBe(3)
-    expect(stepInSpec(3, -1, rtim())).toBe(0)
-  })
-
-  it('steps past a run of gaps', () => {
-    // 3 is real, 4 and 5 are not, 6 is
-    expect(stepInSpec(3, 1, rtim())).toBe(6)
-    // 14 and 16 are both skipped either side of 15
-    expect(stepInSpec(13, 1, rtim())).toBe(15)
-    expect(stepInSpec(15, 1, rtim())).toBe(17)
-  })
-
-  it('never lands on one, stepping either way across the whole range', () => {
-    const spec = rtim()
-    for (const by of [1, -1] as const) {
-      let at = by === 1 ? spec.min : spec.max
-      for (let i = 0; i < 200; i++) {
-        at = stepInSpec(at, by, spec)
-        expect(SKIPPED, `landed on ${at}`).not.toContain(at)
-      }
-    }
+/** XVOL and XLV hold MIN or MAX and nothing between, so neither stepping nor clamping stops there. */
+describe('values a field cannot hold', () => {
+  it('steps from one end to the other', () => {
+    expect(stepInSpec(0, 1, SCENE_XVOL_SPEC)).toBe(127)
+    expect(stepInSpec(127, -1, SCENE_XVOL_SPEC)).toBe(0)
   })
 
   it('stops at each end rather than running off', () => {
-    const spec = rtim()
-    expect(stepInSpec(spec.min, -1, spec)).toBe(spec.min)
-    expect(stepInSpec(spec.max, 1, spec)).toBe(spec.max)
+    expect(stepInSpec(0, -1, SCENE_XVOL_SPEC)).toBe(0)
+    expect(stepInSpec(127, 1, SCENE_XVOL_SPEC)).toBe(127)
+  })
+
+  it('pulls a value in between onto the nearer end', () => {
+    expect([1, 60, 70, 999].map(v => clampToSpec(v, SCENE_XVOL_SPEC))).toEqual([0, 0, 127, 127])
   })
 
   it('moves one at a time where there are no gaps', () => {
@@ -680,28 +763,12 @@ describe('values the device steps over', () => {
     expect(stepInSpec(20, -1, atk)).toBe(19)
   })
 
-  it('pulls a value typed into a gap onto the nearer side of it', () => {
-    const spec = rtim()
-    // 1 and 2 are skipped, between 0 and 3
-    expect(clampToSpec(1, spec)).toBe(0)
-    expect(clampToSpec(2, spec)).toBe(3)
-  })
-
-  it('leaves a value that is already a real one alone', () => {
-    const spec = rtim()
-    for (const raw of [0, 3, 6, 7, 127]) expect(clampToSpec(raw, spec)).toBe(raw)
-  })
-
-  it('still holds a sparse field inside its range', () => {
-    const spec = rtim()
-    expect(clampToSpec(-5, spec)).toBe(spec.min)
-    expect(clampToSpec(999, spec)).toBe(spec.max)
-  })
-
-  it('leaves a field with no table to its plain range', () => {
-    const atk = fieldSpec('atk')!
-    expect(clampToSpec(1, atk)).toBe(1)
-    expect(clampToSpec(2, atk)).toBe(2)
+  it('stops on every RTIM value, as the device knob does', () => {
+    const rtim = fieldSpec('machine_params.rtim', 'Flex')!
+    for (let v = 0; v < 127; v++) {
+      expect(stepInSpec(v, 1, rtim)).toBe(v + 1)
+      expect(clampToSpec(v, rtim)).toBe(v)
+    }
   })
 })
 

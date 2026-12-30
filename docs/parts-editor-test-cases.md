@@ -122,13 +122,14 @@ Up is more, down is less, throughout.
 
 | # | Operation | Test | Steps | Pass Criteria |
 |---|-----------|------|-------|---------------|
-| PE72 | Value | PTCH reads in semitones | Open SRC and look at PTCH | It reads as semitones, such as 0.0 or -12.0, not as a raw byte |
+| PE72 | Value | PTCH reads in semitones | Open SRC and look at PTCH | It reads as semitones with their sign, such as +0.0 or -12.0, not as a raw byte |
 | PE73 | Value | PTCH stops at an octave up | In Edit mode type 24 into PTCH | It settles at +12.0, which is as far as the device goes |
 | PE74 | Value | PTCH stops at an octave down | Type -24 into PTCH | It settles at -12.0 |
 | PE75 | Value | PTCH stores what the device stores | Set PTCH to a value in the app, save, open the project on the device | The device shows the same semitone value |
-| PE76 | Value | Centred values read as an offset | Look at AMP VOL or AMP BAL | They read from -64 to +63, with the device's centre reading 0 |
+| PE76 | Value | Centred values read as an offset | Look at AMP VOL or AMP BAL | They read from -64 to +63, with the device's centre reading +0 |
 | PE77 | Value | A plain parameter clamps | Type a number past the end of any ordinary parameter's range | It settles on the nearest end of the range, never past it |
 | PE78 | Value | Times read as times | Look at AMP HOLD and SRC RTIM | They read as the device reads them - 0.007, 1/128, INF - not as raw bytes |
+| PE375 | Value | RTIM from the bottom | Turn SRC RTIM up from its lowest value one notch at a time | It reads 0.005 three times, 0.006 three times, then 0.007, as on the device |
 | PE79 | Value | MIDI notes read as notes | Open a MIDI track's NOTE page | NOTE reads as a note name, such as C4 |
 | PE80 | Value | Settings read by their device names | Open SRC SETUP on a sample machine | LOOP, SLIC, RATE and the rest read by the device's own words, such as OFF, AUTO, PTCH |
 | PE81 | Value | A two-state setting reads as its two names | Click through a setting the device shows as on or off | It shows exactly two names in turn, as the device names them |
@@ -189,7 +190,7 @@ Up is more, down is less, throughout.
 | PE116 | LFO | Parameters per LFO | Select each LFO in turn | Each shows PMTR, WAVE, MULT, TRIG, SPD and DEP |
 | PE117 | LFO | Targets are named after the track | Open PMTR on a track and compare with the same track on the device | The SRC targets are named after that machine's own parameters, not generic numbers |
 | PE118 | LFO | Targets are named after the effects | Load an effect in FX1, then open PMTR | The FX1 targets name that effect and its parameter, such as PLTE MIX |
-| PE119 | LFO | Unused effect slots named by letter | Point PMTR at a knob position the effect does not use | It reads as the device names it, such as DJEQ <B> |
+| PE119 | LFO | Unused slots named by letter | Point PMTR at a knob position the effect or the machine does not use | It reads as the device names it, such as DJEQ <B>, or SRC <C> on a Thru track |
 | PE120 | LFO | Target list order matches the device | Scroll PMTR and compare the order with the device | The entries are in the same order, with the AMP targets before the LFO ones |
 | PE121 | LFO | Target stores the right parameter | Pick a target in the app, save, open on the device | The device shows the same target - not a neighbouring one |
 | PE122 | LFO | Changing the effect renames the targets | Change FX1 to a different effect, reopen PMTR | The FX1 target names follow the new effect |
@@ -276,8 +277,8 @@ Up is more, down is less, throughout.
 | PE133 | Effect | The help follows | Change the effect, then hover a knob | The tooltip is the new effect's |
 | PE134 | Effect | The LFO targets follow | Point an LFO at an FX1 parameter, then change the FX1 effect | The target names the new effect, such as PLTE TIME in place of FLTR BASE |
 | PE135 | Effect | Parameters reset to the device's own | Set a filter BASE to 77, change the block to a spring reverb | TIME reads 23, HP 20, LP 127 and SETUP TYPE reads 2 - the values the device writes when it loads a spring reverb, not the ones the filter left |
-| PE136 | Effect | Blank positions are stepped over | Set a filter WDTH to 99, change the block to a spring reverb | The second position, which a spring reverb leaves blank, still holds 99 - the device never writes there |
-| PE137 | Effect | OFF changes nothing but the type | Set a parameter, then set the block to OFF | The parameters are untouched; the device shows nothing for an empty block |
+| PE136 | Effect | Delay time | Load a DELAY in FX2, save, open on the device | TIME reads 48 in the app and on the device |
+| PE137 | Effect | OFF, then the effect again | Set a parameter, set the block to OFF, then load the same effect again | The page empties, then comes back at the effect's own values, as on the device |
 | PE138 | Effect | Each effect's own values | Load each effect in turn and compare with the device | Each comes up at the same values the device gives it |
 | PE139 | Effect | Picker order matches the device | Open the picker and compare with the device's own list | OFF, Filter, EQ, DJ EQ, Phaser, Flanger, Chorus, Spatializer, Comb filter, Compressor, Lo-fi, Delay, Plate Rev, Spring Rev, Dark Rev |
 | PE140 | Effect | Changeable from ALL | On the ALL page, change the effect in the FX1 heading | It changes there too, and the knobs below follow |
@@ -297,6 +298,12 @@ Up is more, down is less, throughout.
 | PE149 | FX | Reverb setup gap | Open the plate or dark reverb SETUP page | MIXF is the last position, not the fourth |
 | PE150 | FX | No setup page | Open the DJ EQ, flanger or comb filter SETUP page | No setup parameters are offered - the device gives these effects none |
 | PE151 | FX | Device wording | Compare the filter's MAIN labels with the device | They read WDTH and DPTH, as the device writes them |
+| PE369 | FX | Named settings are lists | Load each effect in turn and open its SETUP page: FILTER, SPATIALIZER, DELAY, EQ, PHASER, CHORUS, the three reverbs | Every setting the device names is a list, or a switch when there are two, with the device's own names in its order. FILTER: HP and LP 12dB / 24dB, ENV BASE / WDTH, HOLD OFF / ON, Q NONE / HP / LP / BOTH |
+| PE370 | FX | Gains and balances have a sign | Look at DPTH on FILTER, GN1 on EQ, LOWG on DJ EQ, FB on PHASER, BAL on a reverb | They read from -64 to +63, with +0 in the middle |
+| PE371 | FX | Comb filter pitch is a note | Turn PTCH of the comb filter end to end, then type C3 | It runs from A#0 to A9; C3 is taken |
+| PE376 | FX | Lo-fi phase is an angle | Turn AMPH on LO-FI's SETUP from its lowest value to its highest, then type 90 | It reads OFF, 0°, 2°, 5° up to 354°; 90 is taken as 90° |
+| PE377 | FX | EQ band types | Open TYP1 on EQ's SETUP | It offers LOW, PEQ and HIGH, as on the device |
+| PE372 | FX | Settings reach the device | On a track with a FILTER, set Q to HP and HOLD to ON, save, open on the device | FX1 SETUP shows the same settings |
 | PE152 | FX | A knob writes its own parameter | Change the last knob on a page that has a gap, save, open on the device | The device shows that same parameter changed, not the one beside it |
 
 ## Recorder setup
@@ -307,7 +314,7 @@ Up is more, down is less, throughout.
 | PE154 | REC | Page one settings | Look at the first section | INAB, INCD, RLEN, TRIG, SRC3 and LOOP are shown, named as the device names them |
 | PE155 | REC | Page two settings | Look at the second section | FIN, FOUT, AB, QREC, QPL and CD are shown |
 | PE156 | REC | Fades read in steps | Look at FIN and FOUT | They read as sequencer steps, as the device shows them |
-| PE157 | REC | RLEN MAX | Drive RLEN to its maximum | It reads MAX |
+| PE157 | REC | RLEN | Turn RLEN from its minimum to its maximum | It reads 1 to 64, then MAX |
 | PE158 | REC | Saves against the right Part and track | Change a recorder setting, save, reopen on the device | Only that Part and that track's recorder changed |
 
 ## MIDI track pages
@@ -317,9 +324,11 @@ Up is more, down is less, throughout.
 | PE159 | MIDI | NOTE page | Open a MIDI track's NOTE page | NOTE, VEL, LEN and the three extra notes are shown, then CHAN, BANK, PROG and SBNK on setup |
 | PE160 | MIDI | Bank and program can be OFF | Set BANK, PROG or SBNK to its OFF value, save, reopen | It still reads OFF, not a number |
 | PE161 | MIDI | ARP page | Open the ARP page | TRAN, LEG, MODE, SPD, RNGE and NLEN are shown on MAIN, LEN and KEY on SETUP |
-| PE162 | MIDI | ARP key names | Open the ARP key list | It offers Off and the twenty-four major and minor keys, named as the device names them |
+| PE162 | MIDI | ARP key names | Open the ARP key list | It offers OFF and the twenty-four major and minor keys, named as the device names them |
 | PE163 | MIDI | CTRL pages | Open CTRL 1 and CTRL 2 | The controller assignments and their values are shown |
-| PE164 | MIDI | Pitchbend is centred | Look at CTRL 1 PB | It reads either side of zero, with the device's centre reading 0 |
+| PE164 | MIDI | Pitch bend reads 0 to 127 | Switch CTRL 1 PB on and turn it end to end | It reads 0 to 127, as on the device, 64 being no bend |
+| PE373 | MIDI | LFO lists | Open a MIDI track's LFO page | WAVE, MULT and TRIG are the same lists as on an audio track |
+| PE374 | MIDI | Velocity OFF | Set VEL to 0 on the NOTE page | It reads OFF, as on the device |
 | PE365 | MIDI | Channel OFF | Open CHAN's list on a MIDI track, pick OFF, then 16; open the project on the device after each | The list offers OFF and 1 to 16; NOTE SETUP on the device shows the same |
 | PE366 | MIDI | Note lengths | Drag LEN on the NOTE page and NLEN on the ARP page through their range | Both read as on the device: 1/32, 1/16, 3/32, 1/8 up to 6/3 and INF, the bare number in between |
 | PE367 | MIDI | CTRL control switched on and off | In Edit mode on CTRL 1, click the power button of a control reading OFF, set a value, click it again; save and open the project on the device | OFF gives way to the kept value, then comes back; nothing in the cell moves; while OFF the knob, the wheel and typing do nothing; the device shows the same |

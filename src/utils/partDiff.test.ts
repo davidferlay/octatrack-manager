@@ -16,7 +16,7 @@ describe('partChanges', () => {
     current.part.amps[0].vol = 108
     // VOL reads as its distance from 64, as on the device
     expect(partChanges(saved, current)).toMatchObject([
-      { track: 'T1', page: 'AMP', param: 'VOL', saved: '36', current: '44' },
+      { track: 'T1', page: 'AMP', param: 'VOL', saved: '+36', current: '+44' },
     ])
   })
 
@@ -52,7 +52,7 @@ describe('partChanges', () => {
     expect(rows[0]).toMatchObject({ track: 'T1', page: 'SRC', param: 'MACHINE', saved: 'Flex', current: 'Thru' })
     // grouped, so the positions pair up: PTCH and INAB share position 1, and Thru has
     // nothing at position 3 (LEN)
-    expect(rows).toContainEqual(expect.objectContaining({ param: 'INAB', saved: 'PTCH 0.0' }))
+    expect(rows).toContainEqual(expect.objectContaining({ param: 'INAB', saved: 'PTCH +0.0' }))
     expect(rows).toContainEqual(expect.objectContaining({ param: 'LEN', current: '-' }))
   })
 
@@ -123,7 +123,7 @@ describe('partChanges', () => {
     const current = copy()
     current.scenes.scenes[2].tracks[0].amp[3] = 80
     expect(partChanges(saved, current)).toMatchObject([
-      { track: 'T1', page: 'Scene 3 AMP', param: 'VOL', saved: '-', current: '16' },
+      { track: 'T1', page: 'Scene 3 AMP', param: 'VOL', saved: '-', current: '+16' },
     ])
   })
 
@@ -244,7 +244,7 @@ describe('partChanges', () => {
     const saved = copy()
     saved.scenes.scenes[2].tracks[0].amp[3] = 80
     expect(partChanges(saved, copy())).toMatchObject([
-      { track: 'T1', page: 'Scene 3 AMP', param: 'VOL', saved: '16', current: '-' },
+      { track: 'T1', page: 'Scene 3 AMP', param: 'VOL', saved: '+16', current: '-' },
     ])
   })
 
@@ -330,7 +330,7 @@ describe('partChanges rows carry their values', () => {
     const rows = partChanges(saved, current)
     expect(rows[0]).toMatchObject({ param: 'MACHINE', group: { head: true, name: 'T1 SRC' } })
     expect(rows.filter(r => r.group)).toHaveLength(13)
-    expect(rows).toContainEqual(expect.objectContaining({ param: 'INAB', saved: 'PTCH 0.0' }))
+    expect(rows).toContainEqual(expect.objectContaining({ param: 'INAB', saved: 'PTCH +0.0' }))
     expect(rows).toContainEqual(expect.objectContaining({ param: 'LEN', current: '-' }))
     expect(rows[0].revert).toContain('/part/machines/0/machine_params/ptch')
     expect(rows[0].revert).toContain('/part/machines/0/machine_setup/tsns')

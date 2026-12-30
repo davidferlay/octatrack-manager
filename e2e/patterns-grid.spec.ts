@@ -622,7 +622,7 @@ test.describe('Patterns tab - step grid indicators', () => {
     await stepCell(page, 1).click()
     const panel = page.locator('.parameter-details-panel:not(.rec-details)')
     // TRAN is an offset around 64
-    await expect(panel.locator('.param-group', { hasText: 'ARP' })).toContainText('TRAN: 6')
+    await expect(panel.locator('.param-group', { hasText: 'ARP' })).toContainText('TRAN: +6')
   })
 
   test('STRT p-lock shows the raw start value without slice mode', async ({ page }) => {

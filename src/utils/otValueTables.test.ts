@@ -43,14 +43,11 @@ describe('RETRIG_COUNT', () => {
 })
 
 describe('RETRIG_TIME', () => {
-  it('is sparse, because the device steps over some values', () => {
-    const present = Object.keys(RETRIG_TIME).map(Number)
-    // 120 settings over the byte's 128 values
-    expect(present).toHaveLength(120)
-    // The eight the encoder skips
-    for (const skipped of [1, 2, 4, 5, 8, 11, 14, 16]) {
-      expect(RETRIG_TIME[skipped], `raw ${skipped}`).toBeUndefined()
-    }
+  it('covers every value the byte can hold', () => {
+    expect(RETRIG_TIME).toHaveLength(128)
+    // The knob stops on each of these, though the three decimals make neighbours read alike
+    expect([0, 1, 2, 3, 4, 5, 6].map(raw => RETRIG_TIME[raw]))
+      .toEqual(['0.005', '0.005', '0.005', '0.006', '0.006', '0.006', '0.007'])
   })
 
   /**
@@ -64,11 +61,10 @@ describe('RETRIG_TIME', () => {
       const [top, bottom] = label.split('/')
       return bottom ? Number(top) / Number(bottom) : Number(top)
     }
-    const raws = Object.keys(RETRIG_TIME).map(Number).sort((a, b) => a - b)
-    for (let i = 1; i < raws.length; i++) {
-      const [before, after] = [RETRIG_TIME[raws[i - 1]], RETRIG_TIME[raws[i]]]
-      expect(asNumber(after), `raw ${raws[i]} (${after}) after ${before}`)
-        .toBeGreaterThan(asNumber(before))
+    for (let raw = 1; raw < RETRIG_TIME.length; raw++) {
+      const [before, after] = [RETRIG_TIME[raw - 1], RETRIG_TIME[raw]]
+      expect(asNumber(after), `raw ${raw} (${after}) after ${before}`)
+        .toBeGreaterThanOrEqual(asNumber(before))
     }
   })
 
@@ -80,17 +76,10 @@ describe('RETRIG_TIME', () => {
   it('mixes decimals with note divisions, as the device does', () => {
     expect(RETRIG_TIME[0]).toBe('0.005')
     expect(RETRIG_TIME[7]).toBe('1/128')
-    expect(RETRIG_TIME[127]).toBe('8.000')
-    const labels = Object.values(RETRIG_TIME)
+    expect(RETRIG_TIME[127]).toBe('8.0')
+    const labels = [...RETRIG_TIME]
     expect(labels.some(l => l.includes('/'))).toBe(true)
     expect(labels.some(l => /^\d+\.\d+$/.test(l))).toBe(true)
-  })
-
-  it('stays inside the byte', () => {
-    for (const raw of Object.keys(RETRIG_TIME).map(Number)) {
-      expect(raw).toBeGreaterThanOrEqual(0)
-      expect(raw).toBeLessThanOrEqual(127)
-    }
   })
 })
 

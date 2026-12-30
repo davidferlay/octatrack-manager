@@ -532,7 +532,7 @@ describe('the diffs window', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Edited params against saved' })
     const row = await within(dialog).findByRole('row', { name: /VOL/ })
     expect(within(row).getAllByRole('cell').map(c => c.textContent))
-      .toEqual(['T1', 'AMP', 'VOL', '36', '44', ''])
+      .toEqual(['T1', 'AMP', 'VOL', '+36', '+44', ''])
     expect(within(dialog).getByText(/- 1 diff$/)).toBeInTheDocument()
   })
 
@@ -597,7 +597,7 @@ describe('the diffs window', () => {
     expect(t1).toHaveTextContent('T1')
     expect(t1).toHaveAttribute('rowspan', '2')
     // The second T1 row has no track cell of its own: it starts with the page
-    expect(within(second).getAllByRole('cell').map(c => c.textContent)).toEqual(['AMP', 'BAL', '0', '6', ''])
+    expect(within(second).getAllByRole('cell').map(c => c.textContent)).toEqual(['AMP', 'BAL', '+0', '+6', ''])
     expect(within(third).getAllByRole('cell')[0]).toHaveTextContent('T2')
   })
 

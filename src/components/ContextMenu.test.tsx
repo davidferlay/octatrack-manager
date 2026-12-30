@@ -132,7 +132,7 @@ describe('FieldMenu', () => {
   it('offers the saved value and pins a differing value', async () => {
     const state = stub(copiesWith(vol))
     render(<FieldMenu state={state} />)
-    const reset = await screen.findByRole('menuitem', { name: /Reload value from Part \(0\)/ })
+    const reset = await screen.findByRole('menuitem', { name: /Reload value from Part \(\+0\)/ })
     expect(reset).toBeEnabled()
     const user = userEvent.setup()
     await user.click(screen.getByRole('menuitem', { name: /Pin value/ }))
