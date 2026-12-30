@@ -46,6 +46,7 @@
 | SM4 OK | Copy Parts | Copy single part | Copy Part 1 → Part 3 | Part 3 machines, amps, LFOs, FX match Part 1 |
 | SM5 OK | Copy Parts | Copy All parts | Click source "All", execute | All 4 Parts copied including names |
 | SM6 OK | Copy Parts | Cross-bank copy | Copy Part 1 Bank A → Part 2 Bank B | Bank B Part 2 matches Bank A Part 1 |
+| SM108 | Copy Parts | The bank still loads on the device | Copy Part 1 → Part 2 and Part 4 → Part 1 in Bank A, load the project on the Octatrack | No PARSE ERROR, Bank A opens and Parts 1 and 2 play the copied sounds |
 | SM7 OK | Copy Parts | Part names copied | Copy Part with custom name | Destination Part name matches source |
 | SM8 OK | Copy Parts | Saved state copied | Copy a Part, check saved/unsaved states | Both saved and unsaved state copied to destination |
 | SM9 OK | Copy Parts | Edited bitmask mirrored | Copy non-edited Part to destination | Destination edited bit cleared (mirrors source) |

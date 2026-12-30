@@ -9148,6 +9148,10 @@ pub fn copy_parts(
             dest_bank.parts.unsaved.0[dst_part] = source_bank.parts.unsaved.0[src_part];
             // Copy saved (backup) state
             dest_bank.parts.saved.0[dst_part] = source_bank.parts.saved.0[src_part];
+            // Each block holds its own Part number, and the device refuses the whole bank
+            // when one is wrong
+            dest_bank.parts.unsaved.0[dst_part].part_id = dst_part as u8;
+            dest_bank.parts.saved.0[dst_part].part_id = dst_part as u8;
             // Copy part name
             dest_bank.part_names[dst_part] = source_bank.part_names[src_part];
             // Copy saved state flag
@@ -14345,6 +14349,39 @@ pub(crate) mod tests {
                 99,
                 "Saved part data should be copied"
             );
+        }
+
+        #[test]
+        fn copy_parts_leaves_the_destination_its_own_part_number() {
+            // Each Part block holds its own number. The device refuses the whole bank
+            // (PARSE ERROR) when the four are not 0 to 3 in order
+            let source = TestProject::with_modified_bank(0, |bank| {
+                for part in [0, 3] {
+                    bank.parts.unsaved.0[part].audio_track_fx1[0] = 12;
+                    bank.parts.saved.0[part].audio_track_fx1[0] = 13;
+                }
+            });
+            for (from, to) in [
+                (vec![0], vec![2]),
+                (vec![3], vec![0]),
+                (vec![0], vec![1, 2, 3]),
+                (vec![0, 1, 2, 3], vec![0, 1, 2, 3]),
+            ] {
+                let dest = TestProject::new();
+                copy_parts(&source.path, 0, from.clone(), &dest.path, 0, to.clone()).unwrap();
+
+                let bank =
+                    BankFile::from_data_file(&Path::new(&dest.path).join("bank01.work")).unwrap();
+                for (copy, parts, fx) in [
+                    ("unsaved", &bank.parts.unsaved, 12),
+                    ("saved", &bank.parts.saved, 13),
+                ] {
+                    let numbers: Vec<u8> = parts.0.iter().map(|p| p.part_id).collect();
+                    assert_eq!(numbers, [0, 1, 2, 3], "{copy} Parts, {from:?} to {to:?}");
+                    let last = to[to.len() - 1] as usize;
+                    assert_eq!(parts.0[last].audio_track_fx1[0], fx, "{copy} content");
+                }
+            }
         }
 
         #[test]
