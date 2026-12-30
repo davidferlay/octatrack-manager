@@ -518,6 +518,17 @@ async fn save_scene_mute(path: String, end: String, muted: bool) -> Result<(), S
 }
 
 #[tauri::command]
+async fn save_recorder_qpl(path: String, track: u8, quant: u8) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _files = slot_files_lock();
+        make_project_undoable(&path, &format!("Change the QPL of T{}", track + 1))?;
+        project_reader::save_recorder_qpl(&path, track, quant)
+    })
+    .await
+    .unwrap()
+}
+
+#[tauri::command]
 async fn save_parts(
     path: String,
     bank_id: String,
@@ -2264,6 +2275,7 @@ pub fn run() {
             set_pattern_tempo_mode,
             save_crossfader,
             save_scene_mute,
+            save_recorder_qpl,
             load_bank_scenes,
             undo_write,
             redo_write,

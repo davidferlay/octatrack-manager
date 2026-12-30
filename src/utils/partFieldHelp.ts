@@ -314,7 +314,7 @@ const RECORDER: Record<string, FieldHelp> = {
     },
   },
   'recorders.qpl': {
-    text: 'Quantises manual trigging of the recorder buffer. It has no effect on recorder trigs placed in the sequencer. The Octatrack takes it from QUANTIZED TRIG of the recorder buffer, one setting for the whole project, and does not read the value stored here in the Part.',
+    text: 'Quantises manual trigging of the recorder buffer. It has no effect on recorder trigs placed in the sequencer. One setting per track for the whole project, the same in every Part: it is QUANTIZED TRIG of the recorder buffer.',
     values: {
       OFF: 'playback starts at once',
       PLEN: 'playback starts when the pattern has played its full length',

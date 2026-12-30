@@ -415,6 +415,51 @@ export default function PartsPanel({
     queuePartSave(partId, `${String(section)}.${field}`);
   }, [partsData, queuePartSave]);
 
+  // QPL edits waiting out their delay, by track, with the value to go back to if one fails
+  const qplWrites = useRef<Record<number, { timer: ReturnType<typeof setTimeout>; before: number }>>({});
+
+  /**
+   * Sets a track's QPL, the one recorder setting the device keeps in the project: it is the
+   * same in every Part and every bank, so each panel on screen follows (see onQpl below).
+   *
+   * No markModified: there is nothing here for Save or Reload Part to do with it.
+   */
+  const setQpl = useCallback((trackId: number, quant: number) => {
+    const show = (value: number) => window.dispatchEvent(
+      new CustomEvent('recorder-qpl', { detail: { trackId, qpl: value } }));
+    const waiting = qplWrites.current[trackId];
+    clearTimeout(waiting?.timer);
+    const before = waiting?.before ?? partsDataRef.current[0].recorders[trackId].qpl;
+    show(quant);
+    onWriteStatusChange?.(writeStatus.writing());
+    qplWrites.current[trackId] = {
+      before,
+      timer: setTimeout(() => {
+        delete qplWrites.current[trackId];
+        invoke('save_recorder_qpl', { path: projectPath, track: trackId, quant }).then(
+          () => onWriteStatusChange?.(writeStatus.success(`T${trackId + 1} QPL saved in the project`)),
+          err => {
+            console.error('Failed to save QPL:', err);
+            show(before);
+            onWriteStatusChange?.(writeStatus.error('Save failed'));
+          },
+        ).then(() => setTimeout(() => onWriteStatusChange?.(writeStatus.idle()), 2000));
+      }, 500),
+    };
+  }, [projectPath, onWriteStatusChange]);
+
+  useEffect(() => {
+    const onQpl = (e: Event) => {
+      const { trackId, qpl } = (e as CustomEvent<{ trackId: number; qpl: number }>).detail;
+      setPartsData(prev => prev.map(part => ({
+        ...part,
+        recorders: part.recorders.map((rec, i) => (i === trackId ? { ...rec, qpl } : rec)),
+      })));
+    };
+    window.addEventListener('recorder-qpl', onQpl);
+    return () => window.removeEventListener('recorder-qpl', onQpl);
+  }, []);
+
   /**
    * Switches a track's machine, and resets that track's SRC pages to the new one's
    * defaults.
@@ -646,7 +691,9 @@ export default function PartsPanel({
     const isOff = switchField !== null
       && (part?.[section] as unknown as Record<string, number>[] | undefined)?.[trackId]?.[switchField] === 0;
 
-    const savedValue = savedValueOf(partId, section, trackId, field);
+    // QPL is the project's: no Part holds it, so there is no saved copy to compare or lock
+    const isQpl = specKey === 'recorders.qpl';
+    const savedValue = isQpl ? undefined : savedValueOf(partId, section, trackId, field);
     const savedSwitch = switchField ? savedValueOf(partId, section, trackId, switchField) : undefined;
     const switched = typeof savedSwitch === 'number' && savedSwitch !== (isOff ? 0 : 1);
     const changed = switched || (typeof savedValue === 'number' && savedValue !== value);
@@ -655,6 +702,7 @@ export default function PartsPanel({
     // updatePartParam debounces its own save and reads the latest state when it fires,
     // so there is nothing to save here - doing it now would write the previous value.
     const commit = (raw: number) => {
+      if (isQpl) return setQpl(trackId, clampToSpec(raw, spec));
       updatePartParam(partId, section, trackId, field, clampToSpec(raw, spec));
     };
 
@@ -721,7 +769,7 @@ export default function PartsPanel({
         key={key}
         step={stepValue}
         // Where the cell reads OFF, its menu acts on the switch
-        {...lockAttrs(partId, section, trackId, isOff ? switchField! : field)}
+        {...(isQpl ? {} : lockAttrs(partId, section, trackId, isOff ? switchField! : field))}
         title={[helpTitle(label, help), changed && `Saved: ${savedText}`]
           .filter(Boolean).join('\n') || undefined}
       >

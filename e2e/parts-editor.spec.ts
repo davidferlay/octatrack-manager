@@ -209,7 +209,7 @@ async function setupTauriMocks(page: Page, options?: MockOptions) {
         invokeCalls.push({ cmd, args })
         if ([
           'save_parts', 'save_scene', 'save_crossfader', 'save_scene_mute',
-          'commit_part', 'commit_all_parts', 'reload_part',
+          'save_recorder_qpl', 'commit_part', 'commit_all_parts', 'reload_part',
           'revert_part_values',
         ].includes(cmd)) {
           history.undone += 1
@@ -1841,6 +1841,54 @@ test.describe('Parts Editor - Recorder setup', () => {
       .toBeGreaterThan(0)
     const calls = await getInvokeCalls(page, 'save_parts')
     expect(calls[calls.length - 1].args.partsData[0].recorders[0].src3).toBe(9)
+  })
+
+  const qpl = (page: Page) => page.locator('.param-item')
+    .filter({ has: page.locator('.param-label', { hasText: /^QPL$/ }) })
+    .first()
+
+  /** The device keeps QPL in the project, one per track, and ignores the byte of the Part. */
+  test('QPL is saved in the project, for every Part', async ({ page }) => {
+    await enterEditMode(page)
+    // Two picks in a row are one write
+    await qpl(page).locator('select').selectOption('3')
+    await qpl(page).locator('select').selectOption({ label: '6' })
+
+    await expect.poll(async () => (await getInvokeCalls(page, 'save_recorder_qpl')).map(c => c.args))
+      .toEqual([{ path: '/test/project', track: 0, quant: 5 }])
+    expect(await getInvokeCalls(page, 'save_parts')).toHaveLength(0)
+    await expect(page.locator('.parts-part-tab.modified')).toHaveCount(0)
+
+    // Save and Reload Part have nothing to do with it, so it has no menu of its own
+    await expect(qpl(page)).not.toHaveAttribute('data-lock-path', /./)
+
+    await page.locator('.parts-part-tab', { hasText: 'GROOVE' }).click()
+    await expect(qpl(page).locator('select')).toHaveValue('5')
+    await selectTrack(page, '1')
+    await expect(qpl(page).locator('select')).toHaveValue('255')
+  })
+
+  test('with All Banks on screen, QPL changes in every bank at once', async ({ page }) => {
+    await enterEditMode(page)
+    await page.locator('#parts-bank-select').selectOption('-1')
+    const lists = page.locator('.param-item')
+      .filter({ has: page.locator('.param-label', { hasText: /^QPL$/ }) }).locator('select')
+    await expect(lists).toHaveCount(2)
+    await lists.first().selectOption('7')
+    await expect(lists.nth(1)).toHaveValue('7')
+  })
+
+  test('a QPL that could not be saved goes back to what it was', async ({ page }) => {
+    await enterEditMode(page)
+    await page.evaluate(() => {
+      const tauri = (window as any).__TAURI_INTERNALS__
+      const invoke = tauri.invoke
+      tauri.invoke = (cmd: string, args: any) =>
+        cmd === 'save_recorder_qpl' ? Promise.reject('disk full') : invoke(cmd, args)
+    })
+    await qpl(page).locator('select').selectOption('3')
+    await expect(qpl(page).locator('select')).toHaveValue('3')
+    await expect(qpl(page).locator('select')).toHaveValue('255')
   })
 })
 

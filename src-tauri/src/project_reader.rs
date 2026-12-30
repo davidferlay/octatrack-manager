@@ -2893,6 +2893,54 @@ fn scene_end_mutes(project_path: &str) -> (bool, bool) {
     }
 }
 
+/// The QPL of each audio track, from the project file: QUANTIZED TRIG of the track's own
+/// recorder buffer, FLEX slots 129 to 136. 255 is OFF.
+///
+/// The device shows that one on RECORDING SETUP 2 whatever the byte of the Part says, so it
+/// is one setting for the project, the same in every Part. None without a readable project
+/// file.
+fn recorder_qpls(project_path: &str) -> Option<[u8; 8]> {
+    let fields = read_raw_sample_fields(&project_file_path(project_path).ok()?).ok()?;
+    Some(std::array::from_fn(|track| {
+        fields
+            .get(&("FLEX".to_string(), RECORDER_BUFFER_SLOT + track as u16))
+            .and_then(|block| block.get("TRIGQUANTIZATION"))
+            .and_then(|value| value.trim().parse::<i32>().ok())
+            // Past the list the device takes the last entry, a stored 255 included
+            .map_or(
+                255,
+                |quant| if quant < 0 { 255 } else { quant.min(16) as u8 },
+            )
+    }))
+}
+
+/// The FLEX slot of track 1's recorder buffer; the other seven tracks follow.
+const RECORDER_BUFFER_SLOT: u16 = 129;
+
+/// A Part as the editors show it, with the QPL the device shows (see `recorder_qpls`).
+fn with_project_qpl(mut part: PartData, qpls: Option<[u8; 8]>) -> PartData {
+    for (rec, qpl) in part.recorders.iter_mut().zip(qpls.into_iter().flatten()) {
+        rec.qpl = qpl;
+    }
+    part
+}
+
+/// Sets one track's QPL, in the project file. The byte of the Part is left alone: the
+/// device does not read it.
+pub fn save_recorder_qpl(project_path: &str, track: u8, quant: u8) -> Result<(), String> {
+    if track >= 8 {
+        return Err(format!("Invalid track: {}", track));
+    }
+    let value = match quant {
+        255 => "-1".to_string(),
+        0..=16 => quant.to_string(),
+        _ => return Err(format!("Invalid quantisation: {}", quant)),
+    };
+    let slot = ("FLEX".to_string(), RECORDER_BUFFER_SLOT + track as u16);
+    let fields = [("TRIGQUANTIZATION".to_string(), value)].into();
+    replace_sample_fields_surgical(&project_file_path(project_path)?, &[(slot, fields)].into())
+}
+
 /// 255 is how the device records "this scene does not touch that parameter".
 const SCENE_UNASSIGNED: u8 = 255;
 
@@ -3278,8 +3326,12 @@ pub fn read_parts_data(project_path: &str, bank_id: &str) -> Result<PartsDataRes
 
     // parts.unsaved is the working state the device loads; parts.saved is only what
     // its Reload Part goes back to (see read_part_copies)
+    let qpls = recorder_qpls(project_path);
     let parts_data = (0..4)
-        .map(|part_id| part_data(&bank_data.parts.unsaved.0[part_id as usize], part_id))
+        .map(|part_id| {
+            let part = part_data(&bank_data.parts.unsaved.0[part_id as usize], part_id);
+            with_project_qpl(part, qpls)
+        })
         .collect();
 
     Ok(PartsDataResponse {
@@ -4401,7 +4453,7 @@ pub(crate) fn write_part_data(part: &mut ot_tools_io::parts::Part, data: &PartDa
 pub fn save_parts_data(
     project_path: &str,
     bank_id: &str,
-    parts_data: Vec<PartData>,
+    mut parts_data: Vec<PartData>,
 ) -> Result<(), String> {
     let path = Path::new(project_path);
 
@@ -4438,14 +4490,19 @@ pub fn save_parts_data(
     // - parts.saved = backup state used by "Reload Part" function on Octatrack
     // By keeping parts.saved unchanged, the user can use "Reload Part" on the Octatrack
     // to restore the original values before our edits.
-    for part_data in &parts_data {
+    for part_data in &mut parts_data {
         let part_id = part_data.part_id as usize;
         if part_id >= 4 {
             continue; // Skip invalid part IDs
         }
 
         // Get mutable reference to the unsaved (working) copy only
-        write_part_data(&mut bank_data.parts.unsaved.0[part_id], part_data);
+        let part = &mut bank_data.parts.unsaved.0[part_id];
+        // The QPL sent here is the project's, which save_recorder_qpl writes
+        for (rec, stored) in part_data.recorders.iter_mut().zip(&part.recorder_setup) {
+            rec.qpl = stored.proc.qpl;
+        }
+        write_part_data(part, part_data);
     }
 
     // Update parts_edited_bitmask to indicate which parts have been modified
@@ -4763,7 +4820,10 @@ pub fn reload_part_data(
         .to_data_file(&bank_file_path)
         .map_err(|e| format!("Failed to write bank file: {:?}", e))?;
 
-    Ok(part_data(&bank_data.parts.unsaved.0[part_idx], part_id))
+    Ok(with_project_qpl(
+        part_data(&bank_data.parts.unsaved.0[part_idx], part_id),
+        recorder_qpls(project_path),
+    ))
 }
 
 /// Puts single values of a Part back to what the saved copy holds.
@@ -4798,7 +4858,10 @@ pub fn revert_part_values(
     bank.to_data_file(&bank_file_path)
         .map_err(|e| format!("Failed to write bank file: {:?}", e))?;
 
-    Ok(part_data(&bank.parts.unsaved.0[part_idx], part_id))
+    Ok(with_project_qpl(
+        part_data(&bank.parts.unsaved.0[part_idx], part_id),
+        recorder_qpls(project_path),
+    ))
 }
 
 /// One copy of a Part, as the Parts and Scenes editors read it.
@@ -4834,9 +4897,10 @@ pub fn read_part_copies(
     let bank = BankFile::from_data_file(&bank_file_path(project_path, bank_id)?)
         .map_err(|e| format!("Failed to read bank file: {:?}", e))?;
     let mutes = scene_end_mutes(project_path);
+    let qpls = recorder_qpls(project_path);
     let idx = part_id as usize;
     let copy = |part: &ot_tools_io::parts::Part| PartCopy {
-        part: part_data(part, part_id),
+        part: with_project_qpl(part_data(part, part_id), qpls),
         scenes: scenes_for_part(&bank, part, mutes),
     };
     let (saved, edited) = (&bank.parts.saved.0[idx], &bank.parts.unsaved.0[idx]);
@@ -21525,6 +21589,133 @@ pub(crate) mod tests {
             assert_eq!(bank.parts_edited_bitmask, 0);
         }
 
+        /// Puts a QUANTIZED TRIG on a track's recorder buffer, as the device writes it.
+        fn set_buffer_quant(project: &TestProject, track: usize, value: &str) {
+            let work = std::path::Path::new(&project.path).join("project.work");
+            let text = std::fs::read_to_string(&work).unwrap();
+            let at = text.find(&format!("SLOT={}\r\n", 129 + track)).unwrap();
+            let line = at + text[at..].find("TRIGQUANTIZATION=").unwrap();
+            let end = line + text[line..].find("\r\n").unwrap();
+            let text = format!(
+                "{}TRIGQUANTIZATION={}{}",
+                &text[..line],
+                value,
+                &text[end..]
+            );
+            std::fs::write(&work, text).unwrap();
+        }
+
+        /// The device shows the QUANTIZED TRIG of the recorder buffer, FLEX slots 129 to 136,
+        /// and ignores the byte of the Part: all four Parts read the same.
+        #[test]
+        fn test_qpl_is_read_from_the_recorder_buffers() {
+            let project = TestProject::new();
+            for (track, value) in ["-1", "0", "1", "5", "16", "255", "8", "-1"]
+                .iter()
+                .enumerate()
+            {
+                set_buffer_quant(&project, track, value);
+            }
+            let bank_path = std::path::Path::new(&project.path).join("bank01.work");
+            let mut bank = BankFile::from_data_file(&bank_path).unwrap();
+            bank.parts.unsaved.0[1].recorder_setup[3].proc.qpl = 9;
+            bank.checksum = bank.calculate_checksum().unwrap();
+            bank.to_data_file(&bank_path).unwrap();
+
+            for part in read_parts_data(&project.path, "A").unwrap().parts {
+                let got: Vec<u8> = part.recorders.iter().map(|r| r.qpl).collect();
+                assert_eq!(got, [255, 0, 1, 5, 16, 16, 8, 255], "Part {}", part.part_id);
+            }
+        }
+
+        /// Reload answers with a Part, and the two copies are compared field by field:
+        /// neither may bring back the byte the device does not read.
+        #[test]
+        fn test_reload_and_the_copies_show_the_qpl_of_the_project() {
+            let project = TestProject::new();
+            commit_part_data(&project.path, "A", 0).unwrap();
+            let bank_path = std::path::Path::new(&project.path).join("bank01.work");
+            let mut bank = BankFile::from_data_file(&bank_path).unwrap();
+            bank.parts.unsaved.0[0].recorder_setup[2].proc.qpl = 9;
+            bank.checksum = bank.calculate_checksum().unwrap();
+            bank.to_data_file(&bank_path).unwrap();
+            save_recorder_qpl(&project.path, 2, 4).unwrap();
+
+            let copies = read_part_copies(&project.path, "A", 0).unwrap();
+            assert_eq!(copies.saved.unwrap().part.recorders[2].qpl, 4);
+            assert_eq!(copies.edited.part.recorders[2].qpl, 4);
+            let volume = "/part/volumes/0/main".to_string();
+            let part = revert_part_values(&project.path, "A", 0, &[volume]).unwrap();
+            assert_eq!(part.recorders[2].qpl, 4);
+            let part = reload_part_data(&project.path, "A", 0, &[]).unwrap();
+            assert_eq!(part.recorders[2].qpl, 4);
+        }
+
+        #[test]
+        fn test_save_recorder_qpl_changes_one_line_and_nothing_else() {
+            let project = TestProject::new();
+            let dir = std::path::Path::new(&project.path);
+            let before = std::fs::read_to_string(dir.join("project.work")).unwrap();
+            let bank_before = std::fs::read(dir.join("bank01.work")).unwrap();
+
+            save_recorder_qpl(&project.path, 7, 16).unwrap();
+
+            let after = std::fs::read_to_string(dir.join("project.work")).unwrap();
+            let changed: Vec<_> = before
+                .lines()
+                .zip(after.lines())
+                .filter(|(a, b)| a != b)
+                .collect();
+            assert_eq!(before.lines().count(), after.lines().count());
+            assert_eq!(changed.len(), 1, "{:?}", changed);
+            assert_eq!(changed[0].1, "TRIGQUANTIZATION=16");
+            assert_eq!(std::fs::read(dir.join("bank01.work")).unwrap(), bank_before);
+            let parts = read_parts_data(&project.path, "A").unwrap().parts;
+            assert_eq!(parts[3].recorders[7].qpl, 16);
+
+            // OFF goes back as the device writes it, never as 255
+            save_recorder_qpl(&project.path, 7, 255).unwrap();
+            let after = std::fs::read_to_string(dir.join("project.work")).unwrap();
+            let block = after.split("SLOT=136").nth(1).unwrap();
+            assert!(block
+                .split("[/SAMPLE]")
+                .next()
+                .unwrap()
+                .contains("TRIGQUANTIZATION=-1\r\n"));
+        }
+
+        #[test]
+        fn test_save_recorder_qpl_refuses_what_the_device_has_no_name_for() {
+            let project = TestProject::new();
+            assert!(save_recorder_qpl(&project.path, 8, 0).is_err());
+            assert!(save_recorder_qpl(&project.path, 0, 17).is_err());
+        }
+
+        /// The editor sends whole Parts, holding the QPL of the project: saving another
+        /// field must leave both the byte of the Part and the project file alone.
+        #[test]
+        fn test_saving_a_part_does_not_write_the_qpl() {
+            let project = TestProject::new();
+            let bank_path = std::path::Path::new(&project.path).join("bank01.work");
+            let mut bank = BankFile::from_data_file(&bank_path).unwrap();
+            bank.parts.unsaved.0[0].recorder_setup[0].proc.qpl = 9;
+            bank.checksum = bank.calculate_checksum().unwrap();
+            bank.to_data_file(&bank_path).unwrap();
+            save_recorder_qpl(&project.path, 0, 3).unwrap();
+            let work = std::path::Path::new(&project.path).join("project.work");
+            let before = std::fs::read(&work).unwrap();
+
+            let mut part = read_parts_data(&project.path, "A").unwrap().parts.remove(0);
+            part.recorders[0].qrec = 2;
+            part.recorders[0].qpl = 6;
+            save_parts_data(&project.path, "A", vec![part]).unwrap();
+
+            let bank = BankFile::from_data_file(&bank_path).unwrap();
+            let proc = &bank.parts.unsaved.0[0].recorder_setup[0].proc;
+            assert_eq!((proc.qrec, proc.qpl), (2, 9));
+            assert_eq!(std::fs::read(&work).unwrap(), before);
+        }
+
         /// Muting is a project setting, so the write has to leave the rest of the
         /// project file byte-for-byte as the device wrote it - the file also holds every
         /// sample slot's path and timing.
@@ -22481,8 +22672,8 @@ pub(crate) mod tests {
             assert_eq!(reloaded.parts[0].recorders[2].src3, 0);
         }
 
-        /// The recorder's settings are short lists, and the two quantise settings keep
-        /// 255 for OFF - which must survive rather than being pulled down into range.
+        /// The recorder's settings are short lists, and QREC keeps 255 for OFF - which
+        /// must survive rather than being pulled down into range.
         #[test]
         fn test_save_parts_data_holds_the_recorder_to_the_device_range() {
             let project = TestProject::new();
@@ -22498,11 +22689,12 @@ pub(crate) mod tests {
             rec.ab = 200;
             rec.cd = 200;
             rec.qrec = 99;
-            rec.qpl = 255; // OFF, and it must stay OFF
+            parts.parts[1].recorders[0].qrec = 255; // OFF, and it must stay OFF
 
             save_parts_data(&project.path, "A", parts.parts.clone()).unwrap();
 
-            let back = &read_parts_data(&project.path, "A").unwrap().parts[0].recorders[0];
+            let parts = read_parts_data(&project.path, "A").unwrap().parts;
+            let back = &parts[0].recorders[0];
             assert_eq!(back.in_ab, 4);
             assert_eq!(back.in_cd, 4);
             assert_eq!(back.rlen, 64, "MAX is the longest setting");
@@ -22516,7 +22708,8 @@ pub(crate) mod tests {
             );
             assert_eq!(back.cd, 127);
             assert_eq!(back.qrec, 16);
-            assert_eq!(back.qpl, 255, "OFF sits outside the range and is kept");
+            let off = parts[1].recorders[0].qrec;
+            assert_eq!(off, 255, "OFF sits outside the range and is kept");
         }
 
         /// An effect's settings are short lists on some knobs and plain bytes on the

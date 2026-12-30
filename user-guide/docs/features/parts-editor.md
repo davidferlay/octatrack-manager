@@ -96,7 +96,7 @@ Right-click the `Assigned` row and choose Un-assign. The Octatrack has no "no sa
 The REC tab shows each audio track's two recorder setup pages, per Part, as the device lays them out:
 
 - SETUP 1, what gets sampled: INAB / INCD (inputs), RLEN (length), TRIG (start/stop), SRC3 (internal source), LOOP.
-- SETUP 2, how: FIN / FOUT (fades), AB / CD (input monitoring levels), QREC / QPL (quantisation, OFF by default).
+- SETUP 2, how: FIN / FOUT (fades), AB / CD (input monitoring levels), QREC / QPL (quantisation, OFF by default). As on the device, QPL is one setting per track for the whole project: it is the same in every Part, and Save and Reload Part leave it alone.
 
 #### Track and Cue levels
 

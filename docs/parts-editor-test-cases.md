@@ -313,6 +313,11 @@ Up is more, down is less, throughout.
 | PE153 | REC | Two setup pages | Open the REC page | Two sections are shown, in the device's order |
 | PE154 | REC | Page one settings | Look at the first section | INAB, INCD, RLEN, TRIG, SRC3 and LOOP are shown, named as the device names them |
 | PE155 | REC | Page two settings | Look at the second section | FIN, FOUT, AB, QREC, QPL and CD are shown |
+| PE378 | REC | QPL is one setting for the project | In Edit mode set T1's QPL to 6, look at T1 in the other Parts and in another bank, then with All Banks | T1 reads 6 everywhere, the other tracks are unchanged, and no Part is marked as modified |
+| PE379 | REC | QPL reaches the device | Set T1's QPL to 6 and T2's to PLEN, open the project on the device, then RECORDING SETUP 2 of T1 and T2 | They read 6 and PLEN |
+| PE380 | REC | QPL as set on the device | On the device turn QPL of T3, save the project, open it in the app | T3 reads the same value in every Part |
+| PE381 | REC | QPL and Reload Part | Save a Part, change QPL, then ATK on the AMP page, and reload the Part | ATK goes back, QPL keeps its new value |
+| PE382 | REC | Undo QPL | Change QPL, then Undo | It goes back to the previous value, in every Part |
 | PE156 | REC | Fades read in steps | Look at FIN and FOUT | They read as sequencer steps, as the device shows them |
 | PE157 | REC | RLEN | Turn RLEN from its minimum to its maximum | It reads 1 to 64, then MAX |
 | PE158 | REC | Saves against the right Part and track | Change a recorder setting, save, reopen on the device | Only that Part and that track's recorder changed |
