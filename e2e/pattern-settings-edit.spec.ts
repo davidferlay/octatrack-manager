@@ -2075,6 +2075,22 @@ test.describe('Patterns tab - copy, paste and clear', () => {
     await expect(line(page, 'Pattern 1', 'Clear pattern')).toBeEnabled()
   })
 
+  test('Shift moves the track one step at a time, the menu staying open', async ({ page }) => {
+    await openEditor(page, { emptyTrack: 2 })
+    await menuButton(page).click()
+    await line(page, 'T1', 'Shift right').click()
+    await line(page, 'T1', 'Shift right').click()
+    await line(page, 'T1', 'Shift left').click()
+    await expect.poll(async () => (await edits(page)).map((e) => e.edit)).toEqual([
+      { kind: 'shift', track: 0, right: true }, { kind: 'shift', track: 0, right: true }, { kind: 'shift', track: 0, right: false },
+    ])
+    await page.keyboard.press('Escape')
+    await showTrack(page, 2)
+    await menuButton(page).click()
+    await expect(line(page, 'T3', 'Shift left')).toBeDisabled()
+    await expect(line(page, 'T3', 'Shift left')).toHaveAttribute('title', 'No trig to shift')
+  })
+
   test('View mode copies and changes nothing', async ({ page }) => {
     await openPatterns(page, { lockedSteps: true })
     await clearInvokes(page)
@@ -2086,7 +2102,7 @@ test.describe('Patterns tab - copy, paste and clear', () => {
     await menuButton(page).click()
     for (const [group, noun] of [['Step 1', ''], ['T1', ' track'], ['Pattern 1', ' pattern']]) {
       await expect(line(page, group, `Copy${noun}`)).toBeEnabled()
-      for (const name of [/^Paste/, `Clear${noun}`]) {
+      for (const name of [/^Paste/, `Clear${noun}`, ...(noun === ' track' ? ['Shift left', 'Shift right'] : [])]) {
         await expect(line(page, group, name)).toBeDisabled()
         await expect(line(page, group, name)).toHaveAttribute('title', 'Edit mode only')
       }

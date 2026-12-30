@@ -66,13 +66,15 @@ export function ContextMenu({ x, y, onClose, children }: {
 }
 
 /** Closes the menu, then acts. */
-export function MenuItem({ label, icon, enabled, title, keys, onSelect }: {
+export function MenuItem({ label, icon, enabled, title, keys, stays, onSelect }: {
   label: string;
   icon: string;
   enabled: boolean;
   title?: string;
   /** The keys doing the same, at the end of the line */
   keys?: string;
+  /** Leaves the menu open, for an action done several times in a row */
+  stays?: boolean;
   onSelect: () => void;
 }) {
   const close = useContext(CloseContext);
@@ -82,7 +84,7 @@ export function MenuItem({ label, icon, enabled, title, keys, onSelect }: {
       className="context-menu-item"
       disabled={!enabled}
       title={title}
-      onClick={() => { close(); onSelect(); }}
+      onClick={() => { if (!stays) close(); onSelect(); }}
     >
       <i className={`fas ${icon}`} /> {label}
       {keys && <kbd className="context-menu-keys">{keys}</kbd>}

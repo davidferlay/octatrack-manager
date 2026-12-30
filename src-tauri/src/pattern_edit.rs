@@ -159,6 +159,11 @@ pub enum PatternEdit {
     /// As `ClearTrack` on the 16 tracks, which also go back to 16 steps at 1x, and the PER
     /// TRACK master length and speed to 64 at 1x. The other settings and the part link stay
     ClearPattern,
+    /// The device's trig shift: every step of the track one place on, around its length
+    Shift {
+        track: u8,
+        right: bool,
+    },
 }
 
 /// A brush of the Patterns tab palette. Select never reaches the backend.
@@ -431,7 +436,7 @@ fn validate(edit: &PatternEdit) -> Result<(), String> {
             check_track(track)?;
             same_kind(track, matches!(data, TrackData::Audio(_)))
         }
-        ClearTrack { track } => check_track(track),
+        ClearTrack { track } | Shift { track, .. } => check_track(track),
         PastePattern { .. } | ClearPattern => Ok(()),
     }
 }
@@ -769,6 +774,11 @@ pub fn apply_pattern_edit(
             s.master_scale_per_track = 2;
             format!("Clear pattern {n}")
         }
+        PatternEdit::Shift { track, right } => {
+            shift_trigs(p, track, right);
+            let side = if right { "right" } else { "left" };
+            format!("Shift {} of pattern {n} {side}", track_name(track))
+        }
     };
     Ok(label)
 }
@@ -948,6 +958,28 @@ fn paste_step(p: &mut Pattern, track: u8, data: &StepData) {
     match &data.locks {
         StepLocks::Audio(l) => p.audio_track_trigs.0[track as usize].plocks.0[st] = **l,
         StepLocks::Midi(l) => p.midi_track_trigs.0[track as usize - 8].plocks[st] = **l,
+    }
+}
+
+/// The steps up to the pattern's length, or the track's own in PER TRACK, move one place and
+/// wrap. Swing and recorder trigs stay, as do the steps past that length (OS 1.40C on
+/// octemu, 2026-12-29)
+fn shift_trigs(p: &mut Pattern, track: u8, right: bool) {
+    let n = if p.scale.scale_mode == 0 {
+        p.scale.master_len
+    } else {
+        per_track!(p, track, scale_per_track_mode.per_track_len)
+    }
+    .min(64);
+    let steps: Vec<StepData> = (0..n).map(|st| copy_step(p, track, st)).collect();
+    let is_rec = |i: usize| matches!(step_masks(track).get(i), Some(Mask::Rec(_)));
+    let rec = (0..16).fold(0u16, |bits, i| bits | (is_rec(i) as u16) << i);
+    for from in 0..n as usize {
+        let to = (from + if right { 1 } else { n as usize - 1 }) % n as usize;
+        let mut data = steps[from].clone();
+        data.step = to as u8;
+        data.trigs = data.trigs & !rec | steps[to].trigs & rec;
+        paste_step(p, track, &data);
     }
 }
 
@@ -3229,6 +3261,86 @@ mod tests {
         assert_eq!(main_kind(&bank.patterns.0[1], 0, 0), "trig");
     }
 
+    /// Octemu, OS 1.40C, 2026-12-29: round 5, patterns 1 to 4 and three more lengths
+    #[test]
+    fn a_shift_moves_each_step_but_its_swing_and_recorder_trigs() {
+        for (right, to) in [(true, 1usize), (false, 15)] {
+            for track in [0u8, 8] {
+                let seed = |bank: &mut BankFile| {
+                    filled(bank);
+                    let p = &mut bank.patterns.0[0];
+                    mask_set(mask_of(p, track, Mask::Trigger), 15, true);
+                };
+                let (before, after, diff) =
+                    edited_with(seed, 0, PatternEdit::Shift { track, right });
+                let block = track_block(&after, 0, track);
+                // Steps 1 and 16 hold a trig, step 3 a lock trig, step 40 is past the end
+                let (last, third) = if right { (0, 3) } else { (14, 1) };
+                for st in 0..64 {
+                    let trig = [to, last, 39].contains(&st);
+                    assert_eq!(raw_bit(&after, block + 9, st), trig, "trig {st}");
+                    assert_eq!(raw_bit(&after, block + 25, st), st == third, "lock {st}");
+                    if track < 8 {
+                        assert_eq!(raw_bit(&after, block + 81, st), st == to, "slide {st}");
+                    }
+                }
+                let at = |raw: &[u8], st| {
+                    let (r, b) = (record(raw, track, st), step_bytes_at(raw, track, st));
+                    [&raw[r..r + 32], &raw[b..b + 2]].concat()
+                };
+                assert_eq!(at(&after, to), at(&before, 0));
+                assert_eq!(at(&after, third), at(&before, 2));
+                assert_eq!(at(&after, 39), at(&before, 39));
+                // Recorder and swing trigs, the settings and the other tracks do not move
+                let still = if track < 8 { 41..81 } else { 33..57 };
+                let end = track_block(&after, 0, track + 1);
+                assert!(diff
+                    .iter()
+                    .all(|&i| (block..end).contains(&i) && !still.contains(&(i - block))));
+            }
+        }
+    }
+
+    #[test]
+    fn a_shift_wraps_at_the_length_of_the_pattern_or_of_its_track() {
+        // Pattern length, track length in PER TRACK, trigs, the same after one step right
+        for (len, own, on, moved) in [
+            (16, None, vec![0, 15, 16, 31], vec![0, 1, 16, 31]),
+            (32, None, vec![0, 15, 16, 31], vec![0, 1, 16, 17]),
+            (64, None, vec![0, 63], vec![0, 1]),
+            (16, Some(12), vec![0, 11, 12], vec![0, 1, 12]),
+            (16, Some(32), vec![0, 31, 32], vec![0, 1, 32]),
+        ] {
+            for track in [0u8, 15] {
+                let mut bank =
+                    BankFile::from_bytes(crate::test_fixtures::default_bank_bytes()).unwrap();
+                let p = &mut bank.patterns.0[2];
+                p.scale.master_len = len;
+                per_track!(
+                    p,
+                    track,
+                    scale_per_track_mode.per_track_len = own.unwrap_or(12)
+                );
+                p.scale.scale_mode = own.is_some() as u8;
+                for &st in &on {
+                    mask_set(mask_of(p, track, Mask::Trigger), st, true);
+                }
+                let first = p.clone();
+                let mut shift = |right| {
+                    let edit = PatternEdit::Shift { track, right };
+                    apply_pattern_edit(&mut bank, 2, &edit).unwrap();
+                    let p = bank.patterns.0[2].clone();
+                    let got: Vec<usize> = (0..64)
+                        .filter(|&st| get(&p, track, Mask::Trigger, st))
+                        .collect();
+                    (p, got)
+                };
+                assert_eq!(shift(true).1, moved, "{len} {own:?}");
+                assert_eq!(shift(false).0, first, "back where it was");
+            }
+        }
+    }
+
     #[test]
     fn a_paste_that_does_not_fit_writes_nothing() {
         let audio_steps = copied_steps(0, &[0, 2]);
@@ -3257,6 +3369,10 @@ mod tests {
             track(0, 8),
             track(16, 8),
             PatternEdit::ClearTrack { track: 16 },
+            PatternEdit::Shift {
+                track: 16,
+                right: true,
+            },
         ] {
             let mut bank = filled_bank();
             let before = bank.to_bytes().unwrap();
@@ -3317,6 +3433,14 @@ mod tests {
             serde_json::from_str::<PatternEdit>(r#"{"kind":"clear_pattern"}"#).unwrap(),
             PatternEdit::ClearPattern
         );
+        let shift = r#"{"kind":"shift","track":3,"right":true}"#;
+        assert_eq!(
+            serde_json::from_str::<PatternEdit>(shift).unwrap(),
+            PatternEdit::Shift {
+                track: 3,
+                right: true
+            }
+        );
     }
 
     #[test]
@@ -3341,5 +3465,11 @@ mod tests {
             "Clear M1 of pattern 3"
         );
         assert_eq!(label(PatternEdit::ClearPattern), "Clear pattern 3");
+        for (right, side) in [(true, "right"), (false, "left")] {
+            assert_eq!(
+                label(PatternEdit::Shift { track: 0, right }),
+                format!("Shift T1 of pattern 3 {side}")
+            );
+        }
     }
 }

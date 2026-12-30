@@ -43,6 +43,8 @@ export type PatternEdit =
   | { kind: 'paste_pattern'; data: unknown; from: string }
   | { kind: 'clear_track'; track: number }
   | { kind: 'clear_pattern' }
+  /** Every step of the track one place on, around its length */
+  | { kind: 'shift'; track: number; right: boolean }
 
 /** Index = stored code. */
 export const SPEED_LABELS = ['2x', '3/2x', '1x', '3/4x', '1/2x', '1/4x', '1/8x']

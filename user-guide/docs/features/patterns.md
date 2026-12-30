@@ -253,7 +253,7 @@ Some locks are shown as text and not edited:
 
 ### Copying, pasting and clearing
 
-The ⋮ button after a card's track opens a menu with three groups: the selected steps, the card's track, and its whole pattern (8 audio and 8 MIDI tracks). A right-click on the steps opens the same menu; on a step that is not selected, it selects it first. Each group has Copy, Paste and Clear. In View mode only Copy works.
+The ⋮ button after a card's track opens a menu with three groups: the selected steps, the card's track, and its whole pattern (8 audio and 8 MIDI tracks). A right-click on the steps opens the same menu; on a step that is not selected, it selects it first. Each group has Copy, Paste and Clear, and the track's also has Shift left and Shift right. In View mode only Copy works.
 
 On the selected steps, <kbd>Ctrl</kbd> + <kbd>C</kbd> copies, <kbd>Ctrl</kbd> + <kbd>V</kbd> pastes, and <kbd>Delete</kbd> or <kbd>Backspace</kbd> clears (<kbd>Cmd</kbd> on macOS). With several cards on screen, the keys act on the card whose step was clicked last.
 
@@ -270,7 +270,12 @@ Clear on steps does what the Clear brush does. Clear track and Clear pattern do 
 - Clear track: trigs, locks, conditions, trig counts and micro-timing go, and the swing trigs go back to every even step. The track's settings stay
 - Clear pattern: the same on the 16 tracks, each of which also goes back to 16 steps at 1x, and the PER TRACK master length to 64 steps at 1x. The other settings and the Part stay
 
-Each paste and each clear is one write and one Undo step, for example "Paste T2 of A01 on T3 of pattern 5".
+Shift left and Shift right move every trig of the track by one step, with its locks, slide, condition, trig count and micro-timing, as [FUNC] + [LEFT] or [RIGHT] does on the Octatrack. The menu stays open, to shift several steps in a row:
+
+- The trigs wrap around at the pattern's length, or at the track's own length in PER TRACK scale mode. Trigs past that length do not move
+- Swing trigs and recorder trigs stay in place
+
+Each paste, clear and shift is one write and one Undo step, for example "Paste T2 of A01 on T3 of pattern 5".
 
 ---
 

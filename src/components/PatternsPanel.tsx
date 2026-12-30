@@ -1058,6 +1058,7 @@ export function PatternsPanel({
           onCopy={(level) => copyAt(menu.place, level)}
           onPaste={() => pasteAt(menu.place)}
           onClear={(edit) => clearAt(menu.place, edit)}
+          onShift={(right) => void onBrushEdit(menu.place, { kind: 'shift', track: menu.place.track, right })}
           onClose={closeMenu}
         />
       )}
