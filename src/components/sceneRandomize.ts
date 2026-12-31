@@ -97,7 +97,8 @@ export function randomizedTracks(
     const held = row.values[scene.scene_id];
     if (held === null || held === undefined) continue;
     const track = tracks[row.trackId];
-    if (!track) continue;
+    // The inputs are left alone: one muted by chance is not what a reroll is for
+    if (!track || row.page === 'xdir') continue;
     const rolled = rollValue(row.spec, bounds, held, random);
     if (row.page === 'xlv') track.xlv = rolled;
     else track[row.page][row.index] = rolled;

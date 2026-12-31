@@ -13,6 +13,11 @@ import { getFxMainLabels, fxShortName } from '../utils/fxLabels';
 
 /** The five parameter pages a scene can hold. The crossfader level sits beside them. */
 export type PageKey = 'machine' | 'lfo' | 'amp' | 'fx1' | 'fx2';
+/** Where a lock sits: a page of a track, its crossfader level, or the inputs' XDIR. */
+export type LockPage = PageKey | 'xlv' | 'xdir';
+
+/** Stands where a track id does for XDIR, which belongs to the scene and to no track. */
+export const MIXER_TRACK = 8;
 
 export interface SceneTrackLocks {
   track_id: number;
@@ -28,16 +33,8 @@ export interface SceneData {
   scene_id: number;
   tracks: SceneTrackLocks[];
   locked_count: number;
-  /** XDIR AB and CD as stored, 255 when not held. Not shown yet, only kept with the scene. */
-  xdir?: [number, number];
-}
-
-/** The XDIR pair of a scene that holds neither. */
-export const NO_XDIR: [number, number] = [255, 255];
-
-/** Whether a scene holds nothing at all, XDIR included. */
-export function isEmptyScene(scene: SceneData): boolean {
-  return scene.locked_count === 0 && (scene.xdir ?? NO_XDIR).every(v => v === 255);
+  /** XDIR AB then CD, the DIR levels of the inputs under the crossfader. */
+  xdir: (number | null)[];
 }
 
 export interface ScenesResponse {
@@ -55,7 +52,7 @@ export interface ScenesResponse {
 
 /** One position of one page on one track: what it is, and what the scene holds there. */
 export interface Slot {
-  page: PageKey | 'xlv';
+  page: LockPage;
   pageName: string;
   label: string;
   spec: FieldSpec;
@@ -116,10 +113,18 @@ export function slotsForTrack(
   ];
 }
 
+/** The two XDIR of a scene. MIN and MAX and nothing between, as XLV. */
+export function mixerSlots(xdir: (number | null)[]): Slot[] {
+  return ['XDIR AB', 'XDIR CD'].map((label, index) => ({
+    page: 'xdir', pageName: 'MIXER', label, spec: SCENE_XLV_SPEC, index, value: xdir[index], field: 'xdir',
+  }));
+}
+
 /** What a scene holds at one position of one track, null where it holds nothing. */
 export function lockAt(
-  data: ScenesResponse, sceneId: number, trackId: number, page: PageKey | 'xlv', index: number,
+  data: ScenesResponse, sceneId: number, trackId: number, page: LockPage, index: number,
 ): number | null {
+  if (page === 'xdir') return data.scenes[sceneId]?.xdir[index] ?? null;
   const track = data.scenes[sceneId]?.tracks[trackId];
   if (!track) return null;
   return page === 'xlv' ? track.xlv : track[page][index] ?? null;
@@ -139,8 +144,8 @@ export function emptyTracks(tracks: SceneTrackLocks[]): SceneTrackLocks[] {
   }));
 }
 
-export function countLocks(tracks: SceneTrackLocks[]): number {
-  return tracks.reduce((total, t) => total
+export function countLocks(tracks: SceneTrackLocks[], xdir: (number | null)[]): number {
+  return xdir.filter(v => v !== null).length + tracks.reduce((total, t) => total
     + [t.machine, t.lfo, t.amp, t.fx1, t.fx2]
       .reduce((n, page) => n + page.filter(v => v !== null).length, 0)
     + (t.xlv === null ? 0 : 1), 0);
@@ -165,7 +170,7 @@ export interface AssignmentRow {
   label: string;
   spec: FieldSpec;
   field: string;
-  page: PageKey | 'xlv';
+  page: LockPage;
   /** Which of the page's six positions, so a view can write the value back. */
   index: number;
   /** Sixteen long, null where that scene does not hold this parameter. */
@@ -187,17 +192,17 @@ export function sceneAssignments(
   const first = data.scenes[0];
   if (!first) return rows;
 
-  for (const track of first.tracks) {
+  const shapes: [number, Slot[]][] = first.tracks.map(track => {
     const id = track.track_id;
-    const shape = slotsForTrack(
+    return [id, slotsForTrack(
       track, data.machine_types[id], data.fx1_types[id], data.fx2_types[id],
-    );
+    )];
+  });
+  shapes.push([MIXER_TRACK, mixerSlots(first.xdir)]);
+
+  for (const [id, shape] of shapes) {
     for (const slot of shape) {
-      const values = data.scenes.map(scene => {
-        const its = scene.tracks[id];
-        if (!its) return null;
-        return slot.page === 'xlv' ? its.xlv : its[slot.page][slot.index];
-      });
+      const values = data.scenes.map((_, scene) => lockAt(data, scene, id, slot.page, slot.index));
       // A row nobody reaches for is not an assignment, and sixteen dashes say nothing
       if (!includeUnheld && values.every(value => value === null)) continue;
       rows.push({

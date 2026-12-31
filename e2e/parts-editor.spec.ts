@@ -40,6 +40,8 @@ interface MockOptions {
   lfoModesMissing?: boolean
   /** T1's LFO step modes in the saved copy read_part_copies reports. As the edited copy by default. */
   savedLfoModes?: number[]
+  /** XDIR AB is MAX in scene 4, and nothing else there. The saved copy has CD at MIN instead. */
+  xdir?: boolean
   /** What the save and open dialogs answer: a path, or null for Cancel. */
   dialogPath?: string | null
   /** What read_text_file reads. */
@@ -59,10 +61,11 @@ async function setupTauriMocks(page: Page, options?: MockOptions) {
     lfoDesign: options?.lfoDesign ?? Array(16).fill(0),
     lfoModesMissing: options?.lfoModesMissing ?? false,
     savedLfoModes: options?.savedLfoModes ?? null,
+    xdir: options?.xdir ?? false,
     dialogPath: options?.dialogPath ?? null,
     importText: options?.importText ?? '',
   }
-  await page.addInitScript((opts: { partsEditedBitmask: number; partsSavedState: number[]; fx1Type: number; loadedFlexSlots: number; t1FlexSlot: number | null; sceneMutes: [boolean, boolean]; preloadScenes: boolean | 'fail'; copiesIdentical: boolean; lfoDesign: number[]; lfoModesMissing: boolean; savedLfoModes: number[] | null; dialogPath: string | null; importText: string }) => {
+  await page.addInitScript((opts: { partsEditedBitmask: number; partsSavedState: number[]; fx1Type: number; loadedFlexSlots: number; t1FlexSlot: number | null; sceneMutes: [boolean, boolean]; preloadScenes: boolean | 'fail'; copiesIdentical: boolean; lfoDesign: number[]; lfoModesMissing: boolean; savedLfoModes: number[] | null; xdir: boolean; dialogPath: string | null; importText: string }) => {
     const makeMachine = (trackId: number) => ({
       track_id: trackId,
       machine_type: 'Flex',
@@ -171,8 +174,8 @@ async function setupTauriMocks(page: Page, options?: MockOptions) {
                 + [t.machine, t.lfo, t.amp, t.fx1, t.fx2]
                   .reduce((m, page) => m + (page as (number | null)[]).filter(v => v !== null).length, 0)
                 + (t.xlv === null ? 0 : 1), 0)
-              // Scene 4 holds an XDIR AB and nothing else, 255 being no lock
-              return { scene_id: sceneId, tracks, locked_count, xdir: [sceneId === 3 ? 127 : 255, 255] }
+              const xdir: (number | null)[] = [opts.xdir && sceneId === 3 ? 127 : null, null]
+              return { scene_id: sceneId, tracks, locked_count: locked_count + (xdir[0] === null ? 0 : 1), xdir }
             }),
             scene_a: 0,
             scene_b: 8,
@@ -305,6 +308,7 @@ async function setupTauriMocks(page: Page, options?: MockOptions) {
             ;(savedScenes.scenes[0].tracks[0].amp as (number | null)[])[3] = 90
             ;(savedScenes.scenes[0].tracks[0].lfo as (number | null)[])[0] = 10
             savedScenes.scene_a = 4
+            if (opts.xdir) savedScenes.scenes[3].xdir = [null, 0]
             const edited = { part: makePart(partId), scenes: makeScenes() }
             for (const path of reverted) {
               const keys = path.split('/').slice(1)
@@ -2993,36 +2997,6 @@ test.describe('Scenes', () => {
       await expect(page.locator('.scene-detail-sub')).toHaveText('Nothing held')
     })
 
-    // The XDIR locks are not shown yet, but the device takes them out with the rest
-    test('empties the XDIR locks too, even with an edit right after', async ({ page }) => {
-      await page.locator('.scene-card').nth(3).click()
-      await page.locator('.scene-show-all').click()
-      const last = await saved(page, async () => {
-        await page.locator('.scene-action', { hasText: 'Clear' }).click()
-        await expect(page.locator('.scene-action', { hasText: 'Clear' })).toBeDisabled()
-        await page.locator('.scene-track').first().locator('.scene-add').first().click()
-      })
-      expect(last.sceneId).toBe(3)
-      expect(last.xdir).toEqual([255, 255])
-    })
-
-    test('keeps the XDIR locks through a value edit, and pastes them with the scene', async ({ page }) => {
-      await page.locator('.scene-card').nth(3).click()
-      await page.getByRole('button', { name: 'Copy', exact: true }).click()
-      await page.locator('.scene-show-all').click()
-      const added = await saved(page, async () => {
-        await page.locator('.scene-track').first().locator('.scene-add').first().click()
-      })
-      expect(added.xdir).toEqual([127, 255])
-
-      await page.locator('.scene-card').nth(4).click()
-      const pasted = await saved(page, async () => {
-        await page.locator('.scene-action', { hasText: 'Paste' }).click()
-      })
-      expect(pasted.sceneId).toBe(4)
-      expect(pasted.xdir).toEqual([127, 255])
-    })
-
     test('cannot empty a scene that is already empty', async ({ page }) => {
       await page.locator('.scene-card').nth(4).click()
       await expect(page.locator('.scene-action', { hasText: 'Clear' })).toBeDisabled()
@@ -3729,7 +3703,8 @@ test.describe('Scenes', () => {
       await page.locator('.scene-card').nth(5).click()
       // Only tracks holding something are listed, so the rest need showing first
       await page.locator('.scene-show-all').click()
-      await expect(page.locator('.scene-track')).toHaveCount(8)
+      // The eight tracks, and the MIXER with the XDIR of the inputs
+      await expect(page.locator('.scene-track')).toHaveCount(9)
       await expect(paste(page, 0)).toBeEnabled()
       // Position four of the SRC page is a different parameter on another machine,
       // so the same bytes are not offered to a different track
@@ -5384,6 +5359,321 @@ test.describe('Parts Editor - Reload value from Part and pin', () => {
     await page.locator('.param-item').first().click({ button: 'right' })
     await expect(page.getByRole('menu')).toHaveCount(0)
     expect(await getInvokeCalls(page, 'set_part_locks')).toHaveLength(0)
+  })
+})
+
+/** XDIR AB and CD belong to the inputs, so to the scene and to no track. */
+test.describe('Scenes - XDIR of the inputs', () => {
+  const AB = '/scenes/scenes/3/xdir/0'
+  const mixer = (page: Page) =>
+    page.locator('.scene-track', { has: page.locator('.track-badge.mixer') })
+  const row = (page: Page, label: string) => mixer(page).locator('tr', { hasText: label })
+  const lastSave = async (page: Page, act: () => Promise<void>) => {
+    const before = (await getInvokeCalls(page, 'save_scene')).length
+    await act()
+    await expect
+      .poll(async () => (await getInvokeCalls(page, 'save_scene')).length)
+      .toBeGreaterThan(before)
+    const calls = await getInvokeCalls(page, 'save_scene')
+    return calls[calls.length - 1].args
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await setupTauriMocks(page, { xdir: true, partsEditedBitmask: 1, partsSavedState: [1, 0, 0, 0] })
+    await page.goto('/#/project?path=%2Fmock%2FTESTPROJECT&name=TESTPROJECT')
+    await page.getByRole('button', { name: 'Scenes', exact: true }).click()
+    await expect(page.locator('.scenes-grid')).toBeVisible()
+    await page.locator('.mode-toggle').click()
+    await page.locator('.scene-card').nth(3).click()
+  })
+
+  test('a scene that holds only XDIR is not empty, and shows it on a MIXER card', async ({ page }) => {
+    await expect(page.locator('.scene-card').nth(3).locator('.scene-count')).toHaveText('1')
+    await expect(page.locator('.scene-card').nth(3)).not.toHaveClass(/empty/)
+    await expect(page.locator('.scene-detail-sub')).toHaveText('1 parameter')
+    await expect(page.locator('.scene-track')).toHaveCount(1)
+    await expect(mixer(page).locator('.track-badge')).toHaveText('MIXER')
+    await expect(mixer(page).locator('tr')).toHaveCount(1)
+    await expect(row(page, 'XDIR AB')).toHaveAttribute('title', /^XDIR AB - A scene-only level/)
+    // The track buttons work track by track, so this card has none
+    await expect(mixer(page).locator('.scene-track-actions')).toHaveCount(0)
+  })
+
+  test('has no card in a scene that holds none, until everything is shown', async ({ page }) => {
+    await page.locator('.scene-card').nth(0).click()
+    await expect(mixer(page)).toHaveCount(0)
+    await page.locator('.scene-show-all').click()
+    await expect(page.locator('.scene-track')).toHaveCount(9)
+    await expect(page.locator('.scene-track').last().locator('tr')).toHaveText([/XDIR AB/, /XDIR CD/])
+  })
+
+  test('adds one, then takes the other out, and leaves the tracks alone', async ({ page }) => {
+    await page.locator('.scene-show-all').click()
+    const added = await lastSave(page, () => row(page, 'XDIR CD').locator('.scene-add').click())
+    expect(added.sceneId).toBe(3)
+    expect(added.xdir).toEqual([127, 0])
+    await expect(page.locator('.scene-card').nth(3).locator('.scene-count')).toHaveText('2')
+
+    const removed = await lastSave(page, () => row(page, 'XDIR AB').locator('.scene-clear-one').click())
+    expect(removed.xdir).toEqual([null, 0])
+    expect(removed.tracks).toHaveLength(8)
+    expect(removed.tracks[0].xlv).toBeNull()
+  })
+
+  test('a value edit of a track keeps it, and Copy and Paste take it along', async ({ page }) => {
+    await page.getByRole('button', { name: 'Copy', exact: true }).click()
+    await page.locator('.scene-show-all').click()
+    const edited = await lastSave(page, () =>
+      page.locator('.scene-track').first().locator('.scene-add').first().click())
+    expect(edited.xdir).toEqual([127, null])
+
+    await page.locator('.scene-card').nth(4).click()
+    const pasted = await lastSave(page, () => page.locator('.scene-action', { hasText: 'Paste' }).click())
+    expect(pasted.sceneId).toBe(4)
+    expect(pasted.xdir).toEqual([127, null])
+  })
+
+  test('Clear takes it out, even with an edit right after', async ({ page }) => {
+    await page.locator('.scene-show-all').click()
+    const last = await lastSave(page, async () => {
+      await page.locator('.scene-action', { hasText: 'Clear' }).click()
+      await expect(page.locator('.scene-action', { hasText: 'Clear' })).toBeDisabled()
+      await page.locator('.scene-track').first().locator('.scene-add').first().click()
+    })
+    expect(last.sceneId).toBe(3)
+    expect(last.xdir).toEqual([null, null])
+  })
+
+  test('Randomize never touches it', async ({ page }) => {
+    // Nothing but XDIR here, so there is nothing to reroll
+    await expect(page.getByRole('button', { name: 'Randomize', exact: true })).toBeDisabled()
+    await page.locator('.scene-split').hover()
+    await page.getByRole('button', { name: 'Randomize with bounds' }).click()
+    await expect(page.getByRole('dialog').getByText('XDIR')).toHaveCount(0)
+    await expect(page.getByRole('dialog').getByText('nothing to reroll')).toBeVisible()
+  })
+
+  test('the Matrix lists it after the tracks and edits it in place', async ({ page }) => {
+    await page.locator('.scene-view-tab', { hasText: 'Matrix' }).click()
+    const last = page.locator('.scene-matrix-table tbody tr').last()
+    await expect(last.locator('.scene-row-page')).toHaveText('MIXER')
+    await expect(last.locator('.scene-row-label')).toHaveText('XDIR AB')
+    await expect(last.locator('.track-badge')).toHaveCount(0)
+    const saved = await lastSave(page, () =>
+      last.locator('.scene-matrix-cell').nth(5).locator('.scene-add').click())
+    expect(saved.sceneId).toBe(5)
+    expect(saved.xdir).toEqual([0, null])
+  })
+
+  test('Compare gives it a card of its own, without the track arrows', async ({ page }) => {
+    await page.locator('.scene-view-tab', { hasText: 'Compare' }).click()
+    await page.locator('.scene-compare-pick').last().selectOption({ value: '3' })
+    await expect(mixer(page).locator('.scene-row-label')).toHaveText('XDIR AB')
+    await expect(mixer(page).locator('.scene-track-count')).toHaveText('1')
+    await expect(mixer(page).locator('.scene-track-actions')).toHaveCount(0)
+    await expect(page.locator('.scene-track').first().locator('.scene-track-actions')).toHaveCount(1)
+  })
+
+  test('is marked against the saved copy, pinned, and listed in the diffs', async ({ page }) => {
+    const field = page.locator(`[data-lock-path="${AB}"]`)
+    await expect(field.locator('.param-changed')).toHaveAttribute('title', /Saved: not held/)
+    await field.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Pin value - Exclude it from Part reload' }).click()
+    expect((await getInvokeCalls(page, 'set_part_locks'))[0].args.add).toEqual([AB])
+    await expect(field).toHaveAttribute('data-locked', '')
+
+    await page.getByRole('button', { name: 'See diffs' }).click()
+    const rows = page.getByRole('dialog').getByRole('row').filter({ hasText: 'Scene 4 MIXER' })
+    await expect(rows).toHaveCount(2)
+    await expect(rows.nth(0)).toContainText('XDIR AB')
+    await expect(rows.nth(0).locator('.part-changes-saved')).toHaveText('-')
+    await expect(rows.nth(0).locator('.part-changes-current')).toHaveText('MAX')
+    await expect(rows.nth(1).locator('.part-changes-saved')).toHaveText('MIN')
+  })
+
+  test('Go to param on its row opens the scene that holds it', async ({ page }) => {
+    await page.locator('.scene-card').nth(0).click()
+    await page.getByRole('button', { name: 'See diffs' }).click()
+    await page.getByRole('dialog').getByRole('row').filter({ hasText: 'XDIR AB' }).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Go to param' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.locator('.scene-detail-title')).toHaveText(/Scene 4/i)
+    await expect(row(page, 'XDIR AB')).toBeVisible()
+  })
+
+  test('View mode shows it and nothing to change it with', async ({ page }) => {
+    await page.locator('.mode-toggle').click()
+    await expect(row(page, 'XDIR AB').locator('input.scene-value')).toHaveValue('MAX')
+    await expect(row(page, 'XDIR AB').locator('input.scene-value')).toHaveAttribute('readonly', '')
+    await expect(row(page, 'XDIR AB').locator('.scene-clear-one')).toHaveCount(0)
+    await page.locator('.scene-show-all').click()
+    await expect(row(page, 'XDIR CD').locator('.scene-add')).toBeDisabled()
+  })
+
+  test('the wheel goes between MIN and MAX, with nothing between', async ({ page }) => {
+    const value = row(page, 'XDIR AB').locator('input.scene-value')
+    await value.hover()
+    const saved = await lastSave(page, () => page.mouse.wheel(0, 120))
+    expect(saved.xdir).toEqual([0, null])
+    await expect(value).toHaveValue('MIN')
+    // Already at the bottom
+    await page.mouse.wheel(0, 120)
+    await expect(value).toHaveValue('MIN')
+    await page.mouse.wheel(0, -120)
+    await expect(value).toHaveValue('MAX')
+  })
+
+  test('typing MIN over MAX changes it', async ({ page }) => {
+    const saved = await lastSave(page, () =>
+      row(page, 'XDIR AB').locator('input.scene-value').fill('MIN'))
+    expect(saved.xdir).toEqual([0, null])
+  })
+
+  test('Show all params off again hides the one not held', async ({ page }) => {
+    await page.locator('.scene-show-all').click()
+    await expect(mixer(page).locator('tr')).toHaveCount(2)
+    await expect(mixer(page).locator('.scene-track-count')).toHaveText('1')
+    await page.locator('.scene-show-all').click()
+    await expect(mixer(page).locator('tr')).toHaveCount(1)
+  })
+
+  test('the crossfader does not call such a scene empty', async ({ page }) => {
+    const names = page.locator('.crossfader-end-picker select').first().locator('option')
+    await expect(names.nth(3)).toHaveText('4')
+    await expect(names.nth(4)).toHaveText('5 (empty)')
+    await lastSave(page, () => row(page, 'XDIR AB').locator('.scene-clear-one').click())
+    await expect(names.nth(3)).toHaveText('4 (empty)')
+  })
+
+  test('Swap and Copy A to B take it to the other end', async ({ page }) => {
+    // The ends are scenes 1 and 9: scene 4 takes the place of the first
+    await page.locator('.crossfader-end-picker select').first().selectOption('3')
+    const copied = await lastSave(page, () =>
+      page.locator('.scene-action', { hasText: 'Copy A to B' }).click())
+    expect(copied.sceneId).toBe(8)
+    expect(copied.xdir).toEqual([127, null])
+
+    // Out of scene 4, so that the ends differ again
+    await page.locator('.scene-card').nth(3).click()
+    await lastSave(page, () => row(page, 'XDIR AB').locator('.scene-clear-one').click())
+    const before = (await getInvokeCalls(page, 'save_scene')).length
+    await page.locator('.scene-action', { hasText: 'Swap A/B' }).click()
+    await expect
+      .poll(async () => (await getInvokeCalls(page, 'save_scene')).length)
+      .toBe(before + 2)
+    const written = (await getInvokeCalls(page, 'save_scene')).slice(-2)
+    expect(Object.fromEntries(written.map(c => [c.args.sceneId, c.args.xdir])))
+      .toEqual({ 3: [127, null], 8: [null, null] })
+  })
+
+  test('pasting one track leaves the XDIR of the scene it lands in', async ({ page }) => {
+    await page.locator('.scene-card').nth(0).click()
+    await page.getByRole('button', { name: 'Copy track 1', exact: true }).click()
+    await page.locator('.scene-card').nth(3).click()
+    await page.locator('.scene-show-all').click()
+    const pasted = await lastSave(page, () =>
+      page.getByRole('button', { name: 'Paste track 1', exact: true }).click())
+    expect(pasted.sceneId).toBe(3)
+    expect(pasted.tracks[0].amp[3]).toBe(100)
+    expect(pasted.xdir).toEqual([127, null])
+  })
+
+  test('the arrows of Compare leave it too', async ({ page }) => {
+    await page.locator('.scene-view-tab', { hasText: 'Compare' }).click()
+    await page.locator('.scene-compare-pick').last().selectOption({ value: '3' })
+    const pasted = await lastSave(page, () =>
+      page.getByRole('button', { name: 'Copy track 1 rightwards' }).click())
+    expect(pasted.sceneId).toBe(3)
+    expect(pasted.tracks[0].amp[3]).toBe(100)
+    expect(pasted.xdir).toEqual([127, null])
+  })
+
+  test('Compare edits the side it is clicked on', async ({ page }) => {
+    await page.locator('.scene-view-tab', { hasText: 'Compare' }).click()
+    await page.locator('.scene-compare-pick').last().selectOption({ value: '3' })
+    const added = await lastSave(page, () => mixer(page).locator('.scene-add').click())
+    expect(added.sceneId).toBe(0)
+    expect(added.xdir).toEqual([0, null])
+    // Everything on request: CD as well, held by neither
+    await page.locator('.scene-show-all').click()
+    await expect(mixer(page).locator('.scene-row-label')).toHaveText(['XDIR AB', 'XDIR CD'])
+  })
+
+  test('Paste and Clear reach it in every scene picked in the Matrix', async ({ page }) => {
+    await page.getByRole('button', { name: 'Copy', exact: true }).click()
+    await page.locator('.scene-view-tab', { hasText: 'Matrix' }).click()
+    const heads = page.locator('.scene-matrix-head button')
+    await heads.nth(6).click()
+    await heads.nth(7).click({ modifiers: ['Shift'] })
+    const written = async () => Object.fromEntries((await getInvokeCalls(page, 'save_scene'))
+      .map(c => [c.args.sceneId, c.args.xdir]))
+    await page.locator('.scene-action', { hasText: 'Paste' }).click()
+    await expect.poll(written).toEqual({ 6: [127, null], 7: [127, null] })
+
+    await page.locator('.scene-action', { hasText: 'Clear' }).click()
+    await expect.poll(written).toEqual({ 6: [null, null], 7: [null, null] })
+  })
+
+  test('taken out of the last scene that holds it, its Matrix row goes', async ({ page }) => {
+    await page.locator('.scene-view-tab', { hasText: 'Matrix' }).click()
+    const labels = page.locator('.scene-matrix-table .scene-row-label')
+    await expect(labels.last()).toHaveText('XDIR AB')
+    const last = page.locator('.scene-matrix-table tbody tr').last()
+    await expect(last).toHaveAttribute('title', /^XDIR AB - /)
+    await last.locator('.scene-matrix-cell').nth(3).hover()
+    const saved = await lastSave(page, () =>
+      page.getByRole('button', { name: 'Take XDIR AB out of scene 4' }).click())
+    expect(saved.xdir).toEqual([null, null])
+    await expect(labels.filter({ hasText: 'XDIR' })).toHaveCount(0)
+
+    await page.locator('.scene-show-all').click()
+    await expect(labels.filter({ hasText: 'XDIR' })).toHaveText(['XDIR AB', 'XDIR CD'])
+  })
+
+  test('a reroll of the tracks sends it back as it was', async ({ page }) => {
+    await page.locator('.scene-card').nth(0).click()
+    await page.locator('.scene-show-all').click()
+    await lastSave(page, () => row(page, 'XDIR CD').locator('.scene-add').click())
+    const rolled = await lastSave(page, () =>
+      page.getByRole('button', { name: 'Randomize', exact: true }).click())
+    expect(rolled.sceneId).toBe(0)
+    expect(rolled.xdir).toEqual([null, 0])
+  })
+
+  test('a reroll of every scene does not write one that holds only XDIR', async ({ page }) => {
+    await page.locator('.scene-split').hover()
+    await page.getByRole('button', { name: 'Randomize with bounds' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: 'Selected Scenes' }).click()
+    await dialog.getByRole('button', { name: 'All', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Randomize', exact: true }).click()
+    await expect
+      .poll(async () => (await getInvokeCalls(page, 'save_scene')).map(c => c.args.sceneId).sort())
+      .toEqual([0, 2, 5])
+  })
+
+  test('Reload value from Part puts back the one the edits took out', async ({ page }) => {
+    await page.locator('.scene-show-all').click()
+    const cd = row(page, 'XDIR CD')
+    await expect(cd.locator('.scene-add')).toHaveClass(/param-changed/)
+    await expect(cd.locator('.scene-add')).toHaveAttribute('title', /Saved: MIN/)
+    await cd.locator('.scene-add').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Reload value from Part (MIN)' }).click()
+    const calls = await getInvokeCalls(page, 'revert_part_values')
+    expect(calls).toHaveLength(1)
+    expect(calls[0].args.paths).toEqual(['/scenes/scenes/3/xdir/1'])
+  })
+
+  test('a pinned one can be unpinned', async ({ page }) => {
+    const field = page.locator(`[data-lock-path="${AB}"]`)
+    await field.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Pin value - Exclude it from Part reload' }).click()
+    await expect(field).toHaveAttribute('data-locked', '')
+    await field.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Unpin value - Include it in Part reload' }).click()
+    await expect(field).not.toHaveAttribute('data-locked', '')
+    const calls = await getInvokeCalls(page, 'set_part_locks')
+    expect(calls[1].args).toMatchObject({ add: [], remove: [AB] })
   })
 })
 

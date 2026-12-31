@@ -255,7 +255,7 @@ fn save_scene_impl(
     part_id: u8,
     scene_id: u8,
     tracks: Vec<SceneTrackLocks>,
-    xdir: Option<[u8; 2]>,
+    xdir: Option<[Option<u8>; 2]>,
 ) -> Result<(), String> {
     let _files = slot_files_lock();
     make_bank_undoable(path, bank_id, &format!("Change scene {}", scene_id + 1))?;
@@ -457,7 +457,7 @@ async fn save_scene(
     part_id: u8,
     scene_id: u8,
     tracks: Vec<SceneTrackLocks>,
-    xdir: Option<[u8; 2]>,
+    xdir: Option<[Option<u8>; 2]>,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         save_scene_impl(&path, &bank_id, part_id, scene_id, tracks, xdir)
@@ -4090,6 +4090,28 @@ mod tests {
             let back = project_reader::read_scenes(&project.path, "A", 0).unwrap();
             assert_eq!(back.scenes[0].tracks[0].amp[3], None, "and was taken back");
             assert_eq!(project.read("bank01.work"), before, "byte for byte");
+        }
+
+        /// The same for XDIR, which is stored apart from the tracks.
+        #[test]
+        fn test_an_xdir_edit_is_undone_and_redone() {
+            let project = Project::new();
+            let before = project.read("bank01.work");
+            let xdir_of = || {
+                project_reader::read_scenes(&project.path, "A", 0)
+                    .unwrap()
+                    .scenes[0]
+                    .xdir
+            };
+            let xdir = [Some(127), Some(0)];
+            save_scene_impl(&project.path, "A", 0, 0, vec![], Some(xdir)).unwrap();
+            assert_eq!(xdir_of(), xdir);
+
+            write_history::undo(&project.path).unwrap();
+            assert_eq!(xdir_of(), [None, None]);
+            assert_eq!(project.read("bank01.work"), before, "byte for byte");
+            write_history::redo(&project.path).unwrap();
+            assert_eq!(xdir_of(), xdir);
         }
 
         #[test]

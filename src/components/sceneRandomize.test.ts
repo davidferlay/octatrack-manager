@@ -134,7 +134,7 @@ const per = (filled: Record<number, number>): (number | null)[] =>
   Array.from({ length: 16 }, (_, i) => (i in filled ? filled[i] : null))
 
 function scene(id: number, tracks: SceneTrackLocks[]): SceneData {
-  return { scene_id: id, tracks, locked_count: 0 }
+  return { scene_id: id, tracks, locked_count: 0, xdir: [null, null] }
 }
 
 describe('rerolling a scene', () => {

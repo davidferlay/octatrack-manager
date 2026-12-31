@@ -379,6 +379,7 @@
 | CSC-5 | Copy Scenes | Unloaded banks refused | Look at the source Bank row on a project with only a few banks | The banks that do not exist are greyed out and cannot be picked |
 | CSC-6 | Copy Scenes | One scene copied | Copy Part 1 scene 1 onto Part 2 scene 5, then open Part 2 scene 5 on the Scenes grid | It holds the same locks and the same track levels as the source |
 | CSC-7 | Copy Scenes | The scene's own level travels | Copy a scene whose XLV differs from the destination's | The destination scene's XLV is the source's |
+| CSC-7b | Copy Scenes | The XDIR of the inputs travels | Copy a scene that holds XDIR AB and XDIR CD onto a scene that holds none, then copy an empty scene over it | The destination first holds the same XDIR AB and XDIR CD, then none. On the device, Reload Part keeps the copied state |
 | CSC-8 | Copy Scenes | The destination Part is otherwise untouched | Copy a scene into a Part with its own machines and FX | The Part keeps its machines, FX, LFOs and amp settings; only the chosen scene changed |
 | CSC-9 | Copy Scenes | Crossfader ends stay put | Copy a scene into a Part whose fader ends differ from the source's | Which two scenes the fader sits between is unchanged in the destination Part |
 | CSC-11 | Copy Scenes | Several scenes copy pairwise | Ctrl-click scenes 1, 2 and 3 as the source, then click destination scene 9 | The destination selects 9, 10 and 11, and a line underneath reads "1, 2, 3 to 9, 10, 11" |

@@ -2872,12 +2872,12 @@ pub struct SceneTrackLocks {
 pub struct SceneData {
     pub scene_id: u8,
     pub tracks: Vec<SceneTrackLocks>,
-    /// How many positions this scene locks, across every track and page. A scene that
+    /// How many positions this scene locks, across every track and page, XDIR included. A scene that
     /// locks nothing is one the device shows as empty.
     pub locked_count: usize,
-    /// XDIR AB and XDIR CD, the DIR levels of the inputs under the crossfader: 0 is MIN, 127
-    /// MAX, 255 not held. The editor does not show them yet, it only carries them.
-    pub xdir: [u8; 2],
+    /// XDIR AB and XDIR CD, the DIR levels of the inputs under the crossfader. They belong to
+    /// the scene and to no track.
+    pub xdir: [Option<u8>; 2],
 }
 
 /// A Part's scenes, with what is needed to name their positions.
@@ -3090,6 +3090,8 @@ pub(crate) fn scenes_for_part(
                 })
                 .collect();
 
+            let [cd, ab] = xlvs.unknown.map(scene_lock);
+            let xdir = [ab, cd];
             let locked_count = tracks
                 .iter()
                 .map(|t| {
@@ -3099,13 +3101,14 @@ pub(crate) fn scenes_for_part(
                         .sum::<usize>()
                         + usize::from(t.xlv.is_some())
                 })
-                .sum();
+                .sum::<usize>()
+                + xdir.iter().flatten().count();
 
             SceneData {
                 scene_id: scene_id as u8,
                 tracks,
                 locked_count,
-                xdir: xlvs.unknown,
+                xdir,
             }
         })
         .collect();
@@ -3267,6 +3270,15 @@ fn write_scene_track(
     Ok(())
 }
 
+/// Writes a scene's XDIR AB and CD, the two bytes after its eight XLV. CD comes first there.
+fn write_scene_xdir(
+    part: &mut ot_tools_io::parts::Part,
+    scene_id: usize,
+    [ab, cd]: [Option<u8>; 2],
+) {
+    part.scene_xlvs[scene_id].unknown = [cd, ab].map(|v| v.unwrap_or(SCENE_UNASSIGNED));
+}
+
 /// Writes all sixteen scenes, and the two the crossfader morphs between, into a Part.
 ///
 /// The counterpart of `scenes_for_part`: what it reads, this puts back.
@@ -3284,7 +3296,7 @@ pub(crate) fn write_scenes(
         for track in &scene.tracks {
             write_scene_track(part, scene.scene_id as usize, track)?;
         }
-        part.scene_xlvs[scene.scene_id as usize].unknown = scene.xdir;
+        write_scene_xdir(part, scene.scene_id as usize, scene.xdir);
     }
     part.active_scenes.scene_a = scenes.scene_a;
     part.active_scenes.scene_b = scenes.scene_b;
@@ -3321,7 +3333,7 @@ pub fn save_scene(
     part_id: u8,
     scene_id: u8,
     tracks: Vec<SceneTrackLocks>,
-    xdir: Option<[u8; 2]>,
+    xdir: Option<[Option<u8>; 2]>,
 ) -> Result<(), String> {
     if part_id >= 4 {
         return Err(format!("Invalid part: {}", part_id));
@@ -3339,7 +3351,7 @@ pub fn save_scene(
         write_scene_track(part, scene_id as usize, incoming)?;
     }
     if let Some(xdir) = xdir {
-        part.scene_xlvs[scene_id as usize].unknown = xdir;
+        write_scene_xdir(part, scene_id as usize, xdir);
     }
     mark_part_edited(&mut bank, part_id);
 
@@ -21664,6 +21676,21 @@ pub(crate) mod tests {
             }
         }
 
+        /// Reload value and pins go through here: the two XDIR are not swapped on the way.
+        #[test]
+        fn write_scenes_puts_the_xdir_back_where_it_was() {
+            let bank = BankFile::default();
+            let mut part = bank.parts.unsaved.0[0];
+            part.scene_xlvs[3].unknown = [0, 127];
+            part.scene_xlvs[15].unknown = [255, 0];
+            let scenes = scenes_for_part(&bank, &part, (false, false));
+            assert_eq!(scenes.scenes[3].xdir, [Some(127), Some(0)]);
+            assert_eq!(scenes.scenes[15].xdir, [Some(0), None]);
+            let mut target = bank.parts.unsaved.0[1];
+            write_scenes(&mut target, &scenes).unwrap();
+            assert_eq!(target.scene_xlvs, part.scene_xlvs);
+        }
+
         /// The Sample Slot a track plays and the Track/Cue levels are per Part, so
         /// editing them has to survive a save/reload the same way the AMP page does.
         #[test]
@@ -22419,6 +22446,42 @@ pub(crate) mod tests {
                 );
             }
 
+            /// XDIR is stored apart from the locks as well, and an empty scene has to take
+            /// the destination's away.
+            #[test]
+            fn test_the_xdir_of_the_inputs_travels_with_the_scene() {
+                let project = TestProject::new();
+                let xdir_of = |part: u8, scene: usize| {
+                    read_scenes(&project.path, "A", part).unwrap().scenes[scene].xdir
+                };
+                let copy = |from: u8, to: u8| {
+                    copy_scenes(
+                        &project.path,
+                        0,
+                        0,
+                        vec![from],
+                        &project.path,
+                        0,
+                        vec![1],
+                        vec![to],
+                    )
+                    .unwrap()
+                };
+                let xdir = [Some(127), Some(0)];
+                save_scene(&project.path, "A", 0, 0, vec![], Some(xdir)).unwrap();
+
+                copy(0, 4);
+                assert_eq!(xdir_of(1, 4), xdir);
+                assert_eq!(xdir_of(1, 5), [None, None], "only the scene asked for");
+                let bank_path = Path::new(&project.path).join("bank01.work");
+                let bank = BankFile::from_data_file(&bank_path).unwrap();
+                let saved = bank.parts.saved.0[1].scene_xlvs[4].unknown;
+                assert_eq!(saved, [0, 127], "Reload Part on the device keeps it");
+
+                copy(1, 4);
+                assert_eq!(xdir_of(1, 4), [None, None]);
+            }
+
             #[test]
             fn test_the_part_keeps_what_it_sounds_like() {
                 let project = TestProject::new();
@@ -22757,31 +22820,75 @@ pub(crate) mod tests {
             assert_eq!(after.scenes[9].locked_count, after.scenes[0].locked_count);
         }
 
-        /// XDIR AB and CD of a scene, set in the MIXER with the scene key held, sit after its
-        /// eight XLV. A value edit leaves them, Clear scene takes them out as on the device.
+        /// XDIR of a scene, set in the MIXER with the scene key held, sits after its eight XLV,
+        /// CD before AB (each knob turned on the OS, 2026-12-31). A value edit leaves it, Clear
+        /// scene takes it out as on the device.
         #[test]
         fn test_save_scene_keeps_or_takes_the_xdir_locks() {
             let project = TestProject::new();
             assert_eq!(
                 read_scenes(&project.path, "A", 0).unwrap().scenes[5].xdir,
-                [255, 255],
+                [None, None],
                 "255 is no lock"
             );
             let bank_path = Path::new(&project.path).join("bank01.work");
             let mut bank = BankFile::from_data_file(&bank_path).unwrap();
-            bank.parts.unsaved.0[0].scene_xlvs[5].unknown = [127, 0];
+            bank.parts.unsaved.0[0].scene_xlvs[5].unknown = [0, 127];
             bank.to_data_file(&bank_path).unwrap();
-            let xdir = || read_scenes(&project.path, "A", 0).unwrap().scenes[5].xdir;
-            assert_eq!(xdir(), [127, 0]);
+            let scene = || read_scenes(&project.path, "A", 0).unwrap().scenes[5].clone();
+            assert_eq!(scene().xdir, [Some(127), Some(0)], "AB is the last byte");
+            assert_eq!(scene().locked_count, 2, "they count as any lock does");
 
             let mut tracks = scene_tracks(&project.path, 5);
             tracks[0].amp[0] = Some(10);
             save_scene(&project.path, "A", 0, 5, tracks, None).unwrap();
-            assert_eq!(xdir(), [127, 0], "a value edit");
+            assert_eq!(scene().xdir, [Some(127), Some(0)], "a value edit");
+            assert_eq!(scene().locked_count, 3);
 
             let empty = scene_tracks(&project.path, 11);
-            save_scene(&project.path, "A", 0, 5, empty, Some([255, 255])).unwrap();
-            assert_eq!(xdir(), [255, 255]);
+            save_scene(&project.path, "A", 0, 5, empty, Some([None, None])).unwrap();
+            assert_eq!(scene().xdir, [None, None]);
+            assert_eq!(scene().locked_count, 0);
+        }
+
+        /// Where the two sit in the file itself, past our own reader: right after the XLV
+        /// of track 8, CD then AB.
+        #[test]
+        fn test_save_scene_writes_each_xdir_to_its_own_byte_of_the_bank() {
+            let written = |edit: &dyn Fn(&mut Vec<SceneTrackLocks>), xdir| {
+                let project = TestProject::new();
+                let path = Path::new(&project.path).join("bank01.work");
+                // Once with nothing changed, so that only the lock differs below
+                let mut tracks = scene_tracks(&project.path, 5);
+                save_scene(&project.path, "A", 2, 5, tracks.clone(), None).unwrap();
+                let before = std::fs::read(&path).unwrap();
+                edit(&mut tracks);
+                save_scene(&project.path, "A", 2, 5, tracks, Some(xdir)).unwrap();
+                let after = std::fs::read(&path).unwrap();
+                assert_eq!(before.len(), after.len());
+                // The last two bytes are the checksum
+                let changed: Vec<usize> = (0..before.len() - 2)
+                    .filter(|&i| before[i] != after[i])
+                    .collect();
+                assert_eq!(changed.len(), 1, "one lock is one byte");
+                assert_eq!((before[changed[0]], after[changed[0]]), (255, 127));
+                changed[0]
+            };
+            let xlv_t8 = written(&|tracks| tracks[7].xlv = Some(127), [None, None]);
+            let cd = written(&|_| {}, [None, Some(127)]);
+            let ab = written(&|_| {}, [Some(127), None]);
+            assert_eq!((cd, ab), (xlv_t8 + 1, xlv_t8 + 2));
+        }
+
+        /// What the Scenes tab is sent and sends back: null where the scene holds none.
+        #[test]
+        fn test_the_xdir_of_a_scene_is_null_when_not_held() {
+            let project = TestProject::new();
+            save_scene(&project.path, "A", 0, 5, vec![], Some([None, Some(0)])).unwrap();
+            let scenes = read_scenes(&project.path, "A", 0).unwrap().scenes;
+            let sent = |i: usize| serde_json::to_value(&scenes[i]).unwrap()["xdir"].clone();
+            assert_eq!(sent(5), serde_json::json!([null, 0]));
+            assert_eq!(sent(6), serde_json::json!([null, null]));
         }
 
         #[test]
@@ -29858,7 +29965,8 @@ pub(crate) mod tests {
 
         /// Another sample on a filled slot: gain, loop mode, timestretch and trig quantization
         /// are the slot's, but the tempo, the loop point and the slices were the old sample's. The
-        /// device resets them (OS 1.40C on octemu); kept, a 0.68 s sample lasted 1.71 s.
+        /// device resets them (OS 1.40C on octemu); kept, a 0.68 s sample lasted 1.71 s. It does
+        /// so for the file the slot already holds too.
         #[test]
         fn test_assign_over_a_sample_takes_the_tempo_and_markers_of_the_new_one() {
             let dir = slot_with_settings();
@@ -29875,6 +29983,11 @@ pub(crate) mod tests {
                 .unwrap();
                 sample_block(dir.path(), "STATIC", 4)
             };
+
+            let block = put("old.wav");
+            assert!(block.contains("TRIM_BARSx100=200\r"), "{block}");
+            assert_keeps_its_attributes(&block);
+            assert_eq!(static_markers(dir.path(), 4), whole(176_400));
 
             let block = put("loop.wav");
             assert!(block.contains("TRIM_BARSx100=100\r"), "{block}");

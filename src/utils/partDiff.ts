@@ -8,7 +8,9 @@
  */
 
 import type { PartData } from '../context/ProjectsContext';
-import { slotsForTrack, type PageKey, type ScenesResponse, type Slot } from '../components/sceneModel';
+import {
+  slotsForTrack, mixerSlots, MIXER_TRACK, type LockPage, type ScenesResponse, type Slot,
+} from '../components/sceneModel';
 import {
   FieldSpec, fieldSpec, formatSpecValue, machineParamLabels, machineParamFields,
   machineSetupLabels, machineSetupFields, TRACK_LEVEL_SPEC, SCENE_XVOL_SPEC,
@@ -32,7 +34,7 @@ export interface PartCopies {
 }
 
 export interface PartChange {
-  /** T1-T8, M1-M8, or empty for the crossfader. */
+  /** T1-T8, M1-M8, or empty for the crossfader and the inputs' XDIR. */
   track: string;
   page: string;
   param: string;
@@ -342,13 +344,13 @@ function sceneChanges(saved: ScenesResponse, current: ScenesResponse): PartChang
   }
 
   const slots = (scenes: ScenesResponse, sceneId: number, t: number) => new Map(
-    slotsForTrack(
+    (t === MIXER_TRACK ? mixerSlots(scenes.scenes[sceneId].xdir) : slotsForTrack(
       scenes.scenes[sceneId].tracks[t], scenes.machine_types[t], scenes.fx1_types[t], scenes.fx2_types[t],
-    ).map((slot): [string, Slot] => [`${slot.page}:${slot.index}`, slot]),
+    )).map((slot): [string, Slot] => [`${slot.page}:${slot.index}`, slot]),
   );
-  const slotKey = (key: string): [PageKey | 'xlv', number] => {
+  const slotKey = (key: string): [LockPage, number] => {
     const [page, index] = key.split(':');
-    return [page as PageKey | 'xlv', Number(index)];
+    return [page as LockPage, Number(index)];
   };
   const named = (slot: Slot | undefined, sceneId: number, t: number, scenes: ScenesResponse): Named | null => slot
     ? {
@@ -361,7 +363,7 @@ function sceneChanges(saved: ScenesResponse, current: ScenesResponse): PartChang
     : null;
 
   for (let sceneId = 0; sceneId < 16; sceneId++) {
-    for (let t = 0; t < 8; t++) {
+    for (let t = 0; t <= MIXER_TRACK; t++) {
       const before = slots(saved, sceneId, t);
       const after = slots(current, sceneId, t);
       for (const key of new Set([...after.keys(), ...before.keys()])) {
@@ -370,7 +372,7 @@ function sceneChanges(saved: ScenesResponse, current: ScenesResponse): PartChang
         if ((was?.value ?? null) === (now?.value ?? null)) continue;
         const fallback = (now ? named(now, sceneId, t, current) : named(was, sceneId, t, saved))!;
         rows.push(row(
-          `T${t + 1}`,
+          t === MIXER_TRACK ? '' : `T${t + 1}`,
           { name: named(was, sceneId, t, saved), value: was?.value ?? null },
           { name: named(now, sceneId, t, current), value: now?.value ?? null },
           fallback,
@@ -382,7 +384,7 @@ function sceneChanges(saved: ScenesResponse, current: ScenesResponse): PartChang
   return rows;
 }
 
-/** T1-T8, then M1-M8, then the crossfader, which belongs to no track. */
+/** T1-T8, then M1-M8, then the crossfader and XDIR, which belong to no track. */
 export const trackRank = (track: string) =>
   (track ? (track[0] === 'M' ? 8 : 0) + Number(track.slice(1)) : 99);
 

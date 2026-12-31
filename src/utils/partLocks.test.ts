@@ -11,6 +11,8 @@ describe('value keys', () => {
   it('writes a scene value as a JSON pointer', () => {
     expect(scenePath(3, 1, 'xlv', 0)).toBe('/scenes/scenes/3/tracks/1/xlv')
     expect(scenePath(3, 1, 'fx1', 2)).toBe('/scenes/scenes/3/tracks/1/fx1/2')
+    // XDIR belongs to the scene, whatever track the caller's row carries
+    expect(scenePath(3, 8, 'xdir', 1)).toBe('/scenes/scenes/3/xdir/1')
   })
 })
 
@@ -73,6 +75,7 @@ describe('where a value is edited', () => {
   it('a scene lock names its scene and track; a crossfader end only the tab', () => {
     expect(paramLocation('/scenes/scenes/12/tracks/3/fx1/2')).toEqual({ tab: 'scenes', sceneId: 12, track: 3 })
     expect(paramLocation('/scenes/scenes/0/tracks/7/xlv')).toEqual({ tab: 'scenes', sceneId: 0, track: 7 })
+    expect(paramLocation('/scenes/scenes/12/xdir/1')).toEqual({ tab: 'scenes', sceneId: 12 })
     expect(paramLocation('/scenes/scene_b')).toEqual({ tab: 'scenes' })
     expect(paramLocation('/part/nope')).toBeNull()
   })

@@ -16,7 +16,7 @@ bank. A bank whose scenes were built on the device gives the most to look at.
 |---|-----------|------|-------|---------------|
 | SC1 | Grid | Sixteen scenes | Open the Scenes tab | Sixteen cards, numbered 1 to 16 |
 | SC2 | Grid | How much each holds | Look at the cards | Each shows how many parameters it holds; one holding nothing shows a dash and is dimmed |
-| SC3 | Grid | Counts match the device | Compare a scene's count with the same scene on the device | The same parameters are counted - every track, every page, plus the track's XLV |
+| SC3 | Grid | Counts match the device | Compare a scene's count with the same scene on the device | The same parameters are counted - every track, every page, the track's XLV, and the XDIR AB and XDIR CD of the MIXER |
 | SC4 | Grid | Crossfader ends marked | Look for the A and B markers | They sit on the two scenes the crossfader morphs between, matching the fader below |
 | SC5 | Grid | Both ends on one scene | Open a Part whose A and B are the same scene | Both markers are on it, and the fader says moving it changes nothing |
 | SC6 | Select | Choosing a scene | Click a scene card | Its contents are listed below, and the card is marked as the chosen one |
@@ -35,6 +35,9 @@ bank. A bank whose scenes were built on the device gives the most to look at.
 | SC14 | Detail | XVOL has a home here | Lock the AMP page's sixth position in a scene on the device | It is listed as XVOL. This is the only place it appears - the device shows it only while a scene key is held, so the Parts editor offers no knob for it |
 | SC15 | Detail | The track's crossfader level | Lock a track's XLV in a scene | It is listed as XLV, separately from the parameter pages it does not belong to |
 | SC16 | Detail | An empty scene says so | Choose a scene holding nothing | It says nothing is held and explains that the crossfader leaves everything as the Part sets it |
+| SC181 | Detail | The XDIR of the inputs | On the device, open the MIXER, hold a scene key and set XDIR AB to MAX and XDIR CD to MIN, save, then open that scene in the app | A MIXER card follows the tracks, with XDIR AB at MAX and XDIR CD at MIN |
+| SC182 | Detail | A scene that holds only XDIR | Open a scene whose only locks are XDIR | It is not shown as empty: its card counts them, and the MIXER card is the only one listed |
+| SC183 | Detail | XDIR explained | Hover XDIR AB, then XDIR CD | Each says which inputs it acts on and what MIN and MAX mean |
 | SC17 | Detail | Untouched parameters are absent | Compare a scene's list against the device | Only the parameters the scene actually holds are listed - a parameter it leaves alone is not shown at any value |
 
 ## Scenes belong to a Part
@@ -68,6 +71,23 @@ touched.
 | SC33 | Edit | Empty a scene | Press Clear on a scene that holds something | It holds nothing afterwards, and Clear is then disabled |
 | SC179 | Edit | A scene that only locks the crossfader levels | On the device, give a scene XDIR locks (AB or CD) and nothing else, save, then look at Clear in the app; press it | Clear is enabled. Afterwards the scene holds nothing on the device either |
 | SC180 | Edit | Copied scenes take the XDIR locks along | Copy a scene with XDIR locks onto another scene, then edit a value of the first one; open the project on the device | Both scenes hold the same XDIR locks, and the edit left them alone |
+| SC184 | Edit | Put an XDIR in | In Edit mode, turn on "Show all params", go to the MIXER card after T8 and click the dash beside XDIR CD | It joins the scene at MIN, and the count rises by one |
+| SC185 | Edit | Change an XDIR | Type MAX over MIN, or turn the wheel on it | It goes between MIN and MAX, with nothing in between |
+| SC186 | Edit | Take an XDIR out | Click the x beside XDIR AB | It leaves the scene, XDIR CD stays, and the tracks are left alone |
+| SC187 | Edit | The device agrees on XDIR | Set XDIR AB to MAX and leave XDIR CD out, then open the project on the device, open the MIXER and hold that scene's key | XDIR of inputs A/B reads MAX, and the one of inputs C/D is not locked |
+| SC188 | Edit | XDIR in the Matrix | Open the Matrix on a Part where one scene holds an XDIR AB, and click the dash of another scene in that row | The row comes after the tracks, under MIXER. The other scene now holds XDIR AB at MIN |
+| SC189 | Edit | XDIR in Compare | Compare a scene that holds an XDIR with one that does not | A MIXER card shows it beside a dash. It has no arrows to copy a track across |
+| SC190 | Edit | Track copy leaves XDIR alone | Copy a track of a scene with XDIR locks and paste it into another scene | Only the track's locks are pasted. The MIXER card has no copy or paste button |
+| SC191 | Randomize | XDIR is never rerolled | Randomize a scene that holds XDIR and track parameters, then open "Randomize with bounds" on it | XDIR keeps its values and is not in the list of parameters |
+| SC192 | Randomize | Nothing but XDIR | Select a scene that holds only XDIR | Randomize is disabled |
+| SC193 | Saving | XDIR against the saved copy | Change an XDIR of a Part that has a saved copy, open See diffs, then right-click the value and pin it, and Reload the Part | See diffs lists it as "Scene N MIXER", XDIR AB or XDIR CD, with both values. The pinned one keeps its value on Reload, the other goes back |
+| SC194 | Saving | Reload value of an XDIR taken out | Save a Part whose scene holds XDIR CD, take XDIR CD out, turn on "Show all params", then right-click its dash and choose Reload value from Part | XDIR CD is back at its saved value, and XDIR AB is not touched |
+| SC195 | Saving | Go to param on an XDIR | With another scene selected, open See diffs, right-click the XDIR line and choose Go to param | The window closes and the scene that holds the XDIR is selected, with its MIXER card |
+| SC196 | Undo | XDIR comes back | Change an XDIR, press Undo, then Redo | Undo puts the value back as it was, Redo sets it again |
+| SC197 | Edit | XDIR in View mode | Look at the MIXER card in View mode, with "Show all params" on | The values are shown, and can be neither changed, added nor removed |
+| SC198 | Actions | XDIR goes to the other end | With the A end on a scene that holds XDIR AB, press "Copy A to B". Then empty the A scene and press "Swap A/B" | The B scene holds the same XDIR AB. After the swap it is in the A scene and gone from the B one |
+| SC199 | Actions | XDIR in several scenes | Copy a scene that holds XDIR, open the Matrix, pick three scenes with Shift, press Paste, then Clear | All three hold the XDIR, then none does |
+| SC200 | Crossfader | XDIR alone is not empty | Open the A drop-down on a Part where a scene holds only XDIR | That scene is not marked "(empty)" |
 | SC34 | Edit | Nothing else is disturbed | Change one scene, then check the other fifteen and the other Parts on the device | Only the scene that was edited changed |
 | SC35 | Edit | The device agrees | Make an edit, save, then open the project on the device | The scene holds what the app showed, and the crossfader morphs to it |
 | SC36 | Edit | Reload Part still works | Edit a scene in the app, then use Reload Part on the device | The device restores its own backup - the app never wrote to it |

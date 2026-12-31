@@ -12,7 +12,7 @@ The Scenes tab shows the 16 scenes of each Part: which parameters each one holds
 A scene is a set of parameter locks that the crossfader morphs towards. It is not a copy of the whole Part: it records only the parameters assigned to it, and every other parameter carries on from the Part itself.
 
 - Each Part holds its own 16 scenes, so switching Part switches the scenes with it.
-- A scene can hold any parameter of the SRC, AMP, LFO, FX1 and FX2 pages of an audio track, plus two scene-only settings, XLV and XVOL (see [XLV and XVOL](#xlv-and-xvol) below).
+- A scene can hold any parameter of the SRC, AMP, LFO, FX1 and FX2 pages of an audio track, plus three scene-only settings, XLV, XVOL and XDIR (see [XLV, XVOL and XDIR](#xlv-xvol-and-xdir) below).
 - Scenes are an audio-track thing. It does not apply to MIDI tracks.
 
 To move scenes between Parts, banks or across projects, see [Copy Scenes](./copy-scenes.md).
@@ -65,6 +65,7 @@ Displays what the selected scene holds: Only the tracks the scene touches are sh
 - SRC parameters are named after the track's machine
 - FX parameters are named after the effect currently loaded in that slot
 - Values read as the Parts pages show them
+- The XDIR of the inputs belongs to no track, so it has a MIXER card of its own after the tracks
 - Hovering on a parameter displays a field description (same as on Part tab)
 
 ![Scenes - Scene view](/img/screenshots/scenes-view.png)
@@ -133,6 +134,8 @@ In the Scene view, each track card has its own copy and paste buttons in its hea
 
 A track can only be pasted into the same track: the same position is a different parameter on another machine.
 
+The MIXER card has no such buttons. Copy and Paste of the whole scene take XDIR along.
+
 ### Randomize with bounds
 
 The gear beside Randomize opens a window with more control over the reroll.
@@ -141,20 +144,21 @@ The gear beside Randomize opens a window with more control over the reroll.
   - "Window": Updates each value anywhere inside a slice of its own range, for example 50% to 100% for the top half.
   - "Drift": Updates each value around from where it already sits using the percentage set.
 - Scenes: Only impact the scene(s) selected in the grid; or a hand-picked selection.
-- Parameters: Select every parameter the chosen scenes hold, grouped by page and named by track. Untick a parameter to leave it alone, or a page heading to leave the whole page alone.
+- Parameters: Select every parameter the chosen scenes hold, grouped by page and named by track. Untick a parameter to leave it alone, or a page heading to leave the whole page alone. XDIR is never rerolled.
 
 <img src={require('@site/static/img/screenshots/scenes-randomize-bounds.png').default} alt="Randomize with bounds" style={{width: '78%', display: 'block', margin: '0 auto'}} />
 
 Percentages are used rather than values because the parameters have nothing in common: VOL runs 0-127 and an LFO speed -64-63, and "the top quarter" means the same for both. Every value lands on one the Octatrack own encoder can produce.
 
-## XLV and XVOL
+## XLV, XVOL and XDIR
 
-Two settings exist only in scenes:
+Three settings exist only in scenes:
 
 - XLV is a track's crossfader level, applied after its effects.
 - XVOL is the AMP page's sixth position, a volume applied before the effects. The device only shows it while a scene key is held, so the Parts editor has no knob for it and this tab is the only place it appears.
+- XDIR is the level of the inputs heard directly (DIR in the MIXER), one for inputs A/B and one for inputs C/D. On the device it is set in the MIXER while a scene key is held. MIN mutes the inputs, MAX lets them through at the DIR level set in the MIXER.
 
-Both can only be MIN or MAX on the device. No value exists in between.
+All three can only be MIN or MAX on the device. No value exists in between.
 
 ## Saving scenes
 

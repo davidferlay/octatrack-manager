@@ -127,6 +127,21 @@ describe('partChanges', () => {
     ])
   })
 
+  it('lists the XDIR of the inputs, set and taken out, after every track', () => {
+    const saved = copy()
+    const current = copy()
+    saved.scenes.scenes[3].xdir = [null, 0]
+    current.scenes.scenes[3].xdir = [127, null]
+    current.part.amps[7].vol = 70
+    const [, ...rows] = partChanges(saved, current)
+    expect(rows).toMatchObject([
+      { track: '', page: 'Scene 4 MIXER', param: 'XDIR AB', saved: '-', current: 'MAX' },
+      { track: '', page: 'Scene 4 MIXER', param: 'XDIR CD', saved: 'MIN', current: '-' },
+    ])
+    expect(rows.map(r => r.paths)).toEqual([[scenePath(3, 8, 'xdir', 0)], [scenePath(3, 8, 'xdir', 1)]])
+    expect(rows[0].help).toMatch(/^XDIR AB - /)
+  })
+
   it('lists a crossfader end pointed at another scene', () => {
     const saved = copy()
     const current = copy()

@@ -63,6 +63,7 @@ pub fn valid_path(path: &str) -> bool {
         ["scenes", "scenes", scene, "tracks", track, page, pos] => {
             index(scene, 16) && index(track, 8) && SCENE_PAGES.contains(&page) && index(pos, 6)
         }
+        ["scenes", "scenes", scene, "xdir", pos] => index(scene, 16) && index(pos, 2),
         _ => false,
     }
 }
@@ -874,6 +875,52 @@ mod tests {
         assert!(!locks_file(&project.path).exists());
     }
 
+    /// XDIR belongs to the scene and to no track, but is reverted and pinned as any lock is.
+    #[test]
+    fn an_xdir_lock_is_reverted_and_pinned_like_the_others() {
+        const AB: &str = "/scenes/scenes/2/xdir/0";
+        const CD: &str = "/scenes/scenes/2/xdir/1";
+        let project = saved_project();
+        let set_xdir = |xdir| save_scene(&project.path, "A", 0, 2, vec![], Some(xdir)).unwrap();
+        let xdir_of = || bank(&project).parts.unsaved.0[0].scene_xlvs[2].unknown;
+
+        set_xdir([Some(127), Some(0)]);
+        assert_eq!(xdir_of(), [0, 127], "CD is stored before AB");
+        revert_part_values(&project.path, "A", 0, &s(&[AB])).unwrap();
+        assert_eq!(xdir_of(), [0, 255], "only the one asked for");
+
+        let kept = set(&project.path, "A", 0, &s(&[CD]), &[]).unwrap();
+        reload_part_data(&project.path, "A", 0, &kept[0]).unwrap();
+        assert_eq!(xdir_of(), [0, 255], "Reload keeps the pinned one");
+    }
+
+    #[test]
+    fn revert_puts_back_an_xdir_lock_the_edits_took_out() {
+        const CD: &str = "/scenes/scenes/2/xdir/1";
+        let project = saved_project();
+        let set_xdir = |xdir| save_scene(&project.path, "A", 0, 2, vec![], Some(xdir)).unwrap();
+        let xdir_of = || bank(&project).parts.unsaved.0[0].scene_xlvs[2].unknown;
+        set_xdir([Some(127), Some(0)]);
+        commit_part_data(&project.path, "A", 0).unwrap();
+
+        set_xdir([Some(0), None]);
+        revert_part_values(&project.path, "A", 0, &s(&[CD])).unwrap();
+        assert_eq!(xdir_of(), [0, 0], "CD is back, AB keeps the edit");
+    }
+
+    #[test]
+    fn save_leaves_no_xdir_lock_to_pin() {
+        const AB: &str = "/scenes/scenes/2/xdir/0";
+        let project = saved_project();
+        save_scene(&project.path, "A", 0, 2, vec![], Some([Some(127), None])).unwrap();
+        let pin = || set(&project.path, "A", 0, &s(&[AB]), &[]).unwrap()[0].clone();
+        assert_eq!(pin(), s(&[AB]));
+        commit_part_data(&project.path, "A", 0).unwrap();
+        assert!(pin().is_empty(), "saved and edited are the same now");
+        let saved = bank(&project).parts.saved.0[0].scene_xlvs[2].unknown;
+        assert_eq!(saved, [255, 127]);
+    }
+
     #[test]
     fn valid_path_accepts_exactly_the_lockable_values() {
         for ok in [
@@ -885,6 +932,8 @@ mod tests {
             "/part/midi_lfos/7/custom_lfo_interpolation/0",
             "/scenes/scenes/15/tracks/7/fx2/5",
             "/scenes/scenes/0/tracks/0/xlv",
+            "/scenes/scenes/0/xdir/0",
+            "/scenes/scenes/15/xdir/1",
             "/scenes/scene_a",
             "/scenes/scene_b",
         ] {
@@ -903,6 +952,9 @@ mod tests {
             "/scenes/parts_saved_state",
             "/scenes/scenes/16/tracks/0/xlv",
             "/scenes/scenes/0/tracks/8/xlv",
+            "/scenes/scenes/16/xdir/0",
+            "/scenes/scenes/0/xdir/2",
+            "/scenes/scenes/0/xdir",
             "/scenes/scenes/0/tracks/0/fx3/0",
             "/scenes/scenes/0/tracks/0/fx1/6",
             "/scenes/scenes/0/tracks/0/fx1",

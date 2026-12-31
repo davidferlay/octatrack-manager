@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { TrackBadge } from './TrackBadge';
 import { WriteStatus, writeStatus } from '../types/writeStatus';
 import { FieldSpec, clampToSpec } from '../utils/partFieldSpecs';
 import { fieldHelp, helpTitle } from '../utils/partFieldHelp';
 import {
   Slot, SceneData, SceneTrackLocks, ScenesResponse, slotsForTrack, emptyTracks, countLocks,
-  sceneAssignments, AssignmentRow, lockAt, savedNote, isEmptyScene, NO_XDIR,
+  sceneAssignments, AssignmentRow, lockAt, savedNote, mixerSlots, MIXER_TRACK,
 } from './sceneModel';
 import { randomizedTracks, type RandomizeBounds } from './sceneRandomize';
 import { SceneRandomizeModal } from './SceneRandomizeModal';
@@ -15,7 +14,7 @@ import { SceneValue } from './SceneValue';
 export type { ScenesResponse } from './sceneModel';
 import { useWheelStep } from '../utils/wheelStep';
 import { usePartCommits, PartSaveControls } from './PartSaveControls';
-import { SceneMatrix, SceneCompare, lockMarks } from './SceneViews';
+import { SceneMatrix, SceneCompare, SceneTrackName, lockMarks } from './SceneViews';
 import { scenePath } from '../utils/partLocks';
 import './ScenesPanel.css';
 
@@ -238,11 +237,11 @@ export function ScenesPanel({
   ) => {
     // Sent every time: a write still waiting is replaced by the next one of its scene,
     // which would otherwise drop the change a Clear or a Paste had just made
-    const xdir = newXdir ?? data?.scenes[sceneId].xdir;
+    const xdir = newXdir ?? data?.scenes[sceneId].xdir ?? [null, null];
     setData(prev => prev && {
       ...prev,
       scenes: prev.scenes.map(s => s.scene_id === sceneId
-        ? { ...s, tracks, xdir, locked_count: countLocks(tracks) }
+        ? { ...s, tracks, xdir, locked_count: countLocks(tracks, xdir) }
         : s),
     });
     markModified(partId);
@@ -496,7 +495,7 @@ export function ScenesPanel({
         for (const slot of slots) {
           if (slot.value === null) continue;
           if (slot.page === 'xlv') next.xlv = roll(slot.spec);
-          else next[slot.page][slot.index] = roll(slot.spec);
+          else if (slot.page !== 'xdir') next[slot.page][slot.index] = roll(slot.spec);
         }
         return next;
       });
@@ -505,8 +504,10 @@ export function ScenesPanel({
     showTip(`${scenesNamed(targets)} randomized, within each parameter's own range`);
   }, [data, targets, writeScene, showTip]);
 
-  /** Every parameter this Part holds, which is what the popover offers to reroll. */
-  const assignments = useMemo(() => (data ? sceneAssignments(data) : []), [data]);
+  /** Every parameter this Part holds, which is what the popover offers to reroll. The
+   *  inputs' XDIR is left alone, as a reroll of everything leaves it. */
+  const assignments = useMemo(
+    () => (data ? sceneAssignments(data).filter(row => row.page !== 'xdir') : []), [data]);
 
   /**
    * The same reroll, over whichever scenes and parameters were picked.
@@ -548,12 +549,17 @@ export function ScenesPanel({
   ) => {
     const target = data?.scenes[sceneId];
     if (!target) return;
+    const { page: at } = row;
+    if (at === 'xdir') {
+      writeScene(sceneId, target.tracks, target.xdir.map((v, i) => (i === row.index ? value : v)));
+      return;
+    }
     const tracks = target.tracks.map(t => {
       if (t.track_id !== row.trackId) return t;
-      if (row.page === 'xlv') return { ...t, xlv: value };
-      const page = [...t[row.page]];
+      if (at === 'xlv') return { ...t, xlv: value };
+      const page = [...t[at]];
       page[row.index] = value;
-      return { ...t, [row.page]: page };
+      return { ...t, [at]: page };
     });
     writeScene(sceneId, tracks);
   }, [data, writeScene]);
@@ -571,32 +577,40 @@ export function ScenesPanel({
 
   const setSlot = useCallback((trackId: number, slot: Slot, value: number | null) => {
     if (!scene) return;
+    const { page: at } = slot;
+    if (at === 'xdir') {
+      setAssignment({ trackId, page: at, index: slot.index }, scene.scene_id, value);
+      return;
+    }
     const tracks = scene.tracks.map(t => {
       if (t.track_id !== trackId) return t;
-      if (slot.page === 'xlv') return { ...t, xlv: value };
-      const page = [...t[slot.page]];
+      if (at === 'xlv') return { ...t, xlv: value };
+      const page = [...t[at]];
       page[slot.index] = value;
-      return { ...t, [slot.page]: page };
+      return { ...t, [at]: page };
     });
     writeScene(scene.scene_id, tracks);
-  }, [scene, writeScene]);
+  }, [scene, writeScene, setAssignment]);
 
   const tracks = useMemo(() => {
     if (!data || !scene) return [];
-    return scene.tracks
-      .map(track => {
-        const slots = slotsForTrack(
+    return [
+      ...scene.tracks.map(track => ({
+        trackId: track.track_id,
+        slots: slotsForTrack(
           track,
           data.machine_types[track.track_id],
           data.fx1_types[track.track_id],
           data.fx2_types[track.track_id],
-        );
-        return {
-          track,
-          held: slots.filter(s => s.value !== null).length,
-          shown: showAll ? slots : slots.filter(s => s.value !== null),
-        };
-      })
+        ),
+      })),
+      { trackId: MIXER_TRACK, slots: mixerSlots(scene.xdir) },
+    ]
+      .map(({ trackId, slots }) => ({
+        trackId,
+        held: slots.filter(s => s.value !== null).length,
+        shown: showAll ? slots : slots.filter(s => s.value !== null),
+      }))
       .filter(entry => entry.shown.length > 0);
   }, [data, scene, showAll]);
 
@@ -607,7 +621,9 @@ export function ScenesPanel({
     return <div className="scenes-panel-loading">Reading scenes...</div>;
   }
 
-  const targetsEmpty = targets.every(id => isEmptyScene(data.scenes[id]));
+  const targetsEmpty = targets.every(id => data.scenes[id].locked_count === 0);
+  // Randomize leaves XDIR alone, so a scene holding nothing else has nothing to reroll
+  const nothingToRoll = targets.every(id => countLocks(data.scenes[id].tracks, []) === 0);
 
   const endLabel = (id: number) => [
     id === data.scene_a ? 'A' : null,
@@ -805,7 +821,7 @@ export function ScenesPanel({
                 disabled={targetsEmpty}
                 onClick={() => {
                   for (const id of targets) {
-                    writeScene(id, emptyTracks(data.scenes[id].tracks), NO_XDIR);
+                    writeScene(id, emptyTracks(data.scenes[id].tracks), [null, null]);
                   }
                   showTip(`${scenesNamed(targets)} emptied`);
                 }}
@@ -818,7 +834,7 @@ export function ScenesPanel({
               <div className="scene-split">
                 <button
                   className="scene-action scene-split-main"
-                  disabled={targetsEmpty}
+                  disabled={nothingToRoll}
                   onClick={randomise}
                   title={`${scenesNamed(targets)}: give every value held a new one at random, within each parameter's own range. Which parameters are held stays as it is.`}
                 >
@@ -923,37 +939,34 @@ export function ScenesPanel({
           </div>
         ) : (
           <div className="scene-tracks">
-            {tracks.map(({ track, shown, held }) => (
-              <div className="scene-track" key={track.track_id}>
+            {tracks.map(({ trackId, shown, held }) => (
+              <div className="scene-track" key={trackId}>
                 <div className="scene-track-head">
-                  <TrackBadge trackId={track.track_id} />
-                  <span className="scene-track-machine">
-                    {data.machine_types[track.track_id]}
-                  </span>
-                  {isEditMode && (
+                  <SceneTrackName trackId={trackId} machine={data.machine_types[trackId]} />
+                  {isEditMode && trackId !== MIXER_TRACK && (
                     <span className="scene-track-actions">
                       <button
                         className="scene-track-action"
-                        onClick={() => copyTrack(track.track_id)}
+                        onClick={() => copyTrack(trackId)}
                         title={`Take a copy of what scene ${selected + 1} holds for this track`}
-                        aria-label={`Copy track ${track.track_id + 1}`}
+                        aria-label={`Copy track ${trackId + 1}`}
                       >
                         <i className="fas fa-copy" />
                       </button>
                       <button
                         className={`scene-track-action ${
-                          trackClip && trackClip.trackId === track.track_id
+                          trackClip && trackClip.trackId === trackId
                             && trackClip.from !== selected ? 'armed' : ''}`}
                         disabled={!trackClip
-                          || trackClip.trackId !== track.track_id
+                          || trackClip.trackId !== trackId
                           || trackClip.from === selected}
-                        onClick={() => pasteTrack(track.track_id)}
-                        title={trackClip && trackClip.trackId === track.track_id
+                        onClick={() => pasteTrack(trackId)}
+                        title={trackClip && trackClip.trackId === trackId
                           ? (trackClip.from === selected
                             ? 'Already this scene'
                             : `Put this track's settings from scene ${trackClip.from + 1} here, replacing them`)
                           : 'Copy this track from another scene first'}
-                        aria-label={`Paste track ${track.track_id + 1}`}
+                        aria-label={`Paste track ${trackId + 1}`}
                       >
                         <i className="fas fa-paste" />
                       </button>
@@ -969,36 +982,39 @@ export function ScenesPanel({
                         className={slot.value === null ? 'unheld' : ''}
                         title={helpTitle(slot.label, fieldHelp(
                           slot.field,
-                          data.machine_types[track.track_id],
+                          data.machine_types[trackId],
                           {
                             label: slot.label,
                             fxType: slot.page === 'fx1'
-                              ? data.fx1_types[track.track_id]
+                              ? data.fx1_types[trackId]
                               : slot.page === 'fx2'
-                                ? data.fx2_types[track.track_id]
+                                ? data.fx2_types[trackId]
                                 : undefined,
                           },
                         ))}
                       >
-                        <td className="scene-lock-page">{slot.pageName}</td>
-                        <td className="scene-lock-label">{slot.label}</td>
+                        {/* The card is already headed MIXER */}
+                        {slot.page !== 'xdir' && <td className="scene-lock-page">{slot.pageName}</td>}
+                        <td className="scene-lock-label" colSpan={slot.page === 'xdir' ? 2 : undefined}>
+                          {slot.label}
+                        </td>
                         <td
                           className="scene-lock-value"
-                          {...lockMarks(scenePath(selected, track.track_id, slot.page, slot.index),
+                          {...lockMarks(scenePath(selected, trackId, slot.page, slot.index),
                             commits.locks[partId], !!isEditMode)}
                         >
                           {slot.value === null ? (
                             <button
-                              className={`scene-add${savedAt(track.track_id, slot) != null ? ' param-changed' : ''}`}
+                              className={`scene-add${savedAt(trackId, slot) != null ? ' param-changed' : ''}`}
                               disabled={!isEditMode}
-                              onClick={() => setSlot(track.track_id, slot, slot.spec.default)}
+                              onClick={() => setSlot(trackId, slot, slot.spec.default)}
                               title={[
                                 isEditMode
                                   ? 'Put this parameter into the scene, at its default'
                                   : 'Turn on Edit mode to change what a scene holds',
                                 // A lock the edits took out: say what Reload would put back
-                                savedAt(track.track_id, slot) != null
-                                  ? savedNote(savedAt(track.track_id, slot)!, slot.spec)
+                                savedAt(trackId, slot) != null
+                                  ? savedNote(savedAt(trackId, slot)!, slot.spec)
                                   : null,
                               ].filter(Boolean).join('\n')}
                             >
@@ -1008,8 +1024,8 @@ export function ScenesPanel({
                             <SceneValue
                               slot={slot}
                               editable={isEditMode}
-                              onChange={value => setSlot(track.track_id, slot, value)}
-                              saved={savedAt(track.track_id, slot)}
+                              onChange={value => setSlot(trackId, slot, value)}
+                              saved={savedAt(trackId, slot)}
                             />
                           )}
                         </td>
@@ -1017,7 +1033,7 @@ export function ScenesPanel({
                           {isEditMode && slot.value !== null && (
                             <button
                               className="scene-clear-one"
-                              onClick={() => setSlot(track.track_id, slot, null)}
+                              onClick={() => setSlot(trackId, slot, null)}
                               title="Take this parameter out of the scene"
                               aria-label={`Take ${slot.label} out of the scene`}
                             >

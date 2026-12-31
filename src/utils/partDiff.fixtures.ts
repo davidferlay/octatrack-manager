@@ -64,7 +64,7 @@ export function makeScenes(): ScenesResponse {
   const none = () => Array(6).fill(null)
   return {
     scenes: Array.from({ length: 16 }, (_, scene_id) => ({
-      scene_id, locked_count: 0,
+      scene_id, locked_count: 0, xdir: [null, null],
       tracks: tracks.map(track_id => ({
         track_id, machine: none(), lfo: none(), amp: none(), fx1: none(), fx2: none(), xlv: null,
       })),

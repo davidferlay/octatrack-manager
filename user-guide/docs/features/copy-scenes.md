@@ -33,6 +33,7 @@ The source pane has its own project selector, defaulting to the project you are 
 
 - **Parameter Locks:** Every value the scene holds on the SRC, AMP, LFO, FX1 and FX2 pages of the 8 audio tracks.
 - **XLV:** Each track's scene-only crossfader level.
+- **XDIR:** The scene-only levels of inputs A/B and C/D.
 - **Saved State:** Both saved (backup) and unsaved (working) states of the destination Part are written, so Reload Part on the device keeps the copied scenes.
 
 ---

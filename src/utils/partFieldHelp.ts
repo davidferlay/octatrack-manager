@@ -184,6 +184,13 @@ const AMP: Record<string, FieldHelp> = {
       MAX: 'Passes the signal at whatever LEVEL is already set to',
     },
   },
+  xdir: {
+    text: 'A scene-only level for a pair of inputs, on top of their DIR level in the MIXER. The same two settings and the same equal-energy fade as XLV, so moving between the two pairs does not dip in the middle.',
+    values: {
+      MIN: 'Silences these inputs',
+      MAX: 'Passes these inputs at whatever DIR is already set to',
+    },
+  },
   amp_setup_amp: {
     text: 'How one amplitude envelope behaves when it lands on top of another. Starting from zero cuts cleanly but can click; starting from the current level is smoother but can swallow the attack.',
     values: ENVELOPE_TRIG_VALUES,

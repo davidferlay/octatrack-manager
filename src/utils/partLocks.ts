@@ -4,17 +4,18 @@
  * every key is built here and nowhere else.
  */
 
-import type { PageKey } from '../components/sceneModel';
+import type { LockPage } from '../components/sceneModel';
 import type { PartCopy, PartCopies } from './partDiff';
 
 /** A value of a track's entry in a Part section; a field's dots become slashes. */
 export const fieldPath = (section: string, trackIndex: number, field: string): string =>
   `/part/${section}/${trackIndex}/${field.replace(/\./g, '/')}`;
 
-/** What a scene holds at one position of one track (XLV has no position). */
+/** What a scene holds at one position of one track (XLV has no position, XDIR no track). */
 export const scenePath = (
-  sceneId: number, trackId: number, page: PageKey | 'xlv', index: number,
-): string => `/scenes/scenes/${sceneId}/tracks/${trackId}/${page === 'xlv' ? 'xlv' : `${page}/${index}`}`;
+  sceneId: number, trackId: number, page: LockPage, index: number,
+): string => (page === 'xdir' ? `/scenes/scenes/${sceneId}/xdir/${index}`
+  : `/scenes/scenes/${sceneId}/tracks/${trackId}/${page === 'xlv' ? 'xlv' : `${page}/${index}`}`);
 
 /** The value a pointer names in one copy; null where it holds nothing or leads nowhere. */
 export function valueAt(copy: PartCopy, path: string): unknown {
@@ -34,7 +35,7 @@ export const differs = (copies: PartCopies, path: string): boolean =>
  * Where a value is edited, for Go to param: the Parts editor's track (0-7 audio, 8-15
  * MIDI), page (its unified index: 0 SRC/NOTE, 1 AMP/ARP, 2 LFO, 3 FX1/CTRL1, 4 FX2/CTRL2,
  * 5 REC) and LFO sub-tab, or a scene lock's scene and track. A field shown in the track
- * header (machine, slot, levels) has no page: it is on all of them.
+ * header (machine, slot, levels) has no page: it is on all of them. XDIR has no track.
  */
 export interface ParamLocation {
   tab: 'parts' | 'scenes';
@@ -67,6 +68,8 @@ export function paramLocation(path: string): ParamLocation | null {
   }
   const scene = path.match(/^\/scenes\/scenes\/(\d+)\/tracks\/(\d)\//);
   if (scene) return { tab: 'scenes', sceneId: Number(scene[1]), track: Number(scene[2]) };
+  const xdir = path.match(/^\/scenes\/scenes\/(\d+)\/xdir\//);
+  if (xdir) return { tab: 'scenes', sceneId: Number(xdir[1]) };
   if (/^\/scenes\/scene_[ab]$/.test(path)) return { tab: 'scenes' };
   return null;
 }

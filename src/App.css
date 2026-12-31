@@ -2066,6 +2066,13 @@ button.pattern-part {
   border: 1px solid rgba(102, 204, 102, 0.4);
 }
 
+/* The scenes' XDIR card, which belongs to no track */
+.pattern-track-indicator.mixer {
+  color: #2dd4bf;
+  background-color: rgba(45, 212, 191, 0.15);
+  border: 1px solid rgba(45, 212, 191, 0.4);
+}
+
 .pattern-details {
   display: flex;
   flex-direction: column;

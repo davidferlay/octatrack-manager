@@ -3,7 +3,9 @@ import { useWheelStep } from '../utils/wheelStep';
 import { TrackBadge } from './TrackBadge';
 import { formatSpecValue } from '../utils/partFieldSpecs';
 import { fieldHelp, helpTitle } from '../utils/partFieldHelp';
-import { AssignmentRow, ScenesResponse, sceneAssignments, lockAt, savedNote } from './sceneModel';
+import {
+  AssignmentRow, ScenesResponse, sceneAssignments, lockAt, savedNote, MIXER_TRACK,
+} from './sceneModel';
 import { SceneValue } from './SceneValue';
 import { scenePath } from '../utils/partLocks';
 
@@ -121,11 +123,26 @@ function rowTitle(row: AssignmentRow, data: ScenesResponse): string | undefined 
   }));
 }
 
+/** What a card of the Scene and Compare views is headed with: its track, or the MIXER. */
+export function SceneTrackName({ trackId, machine }: { trackId: number; machine?: string }) {
+  if (trackId === MIXER_TRACK) {
+    return <span className="pattern-track-indicator track-badge mixer">MIXER</span>;
+  }
+  return (
+    <>
+      <TrackBadge trackId={trackId} />
+      <span className="scene-track-machine">{machine}</span>
+    </>
+  );
+}
+
 /** The track and parameter half of a row, which both views put on the left. */
 function RowHead({ row }: { row: AssignmentRow }) {
   return (
     <>
-      <td className="scene-row-track"><TrackBadge trackId={row.trackId} /></td>
+      <td className="scene-row-track">
+        {row.trackId !== MIXER_TRACK && <TrackBadge trackId={row.trackId} />}
+      </td>
       <td className="scene-row-page">{row.pageName}</td>
       <td className="scene-row-label">{row.label}</td>
     </>
@@ -361,9 +378,8 @@ export function SceneCompare({
           {byTrack.map(([trackId, its]) => (
             <div className="scene-track" key={trackId}>
               <div className="scene-track-head">
-                <TrackBadge trackId={trackId} />
-                <span className="scene-track-machine">{data.machine_types[trackId]}</span>
-                {editable && left !== right && (
+                <SceneTrackName trackId={trackId} machine={data.machine_types[trackId]} />
+                {editable && left !== right && trackId !== MIXER_TRACK && (
                   // The operation a comparison asks for: make one side match the other
                   <span className="scene-track-actions">
                     <button
@@ -396,8 +412,10 @@ export function SceneCompare({
                       className={row.values[left] === row.values[right] ? 'same' : 'differs'}
                       title={rowTitle(row, data)}
                     >
-                      <td className="scene-row-page">{row.pageName}</td>
-                      <td className="scene-row-label">{row.label}</td>
+                      {row.page !== 'xdir' && <td className="scene-row-page">{row.pageName}</td>}
+                      <td className="scene-row-label" colSpan={row.page === 'xdir' ? 2 : undefined}>
+                        {row.label}
+                      </td>
                       <td className="scene-compare-value">
                         <Cell row={row} scene={left} editable={editable} onSet={onSet} saved={saved} locks={locks} />
                       </td>
