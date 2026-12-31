@@ -402,7 +402,7 @@ describe('AudioFileTable', () => {
       { path: '/AUDIO/snare.wav', compatibility: 'compatible' },
     ])
     renderTable({ poolRoot: '/AUDIO' })
-    const badge = await screen.findByTitle('Incompatible bit depth, or more than two channels')
+    const badge = await screen.findByTitle('Incompatible sample format, or more than two channels')
     expect(badge.closest('tr')).toHaveTextContent('kick.wav')
   })
 
@@ -412,7 +412,7 @@ describe('AudioFileTable', () => {
       { path: '/AUDIO/snare.wav', compatibility: 'wrong_rate' },
     ])
     renderTable({ poolRoot: '/AUDIO' })
-    await screen.findByTitle('Compatible (WAV/AIFF, 16/24-bit, 44.1kHz)')
+    await screen.findByTitle('Compatible (WAV/AIFF, 44.1kHz)')
 
     const compatHeader = screen.getByText('Compat').closest('.header-content')!
     await userEvent.click(compatHeader.querySelector('.filter-icon')!)

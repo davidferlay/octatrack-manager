@@ -391,11 +391,8 @@ fn needs_conversion(path: &Path) -> bool {
         // WAV and AIFF are potentially compatible, but may need sample rate/bit depth conversion
         Some("wav") => {
             if let Some((spec, _)) = crate::project_reader::wav_spec(path) {
-                // Needs conversion if sample rate isn't 44.1kHz, bit depth is not 16/24, or
-                // there are more than two channels
                 spec.sample_rate != OCTATRACK_SAMPLE_RATE
-                    || spec.bits_per_sample < 16
-                    || spec.bits_per_sample > 24
+                    || !crate::project_reader::wav_depth_is_playable(&spec)
                     || spec.channels > 2
             } else {
                 true // Can't read, try to convert anyway
@@ -745,9 +742,13 @@ where
     // Output buffers
     let mut output: Vec<Vec<f32>> = vec![Vec::new(); channels];
 
-    // Process in chunks
+    // As long as the source, so that a loop keeps its tempo
+    let frames = (total_samples as u64 * target_rate as u64).div_ceil(source_rate as u64) as usize;
+
+    // Process in chunks. The resampler gives the end of the sound late: past the source it is
+    // fed silence until that end is out
     let mut pos = 0;
-    while pos < total_samples {
+    while output[0].len() < frames {
         // Check for cancellation periodically during resampling
         if let Some(ref token) = cancel_token {
             if is_cancelled(token) {
@@ -781,6 +782,10 @@ where
         }
 
         pos = end;
+    }
+
+    for channel in output.iter_mut() {
+        channel.truncate(frames);
     }
 
     progress_callback(1.0);
@@ -2309,6 +2314,56 @@ mod tests {
     }
 
     #[test]
+    fn a_resampled_file_lasts_as_long_as_its_source() {
+        // Resampled 1024 frames at a time: lengths on, just before and just past a whole block
+        for rate in [22050usize, 32000, 48000, 88200, 96000] {
+            for frames in [1usize, 100, 1024, 96 * 1024, 96 * 1024 - 50, 96 * 1024 + 1] {
+                // One click at the start, one in the middle, one on the last frame
+                let mut source = vec![0f32; frames];
+                for i in [0, frames / 2, frames - 1] {
+                    source[i] = 1.0;
+                }
+                let out = super::resample_audio_with_progress(
+                    &[source.clone(), source],
+                    rate as u32,
+                    44100,
+                    &None,
+                    |_| {},
+                )
+                .unwrap();
+                let case = format!("{frames} frames at {rate} Hz");
+                assert_eq!(out[0].len(), (frames * 44100).div_ceil(rate), "{case}");
+                assert_eq!(out[0], out[1], "{case}");
+                if frames <= 100 {
+                    continue; // the clicks run into one another
+                }
+                for i in [0, frames / 2, frames - 1] {
+                    let at = i * 44100 / rate;
+                    let near = &out[0][at.saturating_sub(3)..(at + 4).min(out[0].len())];
+                    let peak = near.iter().fold(0f32, |m, v| m.max(v.abs()));
+                    assert!(peak > 0.2, "{case}: click {i} is gone, {peak}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_loop_converted_to_44100_keeps_its_tempo() {
+        // 2 s is one bar at 120 BPM. With silence left at its end it was assigned at 117.79
+        for rate in [22050u32, 48000] {
+            let dir = TempDir::new().unwrap();
+            let path = dir.path().join("loop.wav");
+            create_test_wav(&path, rate, 16, 2 * rate as usize);
+            super::convert_pool_file_in_place(&path, |_, _| {}, None).unwrap();
+            assert_eq!(
+                crate::project_reader::audio_frames_and_rate(&path),
+                Some((88200, 44100)),
+                "from {rate} Hz"
+            );
+        }
+    }
+
+    #[test]
     fn convert_pool_file_in_place_wav_keeps_name_and_replaces_content() {
         let temp_dir = TempDir::new().unwrap();
         let wav_path = temp_dir.path().join("loop.wav");
@@ -2430,10 +2485,82 @@ mod tests {
         );
     }
 
+    /// The Octatrack plays these as they are, so they are copied, not rewritten.
     #[test]
-    fn test_needs_conversion_8bit_wav() {
-        // 8-bit is less than 16-bit, should need conversion
-        // Note: hound doesn't easily support 8-bit, so we test with the path logic
+    fn integer_wavs_of_8_to_32_bits_are_copied_as_they_are() {
+        let dir = TempDir::new().unwrap();
+        let dest = dir.path().join("dest");
+        fs::create_dir(&dest).unwrap();
+        for bits in [8, 16, 24, 32] {
+            let source = dir.path().join(format!("s{bits}.wav"));
+            create_test_wav(&source, 44100, bits, 100);
+            assert!(!super::needs_conversion(&source), "{bits}-bit");
+            let copy = copy_single_file_with_progress(
+                source.to_str().unwrap(),
+                dest.to_str().unwrap(),
+                false,
+                |_, _| {},
+                None,
+            )
+            .unwrap();
+            assert_eq!(fs::read(copy).unwrap(), fs::read(&source).unwrap());
+        }
+    }
+
+    /// At another rate they are converted, to the nearest of 16 and 24 bits. So is a float file,
+    /// which the Octatrack refuses at any rate.
+    #[test]
+    fn wavs_of_8_and_32_bits_still_convert_when_the_octatrack_needs_it() {
+        use hound::SampleFormat::{Float, Int};
+        let dir = TempDir::new().unwrap();
+        let dest = dir.path().join("dest");
+        fs::create_dir(&dest).unwrap();
+        for (name, sample_rate, bits_per_sample, sample_format, wanted) in [
+            ("low.wav", 48000, 8, Int, 16),
+            ("high.wav", 48000, 32, Int, 24),
+            ("float.wav", 44100, 32, Float, 24),
+            ("float48.wav", 48000, 32, Float, 24),
+        ] {
+            let source = dir.path().join(name);
+            let spec = hound::WavSpec {
+                channels: 1,
+                sample_rate,
+                bits_per_sample,
+                sample_format,
+            };
+            let mut writer = hound::WavWriter::create(&source, spec).unwrap();
+            for _ in 0..4800 {
+                match (sample_format, bits_per_sample) {
+                    (Float, _) => writer.write_sample(0.5f32).unwrap(),
+                    (Int, bits) => writer.write_sample(1i32 << (bits - 2)).unwrap(),
+                }
+            }
+            writer.finalize().unwrap();
+            assert!(super::needs_conversion(&source), "{name}");
+            let copy = copy_single_file_with_progress(
+                source.to_str().unwrap(),
+                dest.to_str().unwrap(),
+                false,
+                |_, _| {},
+                None,
+            )
+            .unwrap();
+            let mut reader = hound::WavReader::open(&copy).unwrap();
+            let got = reader.spec();
+            assert_eq!(
+                (got.sample_rate, got.bits_per_sample, got.sample_format),
+                (44100, wanted, Int),
+                "{name}"
+            );
+            // Half scale going in, half scale coming out
+            let samples: Vec<i32> = reader.samples().map(|s| s.unwrap()).collect();
+            let middle = samples[samples.len() / 2] as f64 / (1i64 << (wanted - 1)) as f64;
+            assert!((middle - 0.5).abs() < 0.01, "{name}: {middle}");
+        }
+    }
+
+    #[test]
+    fn test_needs_conversion_unreadable_wav() {
         let temp_dir = TempDir::new().unwrap();
         let wav_path = temp_dir.path().join("nonexistent.wav");
         // Non-existent file should return true (needs conversion/can't read)

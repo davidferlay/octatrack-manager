@@ -94,7 +94,7 @@ function reasonLabel(compatibility: string): string {
 function reasonTitle(compatibility: string): string {
   switch (compatibility) {
     case 'wrong_rate': return 'Sample rate is not 44.1 kHz - plays at the wrong speed on the Octatrack';
-    case 'incompatible': return 'Bit depth is not 16 or 24 bit';
+    case 'incompatible': return 'Floating point WAV, or a bit depth the Octatrack is not made for';
     case 'channels': return 'More than two channels - the Octatrack plays mono and stereo only';
     case 'unsupported_format': return 'Audio format the Octatrack cannot read';
     case 'unknown': return 'WAV/AIFF header could not be parsed - the audio itself may still play on the device';

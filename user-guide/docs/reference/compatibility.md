@@ -47,7 +47,7 @@ The app supports a wide range of audio formats. It automatically handles the con
 
 #### Natively Supported (No Conversion)
 These files are copied directly if they meet the Octatrack's specifications:
-- **WAV:** 16-bit or 24-bit, 44.1 kHz, Mono or Stereo.
+- **WAV:** 8, 16, 24 or 32-bit integer, 44.1 kHz, Mono or Stereo.
 - **AIFF:** 16-bit or 24-bit, 44.1 kHz, Mono or Stereo.
 
 #### Automatically Converted on Import
@@ -55,6 +55,7 @@ The following formats are **not** playable on the Octatrack, but Octatrack Manag
 - **MP3**, **FLAC**, **OGG Vorbis**, **M4A / AAC**.
 - **WAV/AIFF at other sample rates:** (e.g., 48 kHz, 96 kHz) are automatically resampled to 44.1 kHz using high-quality Sinc interpolation.
 - **WAV/AIFF with more than two channels:** mixed to stereo.
+- **32-bit float WAV, 8-bit and 32-bit AIFF:** rewritten as 16 or 24-bit WAV.
 
 ---
 

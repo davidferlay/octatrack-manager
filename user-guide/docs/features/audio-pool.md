@@ -23,7 +23,7 @@ This shows the contents of your `AUDIO/` directory. You can:
 - **Navigate:** Double-click a folder to enter it. Click the breadcrumb to go back up.
 - **Create Folders:** Click **+ New Folder** to organize your library.
 - **Inspect Metadata:** Every audio file shows its sample rate, bit depth, and number of channels and size.
-- **Check Compatibility:** The **Compat** column shows face icons like the Octatrack's sample browser — a smiley for playable files, a straight face for a wrong sample rate, a sad face for a bit depth other than 16 or 24 or for more than two channels, and **??** for audio formats the device cannot play (MP3, FLAC, OGG, M4A) as well as for a WAV or AIFF whose header cannot be parsed. Non-audio files get no badge. See [Fixing Incompatible Files](#fixing-incompatible-files).
+- **Check Compatibility:** The **Compat** column shows face icons like the Octatrack's sample browser — a smiley for playable files, a straight face for a wrong sample rate, a sad face for a float WAV, an AIFF other than 16 or 24-bit or more than two channels, and **??** for audio formats the device cannot play (MP3, FLAC, OGG, M4A) as well as for a WAV or AIFF whose header cannot be parsed. Non-audio files get no badge. See [Fixing Incompatible Files](#fixing-incompatible-files).
 - **See Cross-Project Usage:** The **Usage** column shows, for each pool file, whether any project in the Set actually uses it — the same blue **✓ N** / gray **○ N** badges as the [Sample Slots Usage column](sample-slots.md#slot-usage). Click a badge to open a popover listing every usage, each prefixed with the project that references it (e.g. "ProjectA · Bank A (1) · Part 1 · T1 · Machine"). Each project name in that list is a link - click it to open that project directly. The project page then shows a "Back to Audio Pool" button (top left, also on Escape) to come back here, mirroring the "Back to project" button you get when opening this page from a project's Audio Pool pane. The column can be sorted and filtered by Used / Referenced / Unused, just like on the Sample Slots tabs. Hover the column header for a reminder that this view spans **every project of the Set** — the [Audio Pool pane](sample-slots.md#the-audio-pool-pane) inside a project only shows that one project's own usage of a file, not the whole Set's.
 - **Filter and Sort:** Use the toolbar to filter by name, bit depth, sample rate, or audio format.
 - **Search recursively:** Typing in the search box matches files and folders in the current directory and all of its subfolders (a spinner shows while deep folders are scanned).
@@ -64,7 +64,7 @@ Conversion uses a **high-quality Sinc interpolation** algorithm (Blackman-Harris
 ### What happens during import?
 - **Format:** All files (MP3, FLAC, AIFF, etc.) are converted to **WAV**.
 - **Sample Rate:** Every file is resampled to **44.1 kHz** (the only rate the Octatrack supports).
-- **Bit Depth:** 16-bit and 24-bit depths are preserved. Files with higher or lower bit depths are automatically adjusted to the closest supported value (16 or 24-bit).
+- **Bit Depth:** A 44.1 kHz WAV of 8, 16, 24 or 32-bit integer is copied as it is. When a file has to be converted, 16-bit and 24-bit are kept and any other depth goes to the closest of the two.
 - **Channels:** Mono and stereo are kept. The Octatrack refuses more than two channels, so such a file is mixed to stereo: channels 1, 3... on the left, 2, 4... on the right.
 
 ### Progress Tracking

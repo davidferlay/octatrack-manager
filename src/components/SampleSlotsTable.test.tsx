@@ -1173,7 +1173,7 @@ describe('SampleSlotsTable — slot drop validation', () => {
     renderWithProvider(
       <SampleSlotsTable slots={slots} slotPrefix="F" tableType="flex" isEditMode={false} projectPath="/proj" />
     )
-    expect(screen.getAllByTitle('Incompatible bit depth, or more than two channels').map(b => b.closest('tr'))).toEqual([
+    expect(screen.getAllByTitle('Incompatible sample format, or more than two channels').map(b => b.closest('tr'))).toEqual([
       screen.getByText('F5').closest('tr'),
     ])
   })

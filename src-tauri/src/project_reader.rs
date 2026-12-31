@@ -665,14 +665,19 @@ struct AudioInfo {
     sample_rate: Option<u32>,
 }
 
+/// The WAV samples the Octatrack plays: integers of these depths. It answers ERR for float.
+pub(crate) fn wav_depth_is_playable(spec: &hound::WavSpec) -> bool {
+    spec.sample_format == hound::SampleFormat::Int
+        && matches!(spec.bits_per_sample, 8 | 16 | 24 | 32)
+}
+
 fn check_audio_compatibility(file_path: &Path) -> AudioInfo {
     // Try to open as WAV file first
     if let Some((spec, _)) = wav_spec(file_path) {
         let sample_rate = spec.sample_rate;
         let bits_per_sample = spec.bits_per_sample as u32;
 
-        // Octatrack supports 16 or 24 bit / 44.1 kHz, mono or stereo
-        let valid_format = (bits_per_sample == 16 || bits_per_sample == 24) && spec.channels <= 2;
+        let valid_format = wav_depth_is_playable(&spec) && spec.channels <= 2;
         let correct_sample_rate = sample_rate == 44100;
 
         let compatibility = if valid_format && correct_sample_rate {
@@ -14488,6 +14493,57 @@ pub(crate) mod tests {
             assert_eq!(bank.parts[0].name, "Éñã");
         }
 
+        /// The bytes RENAME PART stores for all it offers: 6 characters at most, a zero, and
+        /// whatever was there before.
+        #[test]
+        fn every_part_name_the_device_can_store_is_read() {
+            let names: [(&[u8; 7], &str); 16] = [
+                (b"ABCDEF\0", "ABCDEF"),
+                (b"GHIJKL\0", "GHIJKL"),
+                (b"MNOPQR\0", "MNOPQR"),
+                (b"STUVWX\0", "STUVWX"),
+                (b"YZ\xC5\xC4\xD6\xD8\0", "YZÅÄÖØ"),
+                (b"\xC6\xDC#@?\0\0", "ÆÜ#@?"),
+                (b"012345\0", "012345"),
+                (b"6789%$\0", "6789%$"),
+                (b"+-=&/(\0", "+-=&/("),
+                (b").,!~\xA3\0", ").,!~£"),
+                (b"A  B\0!\0", "A  B"),
+                (b"\xD8\0E\0O!\0", "Ø"),
+                (b"ONE\0O!\0", "ONE"),
+                (b"FOUR\0?\0", "FOUR"),
+                (b"\0NE\0O!\0", "Part 3"), // left empty, as the device allows
+                (b"\0\0\0\0\0\0\0", "Part 4"),
+            ];
+            for four in names.chunks(4) {
+                let project = TestProject::with_modified_bank(0, |bank| {
+                    for (part, (bytes, _)) in four.iter().enumerate() {
+                        bank.part_names[part] = **bytes;
+                    }
+                });
+                let bank = read_single_bank(&project.path, 0).unwrap().unwrap();
+                for (part, (_, name)) in bank.parts.iter().zip(four) {
+                    assert_eq!(part.name, *name);
+                }
+                // And a copy keeps them to the byte
+                let dest = TestProject::with_modified_bank(1, |_| {});
+                copy_parts(
+                    &project.path,
+                    0,
+                    vec![0, 1, 2, 3],
+                    &dest.path,
+                    1,
+                    vec![0, 1, 2, 3],
+                )
+                .unwrap();
+                let copied =
+                    BankFile::from_data_file(&Path::new(&dest.path).join("bank02.work")).unwrap();
+                for (part, (bytes, _)) in four.iter().enumerate() {
+                    assert_eq!(copied.part_names[part], **bytes);
+                }
+            }
+        }
+
         #[test]
         fn test_copy_parts_copies_part_names() {
             // Verify that part names are copied
@@ -27545,13 +27601,9 @@ pub(crate) mod tests {
     fn test_inspect_audio_file_bit_depth_and_unreadable_header_buckets() {
         let dir = TempDir::new().unwrap();
 
-        // 8-bit at the right rate: readable, but not a depth the Octatrack takes.
-        let low = write_minimal_wav(dir.path(), "low.wav", 1, 44100, 8, 100);
-        assert_eq!(inspect_audio_file(&low).compatibility, "incompatible");
-
-        // 32-bit is equally out of range on the other side.
-        let high = write_minimal_wav(dir.path(), "high.wav", 1, 44100, 32, 100);
-        assert_eq!(inspect_audio_file(&high).compatibility, "incompatible");
+        // A depth the OS was never seen to play
+        let odd = write_minimal_wav(dir.path(), "odd.wav", 1, 44100, 12, 100);
+        assert_eq!(inspect_audio_file(&odd).compatibility, "incompatible");
 
         // A .wav extension decides nothing: an unparsable header reads as "unknown",
         // which is what puts an otherwise fine file in front of the user.
@@ -27565,8 +27617,45 @@ pub(crate) mod tests {
 
         // Wrong rate AND wrong depth is reported as the depth problem, not the rate:
         // a resample alone would not make it playable.
-        let both = write_minimal_wav(dir.path(), "both.wav", 2, 48000, 8, 100);
+        let both = write_minimal_wav(dir.path(), "both.wav", 2, 48000, 12, 100);
         assert_eq!(inspect_audio_file(&both).compatibility, "incompatible");
+    }
+
+    /// Read on the OS: a smiley at 44.1 kHz and a straight face at 48 kHz, and the sound of the
+    /// 16-bit file, from Static and Flex slots.
+    #[test]
+    fn test_integer_wavs_of_8_to_32_bits_are_compatible() {
+        let dir = TempDir::new().unwrap();
+        for bits in [8, 16, 24, 32] {
+            for channels in [1, 2] {
+                for (rate, verdict) in [(44100, "compatible"), (48000, "wrong_rate")] {
+                    let wav = write_minimal_wav(dir.path(), "s.wav", channels, rate, bits, 100);
+                    let check = inspect_audio_file(&wav);
+                    assert_eq!(
+                        (check.compatibility.as_str(), check.bit_depth),
+                        (verdict, Some(bits as u32)),
+                        "{bits}-bit, {channels} channels, {rate} Hz"
+                    );
+                }
+            }
+            let quad = write_minimal_wav(dir.path(), "quad.wav", 4, 44100, bits, 100);
+            assert_eq!(inspect_audio_file(&quad).compatibility, "incompatible");
+        }
+    }
+
+    /// Elektron's specification still decides for an AIFF: 16 or 24 bit.
+    #[test]
+    fn test_aiff_of_8_or_32_bits_is_still_incompatible() {
+        let dir = TempDir::new().unwrap();
+        for (bits, verdict) in [
+            (8, "incompatible"),
+            (16, "compatible"),
+            (24, "compatible"),
+            (32, "incompatible"),
+        ] {
+            let aiff = write_minimal_aiff(dir.path(), "s.aiff", b"AIFF", 1, 100, bits);
+            assert_eq!(inspect_audio_file(&aiff).compatibility, verdict, "{bits}");
+        }
     }
 
     /// A WAV made of the given chunks, each padded to an even size as RIFF asks.
@@ -27629,7 +27718,11 @@ pub(crate) mod tests {
         );
 
         // The rate and the depth still count
-        for (rate, bits, verdict) in [(48000, 24, "wrong_rate"), (44100, 8, "incompatible")] {
+        for (rate, bits, verdict) in [
+            (48000, 24, "wrong_rate"),
+            (44100, 8, "compatible"),
+            (44100, 12, "incompatible"),
+        ] {
             let fmt = fmt_chunk(1, 1, rate, bits);
             let wav = write_wav_chunks(
                 dir.path(),
@@ -28943,6 +29036,40 @@ pub(crate) mod tests {
                     set_defaults: true,
                 })
                 .collect()
+        }
+
+        /// The OS gives the three the same tempo, length and gain: only the file size differs.
+        #[test]
+        fn an_8_or_32_bit_sample_is_assigned_as_its_16_bit_copy() {
+            let dir = setup_project_for_assign(&[]);
+            let names = ["b16.wav", "b08.wav", "b32.wav"];
+            for (name, bits) in names.iter().zip([16, 8, 32]) {
+                // 2 bars at 100 BPM
+                write_minimal_wav(dir.path(), name, 1, 44100, bits, 211_680);
+            }
+            let project = dir.path().to_str().unwrap();
+            for slot_type in ["FLEX", "STATIC"] {
+                let result = assign_samples_to_slots(project, slot_type, assignments(&names));
+                for slot in result.unwrap().updated_slots {
+                    assert_eq!(slot.compatibility.as_deref(), Some("compatible"));
+                }
+                let text = fs::read_to_string(dir.path().join("project.work")).unwrap();
+                let settings: Vec<String> = names
+                    .iter()
+                    .map(|name| {
+                        let block = text
+                            .split("[SAMPLE]")
+                            .find(|b| b.contains(name) && b.contains(&format!("TYPE={slot_type}")))
+                            .unwrap();
+                        let kept = |l: &&str| !l.starts_with("SLOT=") && !l.starts_with("PATH=");
+                        let block = block.split("[/SAMPLE]").next().unwrap();
+                        block.lines().filter(kept).collect::<Vec<_>>().join("\n")
+                    })
+                    .collect();
+                assert!(settings[0].contains("TRIM_BARSx100=200"), "{}", settings[0]);
+                assert_eq!(settings[1], settings[0], "8-bit, {slot_type}");
+                assert_eq!(settings[2], settings[0], "32-bit, {slot_type}");
+            }
         }
 
         /// Seen on the OS: a slot whose PATH holds 0xE3 loads the file named with an a-tilde, and

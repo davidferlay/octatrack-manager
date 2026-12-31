@@ -4,7 +4,7 @@ import { test, expect, Page } from '@playwright/test'
 // fix_pool_files calls are recorded on window.__fixCalls for assertions. Pass
 // projectFiles to also seed one sibling project directory (PROJ1) whose
 // audio files list_audio_files_recursive returns for that project's path; one named
-// quad.wav has four channels.
+// quad.wav has four channels, float.wav is 32-bit float, low48.wav is 8-bit at 48 kHz.
 async function setupMocks(page: Page, options: { projectFiles?: string[]; rejectListSetProjects?: boolean } = {}) {
   await page.addInitScript((opts: { projectFiles: string[]; rejectListSetProjects: boolean }) => {
     const { projectFiles, rejectListSetProjects } = opts
@@ -42,15 +42,15 @@ async function setupMocks(page: Page, options: { projectFiles?: string[]; reject
             return (args?.paths ?? []).map((p: string) => ({
               path: p,
               ot_size_bytes: 1024,
-              compatibility: p.endsWith('snare48.wav') ? 'wrong_rate' : p.endsWith('loop.mp3') ? 'unknown' : p.endsWith('quad.wav') ? 'incompatible' : 'compatible',
+              compatibility: p.endsWith('48.wav') ? 'wrong_rate' : p.endsWith('loop.mp3') ? 'unknown' : /(quad|float)\.wav$/.test(p) ? 'incompatible' : 'compatible',
             }))
           case 'get_audio_files_info':
             return (args?.paths ?? []).map((p: string) => ({
               name: p.split('/').pop(),
               size: p.endsWith('loop.mp3') ? 4096 : 2048,
               channels: p.endsWith('quad.wav') ? 4 : 2,
-              bit_rate: p.endsWith('loop.mp3') ? null : 16,
-              sample_rate: p.endsWith('snare48.wav') ? 48000 : p.endsWith('loop.mp3') ? null : 44100,
+              bit_rate: p.endsWith('loop.mp3') ? null : p.endsWith('low48.wav') ? 8 : p.endsWith('float.wav') ? 32 : 16,
+              sample_rate: p.endsWith('48.wav') ? 48000 : p.endsWith('loop.mp3') ? null : 44100,
               is_directory: false,
               path: p,
             }))
@@ -673,5 +673,31 @@ test.describe('Audio Pool — a file with more than two channels', () => {
     await modal.getByRole('button', { name: 'Apply Changes' }).click()
     await expect.poll(() => page.evaluate(() => (window as any).__fixCalls[0]?.filePaths))
       .toContain('/test/set/PROJ1/quad.wav')
+  })
+})
+
+test.describe('Audio Pool — 8-bit and float files', () => {
+  test.beforeEach(async ({ page }) => {
+    await setupMocks(page, { projectFiles: ['low48.wav', 'float.wav', 'low.wav'].map(n => `/test/set/PROJ1/${n}`) })
+    await openPage(page)
+  })
+
+  test('only what the Octatrack does not play is listed, each with its reason', async ({ page }) => {
+    await page.locator('.header-tab', { hasText: 'Tools' }).click()
+    await page.getByLabel('Include all projects of Set').check()
+    await page.locator('.tools-execute-btn', { hasText: 'Execute' }).click()
+    const modal = page.locator('.fix-pool-modal')
+    const row = (name: string) => modal.locator('tbody tr', { hasText: name })
+
+    await expect(row('low48.wav').getByText('Sample rate', { exact: true })).toBeVisible()
+    await expect(row('low48.wav').getByText('Resample to 44.1 kHz, Convert to 16-bit', { exact: true })).toBeVisible()
+    await expect(row('float.wav').getByText('Bit depth', { exact: true })).toHaveAttribute('title', /^Floating point WAV/)
+    await expect(row('float.wav').getByText('Convert to 24-bit', { exact: true })).toBeVisible()
+    await expect(modal.getByText('low.wav', { exact: true })).toHaveCount(0)
+
+    await modal.getByRole('button', { name: 'Apply Changes' }).click()
+    await expect.poll(() => page.evaluate(() => (window as any).__fixCalls[0]?.filePaths))
+      .toEqual(expect.arrayContaining(['/test/set/PROJ1/low48.wav', '/test/set/PROJ1/float.wav']))
+    expect(await page.evaluate(() => (window as any).__fixCalls[0].filePaths)).not.toContain('/test/set/PROJ1/low.wav')
   })
 })

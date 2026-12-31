@@ -260,7 +260,7 @@ describe('Reason and Action columns', () => {
     const quad: IncompatibleFile = { path: '/proj/quad.wav', compatibility: 'incompatible', source: 'project' }
     invokeMock.mockResolvedValue([
       { path: '/proj/quad.wav', size: 1, bit_rate: 16, sample_rate: 44100, channels: 4 },
-      { path: '/proj/depth.wav', size: 1, bit_rate: 8, sample_rate: 44100, channels: 2 },
+      { path: '/proj/depth.wav', size: 1, bit_rate: 32, sample_rate: 44100, channels: 2 },
     ])
     const four = [...mixed, quad]
     render(<TestHarness files={four} />)
@@ -269,10 +269,31 @@ describe('Reason and Action columns', () => {
     expect(row('quad.wav')).toHaveTextContent('Mix to stereo')
     expect(row('quad.wav').querySelector('td[title^="More than two channels"]')).not.toBeNull()
     expect(row('depth.wav')).toHaveTextContent('Bit depth')
-    expect(row('depth.wav')).toHaveTextContent('Convert to 16-bit')
+    expect(row('depth.wav')).toHaveTextContent('Convert to 24-bit')
+    expect(row('depth.wav').querySelector('td[title^="Floating point WAV"]')).not.toBeNull()
     await filterBy('Reason', 'Channels')
     expect(screen.queryByText('depth.wav')).not.toBeInTheDocument()
     expect(screen.getByText('quad.wav')).toBeInTheDocument()
+    invokeMock.mockReset()
+  })
+
+  // At 44.1 kHz the scan does not list them: the Octatrack plays them
+  it('lists 8 and 32-bit files at another rate for their rate, and says what they become', async () => {
+    invokeMock.mockResolvedValue([
+      { path: '/proj/low.wav', size: 1, bit_rate: 8, sample_rate: 48000, channels: 1 },
+      { path: '/proj/high.wav', size: 1, bit_rate: 32, sample_rate: 48000, channels: 1 },
+    ])
+    render(<TestHarness files={[
+      { path: '/proj/low.wav', compatibility: 'wrong_rate', source: 'project' },
+      { path: '/proj/high.wav', compatibility: 'wrong_rate', source: 'project' },
+    ]} />)
+    const row = (name: string) => screen.getByText(name).closest('tr')!
+    await waitFor(() => expect(row('low.wav')).toHaveTextContent('Resample to 44.1 kHz, Convert to 16-bit'))
+    expect(row('high.wav')).toHaveTextContent('Resample to 44.1 kHz, Convert to 24-bit')
+    for (const name of ['low.wav', 'high.wav']) {
+      expect(row(name)).toHaveTextContent('Sample rate')
+      expect(row(name)).not.toHaveTextContent('Bit depth')
+    }
     invokeMock.mockReset()
   })
 

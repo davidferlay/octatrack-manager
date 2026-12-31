@@ -5,7 +5,7 @@ sidebar_label: Fix Incompatible Samples
 
 # Fix Incompatible Samples
 
-The Octatrack hardware is very specific about the audio it can play: only WAV or AIFF, at 44.1 kHz, in 16- or 24-bit. Anything else is unsupported by the Octatrack.
+The Octatrack hardware is very specific about the audio it can play: only WAV or AIFF, at 44.1 kHz, mono or stereo. Its specification names 16 and 24-bit; it also plays 8-bit and 32-bit integer WAV files, which are left as they are.
 
 This feature finds any incompatible files and converts them in place, wherever they live:
 - in **Audio Pool**
@@ -22,12 +22,13 @@ The tool is called **Fix Incompatible Samples** in both places; where it is open
 
 ## What gets flagged
 
-The scan checks whether a file conforms to Elektron's specification, not whether the Octatrack happens to cope with it. A file is listed when any of these is true:
+A file is listed when any of these is true:
 
 | Reason | Compat badge | Plays on the device? |
 |--------|--------------|----------------------|
 | Sample rate is not 44.1 kHz | straight face | Yes, at the wrong speed and pitch |
-| Bit depth is not 16 or 24 | sad face | 8-bit and 32-bit integer do, 32-bit float does not |
+| 32-bit float WAV | sad face | No |
+| 8-bit or 32-bit AIFF | sad face | Outside Elektron's specification |
 | More than two channels | sad face | No |
 | A format the Octatrack cannot read (MP3, FLAC, OGG, M4A, AAC) | `??` | No |
 | A WAV or AIFF whose header cannot be parsed | `??` | Often yes |

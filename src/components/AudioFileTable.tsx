@@ -309,11 +309,11 @@ export function usageKey(path: string): string {
 export function CompatBadge({ compatibility }: { compatibility: string | undefined }) {
   switch (compatibility) {
     case 'compatible':
-      return <span className="compat-badge compat-compatible" title="Compatible (WAV/AIFF, 16/24-bit, 44.1kHz)">:)</span>;
+      return <span className="compat-badge compat-compatible" title="Compatible (WAV/AIFF, 44.1kHz)">:)</span>;
     case 'wrong_rate':
       return <span className="compat-badge compat-wrong-rate" title="Wrong sample rate (plays at wrong speed)">:|</span>;
     case 'incompatible':
-      return <span className="compat-badge compat-incompatible" title="Incompatible bit depth, or more than two channels">:(</span>;
+      return <span className="compat-badge compat-incompatible" title="Incompatible sample format, or more than two channels">:(</span>;
     case 'unsupported_format':
       return <span className="compat-badge compat-unknown" title="Audio format the Octatrack cannot play (convert to WAV)">??</span>;
     case 'unknown':

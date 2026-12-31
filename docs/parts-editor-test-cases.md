@@ -17,7 +17,10 @@ the device first, save the project there, then open the same bank in the app.
 | # | Operation | Test | Steps | Pass Criteria |
 |---|-----------|------|-------|---------------|
 | PE1 | Layout | Four Part tabs | Open the Parts tab | Four tabs are shown, each named from the bank - the device's own Part name, with its number beside it |
-| PE383 | Layout | Accented Part name | On the Octatrack, name a Part with É or ñ, save, open the project in the app | The tab shows the accent, not a replacement sign |
+| PE383 | Layout | Accented Part name | On the Octatrack, name a Part with Å, Ö, Ø, Æ or £, save, open the project in the app | The tab shows the same letters, not a replacement sign |
+| PE384 | Layout | Longest Part name | On the Octatrack, give a Part a name of 6 characters (the most it takes) with digits and signs such as `#`, `&` or `%`, save, open the project in the app | The tab, the Part choice of a pattern and the LFO design window show the whole name |
+| PE385 | Layout | Part without a name | On the Octatrack, clear the name of Part 3 and validate, save, open the project in the app | The tab reads "Part 3" |
+| PE386 | Layout | Part name after a copy | With Copy Parts, copy the PE384 and PE385 Parts to another bank, load the project on the Octatrack | Both names are the same as at the source, the empty one stays empty |
 | PE2 | Layout | Switching Part shows that Part | Note a parameter value, switch to another Part tab | Every value on the page changes to that Part's values |
 | PE3 | Layout | Audio page tabs | Select an audio track (T1-T8) | Page tabs read All, SRC, AMP, LFO, FX1, FX2, REC |
 | PE4 | Layout | MIDI page tabs | Select a MIDI track | Page tabs read All, NOTE, ARP, LFO, CTRL 1, CTRL 2 |
