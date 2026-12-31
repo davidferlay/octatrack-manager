@@ -1506,8 +1506,36 @@ fn backup_project_files_impl(
     backup_project_files_opts(project_path, files, label, false)
 }
 
+/// Whether the newest backup of each file is the file as it is now. Folders are named by
+/// time, so the last name is the newest one.
+fn already_backed_up(project_dir: &std::path::Path, files: &[&String]) -> bool {
+    let mut backups: Vec<_> = std::fs::read_dir(project_dir.join("backups"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| {
+            let name = entry.file_name();
+            name.to_string_lossy().get(..19).is_some_and(|stamp| {
+                chrono::NaiveDateTime::parse_from_str(stamp, "%Y-%m-%d_%H-%M-%S").is_ok()
+            })
+        })
+        .map(|entry| entry.path())
+        .collect();
+    backups.sort_unstable_by(|a, b| b.cmp(a));
+    files.iter().all(|file| {
+        let newest = backups.iter().map(|b| b.join(file)).find(|f| f.exists());
+        let read = |path| std::fs::read(path).ok();
+        newest
+            .and_then(read)
+            .is_some_and(|copy| read(project_dir.join(file)) == Some(copy))
+    })
+}
+
 /// `strict` turns a failed copy (or failed parent dir creation) into an error
 /// instead of silently skipping the file.
+///
+/// Turning Edit mode on writes nothing by itself, so it makes no new backup of files that
+/// have not changed since their last one.
 fn backup_project_files_opts(
     project_path: &str,
     files: &[String],
@@ -1534,6 +1562,9 @@ fn backup_project_files_opts(
 
     if existing_files.is_empty() {
         return Ok("No files to back up".to_string());
+    }
+    if label == "edit_mode" && already_backed_up(project_dir, &existing_files) {
+        return Ok("Already backed up".to_string());
     }
 
     std::fs::create_dir_all(&backup_dir)
@@ -4619,6 +4650,122 @@ mod tests {
             "Backup dir name '{}' should end with '_edit_mode'",
             dir_name_str
         );
+    }
+
+    /// A project with bank01, bank02 and project.work, and the backup folders given: a name
+    /// and what each file holds in it.
+    fn project_with_backups(folders: &[(&str, &[(&str, &str)])]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for f in ["bank01.work", "bank02.work", "project.work"] {
+            std::fs::write(dir.path().join(f), "now").unwrap();
+        }
+        for (folder, files) in folders {
+            let folder = dir.path().join("backups").join(folder);
+            std::fs::create_dir_all(&folder).unwrap();
+            for (name, content) in *files {
+                std::fs::write(folder.join(name), content).unwrap();
+            }
+        }
+        dir
+    }
+
+    /// Backs up one bank and project.work, and answers how many folders that added.
+    fn folders_added(dir: &tempfile::TempDir, bank: &str, label: &str) -> usize {
+        let count = || std::fs::read_dir(dir.path().join("backups")).map_or(0, |d| d.count());
+        let before = count();
+        let files = vec![bank.to_string(), "project.work".to_string()];
+        backup_project_files_opts(dir.path().to_str().unwrap(), &files, label, false).unwrap();
+        count() - before
+    }
+
+    const SAME: &[(&str, &str)] = &[("bank01.work", "now"), ("project.work", "now")];
+
+    #[test]
+    fn test_edit_mode_makes_no_second_backup_of_unchanged_files() {
+        let dir = project_with_backups(&[("2020-01-01_10-00-00_edit_mode", SAME)]);
+        assert_eq!(folders_added(&dir, "bank01.work", "edit_mode"), 0);
+        // Nor does going in and out again
+        assert_eq!(folders_added(&dir, "bank01.work", "edit_mode"), 0);
+    }
+
+    #[test]
+    fn test_edit_mode_backs_up_once_when_there_is_no_backup() {
+        let dir = project_with_backups(&[]);
+        assert_eq!(folders_added(&dir, "bank01.work", "edit_mode"), 1);
+        assert_eq!(folders_added(&dir, "bank01.work", "edit_mode"), 0);
+    }
+
+    /// One changed file is enough, and the folder holds the others too: it is one state of
+    /// the project.
+    #[test]
+    fn test_edit_mode_backs_everything_up_again_after_a_change() {
+        for changed in ["bank01.work", "project.work"] {
+            let dir = project_with_backups(&[("2020-01-01_10-00-00_edit_mode", SAME)]);
+            // The same length, so only the content tells
+            std::fs::write(dir.path().join(changed), "new").unwrap();
+            assert_eq!(folders_added(&dir, "bank01.work", "edit_mode"), 1);
+            let newest = std::fs::read_dir(dir.path().join("backups"))
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .max()
+                .unwrap();
+            for f in ["bank01.work", "project.work"] {
+                assert_eq!(
+                    std::fs::read(newest.join(f)).unwrap(),
+                    std::fs::read(dir.path().join(f)).unwrap(),
+                    "{changed} changed, {f}"
+                );
+            }
+        }
+    }
+
+    /// Edited, then edited back: the newest backup is the state in between.
+    #[test]
+    fn test_edit_mode_compares_with_the_newest_backup_of_a_file() {
+        let dir = project_with_backups(&[
+            ("2020-01-01_10-00-00_edit_mode", SAME),
+            (
+                "2021-01-01_10-00-00_edit_mode",
+                &[("bank01.work", "old"), ("project.work", "now")],
+            ),
+        ]);
+        assert_eq!(folders_added(&dir, "bank01.work", "edit_mode"), 1);
+    }
+
+    /// Edit mode on bank A, then on bank B, then on A again. Any operation's backup counts.
+    #[test]
+    fn test_edit_mode_finds_each_file_in_its_own_newest_backup() {
+        let dir = project_with_backups(&[
+            ("2020-01-01_10-00-00_copy_bank", &[("bank01.work", "now")]),
+            (
+                "2021-01-01_10-00-00_edit_mode",
+                &[("bank02.work", "now"), ("project.work", "now")],
+            ),
+        ]);
+        assert_eq!(folders_added(&dir, "bank01.work", "edit_mode"), 0);
+        assert_eq!(folders_added(&dir, "bank02.work", "edit_mode"), 0);
+    }
+
+    #[test]
+    fn test_edit_mode_backs_up_a_bank_never_backed_up() {
+        let dir = project_with_backups(&[("2020-01-01_10-00-00_edit_mode", SAME)]);
+        assert_eq!(folders_added(&dir, "bank02.work", "edit_mode"), 1);
+    }
+
+    /// A folder the app did not make says nothing about when its files were copied.
+    #[test]
+    fn test_edit_mode_does_not_count_on_a_folder_it_did_not_name() {
+        let dir = project_with_backups(&[("my own copy", SAME)]);
+        assert_eq!(folders_added(&dir, "bank01.work", "edit_mode"), 1);
+    }
+
+    /// The other operations write right after: each keeps a backup under its own name.
+    #[test]
+    fn test_other_operations_always_back_up() {
+        for label in ["copy_bank", "import_bank", "clear_bank"] {
+            let dir = project_with_backups(&[("2020-01-01_10-00-00_edit_mode", SAME)]);
+            assert_eq!(folders_added(&dir, "bank01.work", label), 1, "{label}");
+        }
     }
 
     // =========================================================================

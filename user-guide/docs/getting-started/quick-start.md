@@ -199,7 +199,7 @@ This means you can always revert changes by copying the backed-up files back int
 | Fix Incompatible Samples | Each project's `project.work` whose slot paths change, and each `markers.work` whose slots are rescaled after a file is resampled |
 | Purge Unused Samples (Clear unused sample slot assignments) | `project.work` - only when the option is enabled and at least one slot is cleared |
 | Clear Project | Targeted bank file(s), or `project.work` when clearing sample slots |
-| Edit mode toggle (in header)| Current bank file and `project.work` |
+| Edit mode toggle (in header)| Current bank file and `project.work` - only when one of them changed since its last backup |
 
 
 <img src={require('@site/static/img/screenshots/project-backup-files.png').default} alt="Automated backups" style={{width: '41%', display: 'block', margin: '0 auto'}} />

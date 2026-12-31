@@ -147,6 +147,11 @@
 | SM75 OK | All operations | Backup before copy execute | Execute any copy operation | `backups/` directory created in dest project with timestamped subfolder containing destination files |
 | SM81 OK | Copy Sample Slots | Backup source on Move to Pool | Execute Move to Pool | Source project `backups/` contains `project.work` and audio files that were moved/deleted; AUDIO pool files not backed up |
 | SM76 OK | All operations | Backup on edit mode ON | Toggle View→Edit mode | `backups/` directory created with current bank file backed up |
+| SM76b | All operations | No new backup when nothing changed | Toggle View→Edit→View→Edit several times without editing anything, then look in `backups/` | Only the first toggle adds a folder, or none if the last backup already holds the same files |
+| SM76c | All operations | Backup again after an edit | Turn Edit mode on, change a value, go back to View mode, then turn Edit mode on again | A new `_edit_mode` folder holds the bank file and `project.work` as they are now |
+| SM76d | All operations | Unchanged across restarts | Turn Edit mode on, close the app, open the same project and turn Edit mode on again without editing anything | No new folder in `backups/` |
+| SM76e | All operations | Another bank | Turn Edit mode on, go back to View mode, pick a bank with no backup yet, turn Edit mode on. Then do the same with the first bank again | The second bank gets its own backup folder. Coming back to the first one adds none |
+| SM76f | All operations | Operations always back up | Turn Edit mode on, then run Copy Banks onto the current bank | A `_copy_bank` folder is created, even though the bank had just been backed up |
 | SM78 OK | All operations | Backup backs up dest audio by filename | Execute copy_sample_slots with audio mode Copy | Backup contains destination audio files (by filename) that would be overwritten |
 | SM79 OK | All operations | Backup label in directory name | Execute different operations | Each backup dir name ends with operation label (e.g., `_copy_bank`, `_edit_mode`) |
 | **Additional Tests** | | | | |
