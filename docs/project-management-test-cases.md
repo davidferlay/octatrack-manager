@@ -131,6 +131,7 @@
 | PM98 | Memory Edit | Reserve Length disabled when None | Set Reserve Recordings to "None" in Edit mode | Reserve Length input is disabled/greyed out |
 | PM99 | Memory Edit | Reserve Length clamped to max | Set Reserve Recordings to "R1-R8" with 16-bit recorder format | Reserve Length max is clamped to 63, as on the device |
 | PM171 | Memory Edit | Longest Reserve Length, 24-bit recorders | Set the recorder format to 24-bit and try the highest Reserve Length for R1, R1-R2, ... R1-R8 | It stops at 339, 169, 113, 84, 67, 56, 48 and 42 seconds, as on the device |
+| PM175 | Memory Edit | Reserve Length follows the recorder format | Set Reserve Recordings to "R1-R8", Reserve Length to 60 in 16-bit, then switch Recorder Format to 24-bit | Reserve Length drops to 42 |
 | PM100 | Memory Edit | Changes saved with debounce | Change a memory setting in Edit mode | "Writing..." status appears briefly, then "Saved" — changes persist after page reload |
 | PM101 | Memory Edit | Reserve Length empty when zero | Enter Edit mode with Reserve Length = 0 | Field shows empty (placeholder "0"), not the character "0"; typing "10" shows "10" (not "010") |
 | PM102 | Memory Edit | Reserve Length rejects letters | Focus Reserve Length field, press letter keys (e.g. "e", "a") | No effect on field — letters are not accepted; "e" key propagates to toggle Edit mode off |
@@ -151,6 +152,9 @@
 | PM168 | Overview | Leave the missing files alone | In that window press Cancel, then open it again and press Escape | It closes, nothing is written, the badge stays |
 | PM169 | Overview | Recover the missing files | In that window press Recover, then open the project on the Octatrack | The badge goes away, both `.work` files are back and no other file changed. The Octatrack opens the project with no FILE NOT FOUND, with the content of its last save |
 | PM170 | Overview | Nothing to recover from | Delete both `bank03.work` and `bank03.strd` | No Missing files badge for that bank |
+| PM172 | Overview | Names of the missing files | In a copy of a project saved on the device, delete `bank16.work` and `arr01.work` and keep their `.strd`, then open it in the app and click the Missing files badge | The window lists Bank P and Arrangement 1, each with its file name |
+| PM173 | Overview | Missing file and unsupported bank | In a project with a bank the app cannot read, delete the `.work` of another bank and keep its `.strd`, then open the project. Press Recover, go back to the project list and open the project again | One badge at a time: Missing files first, then Unsupported banks once nothing is missing |
+| PM174 | Overview | Recovery that fails | Make the project folder read-only, then press Recover | The header shows an error naming the file that could not be made, and the Missing files badge stays |
 | PM112 | Overview | Soloed audio tracks listed | On the device, solo one or more audio tracks, save project, open Overview tab | Audio Mode section shows a "Soloed" row listing the soloed tracks as badges (like Muted and Cued); "—" when none |
 | PM113 | Overview | Soloed MIDI tracks listed | Solo one or more MIDI tracks on the device, save, open Overview tab | MIDI Mode section shows a "Soloed" row with the soloed MIDI track badges; "—" when none |
 | PM114 | Overview | Mute and solo shown independently | On the device, mute a track AND solo the same track, save, open Overview tab | The track appears in both the Muted and Soloed rows (independent masks in project.work, not mutually exclusive) |

@@ -4263,6 +4263,37 @@ mod tests {
         assert!(read_project_work(&set.join("PROJ1")).contains("PATH=../AUDIO/kit/kick.wav"));
     }
 
+    /// The commands as the app calls them, off the main thread and behind the lock.
+    #[test]
+    fn missing_work_files_are_found_then_recovered_through_the_commands() {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::write(dir.path().join("bank02.strd"), b"saved").unwrap();
+        let path = dir.path().to_string_lossy().to_string();
+        let missing = || tauri::async_runtime::block_on(get_missing_work_files(path.clone()));
+        assert_eq!(missing(), ["bank02.work"]);
+        let made = tauri::async_runtime::block_on(recover_work_files(path.clone()));
+        assert_eq!(made.unwrap(), ["bank02.work"]);
+        assert!(missing().is_empty());
+    }
+
+    #[test]
+    fn save_scene_takes_an_xdir_and_leaves_it_when_none_is_given() {
+        use crate::project_reader::tests::TestProject;
+        let project = TestProject::new();
+        let save = |xdir| {
+            let path = project.path.clone();
+            tauri::async_runtime::block_on(save_scene(path, "A".into(), 1, 4, vec![], xdir))
+                .unwrap();
+            project_reader::read_scenes(&project.path, "A", 1)
+                .unwrap()
+                .scenes[4]
+                .xdir
+        };
+        assert_eq!(save(Some([None, Some(127)])), [None, Some(127)]);
+        assert_eq!(save(None), [None, Some(127)]);
+        assert_eq!(save(Some([None, None])), [None, None]);
+    }
+
     #[test]
     fn rename_file_refuses_a_pool_path_too_long_for_the_device() {
         let root = tempfile::TempDir::new().unwrap();

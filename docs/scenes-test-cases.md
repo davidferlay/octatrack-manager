@@ -88,6 +88,7 @@ touched.
 | SC198 | Actions | XDIR goes to the other end | With the A end on a scene that holds XDIR AB, press "Copy A to B". Then empty the A scene and press "Swap A/B" | The B scene holds the same XDIR AB. After the swap it is in the A scene and gone from the B one |
 | SC199 | Actions | XDIR in several scenes | Copy a scene that holds XDIR, open the Matrix, pick three scenes with Shift, press Paste, then Clear | All three hold the XDIR, then none does |
 | SC200 | Crossfader | XDIR alone is not empty | Open the A drop-down on a Part where a scene holds only XDIR | That scene is not marked "(empty)" |
+| SC201 | Edit | XLV put in and taken out | In Edit mode, take XLV out of a track that also holds AMP VOL, then put it back with "Show all params" on; put it in another scene from the Matrix | The count of each scene goes down or up by one, the other values of the track stay as they were, and XLV comes in at MIN |
 | SC34 | Edit | Nothing else is disturbed | Change one scene, then check the other fifteen and the other Parts on the device | Only the scene that was edited changed |
 | SC35 | Edit | The device agrees | Make an edit, save, then open the project on the device | The scene holds what the app showed, and the crossfader morphs to it |
 | SC36 | Edit | Reload Part still works | Edit a scene in the app, then use Reload Part on the device | The device restores its own backup - the app never wrote to it |

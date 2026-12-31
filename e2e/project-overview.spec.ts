@@ -8,7 +8,7 @@ import { test, expect, Page } from '@playwright/test'
  * save_memory_settings), reserve length clamping, and ?tab= routing.
  */
 
-async function setupTauriMocks(page: Page, opts: { missingWork?: string[]; recoverError?: string } = {}) {
+async function setupTauriMocks(page: Page, opts: { missingWork?: string[]; recoverError?: string; backupError?: string; missingWorkError?: string; unreadableBank?: number } = {}) {
   await page.addInitScript((opts) => {
     let missingWork = opts.missingWork ?? []
     const invokeCalls: { cmd: string; args: any }[] = []
@@ -42,9 +42,10 @@ async function setupTauriMocks(page: Page, opts: { missingWork?: string[]; recov
             }
 
           case 'get_existing_banks':
-            return [0]
+            return opts.unreadableBank === undefined ? [0] : [0, opts.unreadableBank]
 
           case 'load_single_bank':
+            if (args?.bankIndex === opts.unreadableBank) throw 'Unsupported bank version'
             return {
               id: 'A', name: 'BANK A', index: 0,
               parts: [
@@ -62,6 +63,7 @@ async function setupTauriMocks(page: Page, opts: { missingWork?: string[]; recov
             return 42.5
 
           case 'get_missing_work_files':
+            if (opts.missingWorkError) throw opts.missingWorkError
             return missingWork
 
           case 'recover_work_files': {
@@ -72,6 +74,7 @@ async function setupTauriMocks(page: Page, opts: { missingWork?: string[]; recov
           }
 
           case 'backup_project_files':
+            if (opts.backupError) throw opts.backupError
             return null
 
           case 'get_system_resources':
@@ -231,9 +234,64 @@ test.describe('Overview - Memory settings editing', () => {
     await expect(input).toHaveValue('63')
   })
 
+  test('switching the recorders to 24-bit brings a reserve length past the maximum down to it', async ({ page }) => {
+    const input = compactItem(page, 'Reserve Length').locator('input.compact-input')
+    await input.fill('60')
+    await compactItem(page, 'Recorder Format').locator('select').selectOption('true')
+    // The device stops at 42 s for R1-R8 in 24-bit
+    await expect(input).toHaveValue('42')
+    await expect
+      .poll(async () => (await getInvokeCalls(page, 'save_memory_settings')).slice(-1)[0]?.args.settings)
+      .toMatchObject({ record_24bit: true, reserved_recorder_count: 8, reserved_recorder_length: 42 })
+  })
+
+  test('fewer recorders leave room for a longer reserve length', async ({ page }) => {
+    const input = compactItem(page, 'Reserve Length').locator('input.compact-input')
+    await compactItem(page, 'Reserve Recordings').locator('select').selectOption('1')
+    await input.fill('999')
+    await expect(input).toHaveValue('508')
+  })
+
   test('reserve length is disabled when no recorders are reserved', async ({ page }) => {
     await compactItem(page, 'Reserve Recordings').locator('select').selectOption('0')
     await expect(compactItem(page, 'Reserve Length').locator('input.compact-input')).toBeDisabled()
+  })
+})
+
+test.describe('Backup on Edit mode', () => {
+  const toggle = (page: Page) => page.locator('.mode-toggle')
+  const editable = (page: Page) => page.locator('.compact-select').first()
+
+  // The backend skips the backup when nothing changed, on this very label and these files
+  test('each switch to Edit asks for a backup of the bank on show and the project file', async ({ page }) => {
+    await setupTauriMocks(page)
+    await openOverview(page)
+    const asked = {
+      cmd: 'backup_project_files',
+      args: { projectPath: '/test/project', files: ['bank01.work', 'project.work'], label: 'edit_mode' },
+    }
+    expect(await getInvokeCalls(page, 'backup_project_files')).toEqual([])
+
+    await toggle(page).click()
+    await expect(editable(page)).toBeVisible()
+    expect(await getInvokeCalls(page, 'backup_project_files')).toEqual([asked])
+
+    // Going back to View asks for none
+    await toggle(page).click()
+    await expect(editable(page)).toHaveCount(0)
+    expect(await getInvokeCalls(page, 'backup_project_files')).toEqual([asked])
+
+    await page.keyboard.press('e')
+    await expect(editable(page)).toBeVisible()
+    expect(await getInvokeCalls(page, 'backup_project_files')).toEqual([asked, asked])
+  })
+
+  test('Edit mode opens even when the backup fails', async ({ page }) => {
+    await setupTauriMocks(page, { backupError: 'Failed to create backup directory: read-only' })
+    await openOverview(page)
+    await toggle(page).click()
+    await expect(editable(page)).toBeVisible()
+    expect(await getInvokeCalls(page, 'backup_project_files')).toHaveLength(1)
   })
 })
 
@@ -276,6 +334,47 @@ test.describe('Missing .work files', () => {
     await expect.poll(async () => (await getInvokeCalls(page, 'load_project_metadata')).length).toBeGreaterThan(reads)
     await expect(page.locator('.save-status-indicator')).toHaveClass(/idle/)
     await expect(badge(page)).toHaveCount(0)
+  })
+
+  test('one file is named in the singular, and the cross or the backdrop closes the window', async ({ page }) => {
+    await setupTauriMocks(page, { missingWork: ['project.work'] })
+    await openOverview(page)
+    for (const close of [
+      () => modal(page).locator('.modal-close').click(),
+      () => page.locator('.modal-overlay').click({ position: { x: 5, y: 5 } }),
+    ]) {
+      await badge(page).click()
+      await expect(modal(page).locator('li')).toHaveText(['Project settings and sample slots (project.work)'])
+      await close()
+      await expect(modal(page)).toHaveCount(0)
+    }
+    expect(await getInvokeCalls(page, 'recover_work_files')).toHaveLength(0)
+
+    await badge(page).click()
+    await modal(page).getByRole('button', { name: 'Recover' }).click()
+    await expect(page.locator('.save-status-indicator')).toHaveText('Recovered 1 file')
+  })
+
+  test('a check that fails leaves the project open, with no badge', async ({ page }) => {
+    await setupTauriMocks(page, { missingWorkError: 'Permission denied' })
+    await openOverview(page)
+    await expect.poll(async () => (await getInvokeCalls(page, 'get_missing_work_files')).length).toBeGreaterThan(0)
+    await expect(page.locator('.overview-tab')).toBeVisible()
+    await expect(badge(page)).toHaveCount(0)
+  })
+
+  test('comes before the warning on unsupported banks', async ({ page }) => {
+    await setupTauriMocks(page, { missingWork: ['bank02.work'], unreadableBank: 2 })
+    await openOverview(page)
+    await expect(badge(page)).toHaveText('Missing files')
+  })
+
+  test('with none missing, a bank that cannot be read is named', async ({ page }) => {
+    await setupTauriMocks(page, { unreadableBank: 2 })
+    await openOverview(page)
+    await expect(badge(page)).toHaveText('Unsupported banks')
+    await badge(page).click()
+    await expect(modal(page)).toContainText('Failed banks: C')
   })
 
   test('says so when a file cannot be made, and keeps the badge', async ({ page }) => {

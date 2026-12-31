@@ -2180,29 +2180,35 @@ mod tests {
         assert_eq!(backup_count, 1);
     }
 
+    /// `markers.work`, or the saved copy it is made from when the project has no other.
     #[test]
     fn clearing_an_unused_slot_backs_up_the_markers_too() {
-        let temp = tempfile::TempDir::new().unwrap();
-        let project_dir = temp.path().join("PROJ");
-        std::fs::create_dir(&project_dir).unwrap();
-        write_full_project_with_sample_block(&project_dir, "STATIC", 1, "loaded.wav");
-        touch(&project_dir.join("loaded.wav"));
-        use ot_tools_io::{MarkersFile, OctatrackFileIO};
-        MarkersFile::default()
-            .to_data_file(&project_dir.join("markers.work"))
-            .unwrap();
-        let before = std::fs::read(project_dir.join("markers.work")).unwrap();
+        for name in ["markers.work", "markers.strd"] {
+            let temp = tempfile::TempDir::new().unwrap();
+            let project_dir = temp.path().join("PROJ");
+            std::fs::create_dir(&project_dir).unwrap();
+            write_full_project_with_sample_block(&project_dir, "STATIC", 1, "loaded.wav");
+            touch(&project_dir.join("loaded.wav"));
+            use ot_tools_io::{MarkersFile, OctatrackFileIO};
+            MarkersFile::default()
+                .to_data_file(&project_dir.join(name))
+                .unwrap();
+            let before = std::fs::read(project_dir.join(name)).unwrap();
 
-        clear_unused_slot_assignments(&project_dir.to_string_lossy()).unwrap();
+            clear_unused_slot_assignments(&project_dir.to_string_lossy()).unwrap();
 
-        let backup = std::fs::read_dir(project_dir.join("backups"))
-            .unwrap()
-            .next()
-            .unwrap()
-            .unwrap()
-            .path()
-            .join("markers.work");
-        assert!(std::fs::read(backup).expect("no backup of the markers") == before);
+            let backup = std::fs::read_dir(project_dir.join("backups"))
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap()
+                .path()
+                .join(name);
+            assert!(
+                std::fs::read(backup).expect("no backup of the markers") == before,
+                "{name}"
+            );
+        }
     }
 
     #[test]

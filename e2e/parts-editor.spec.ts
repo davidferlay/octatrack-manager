@@ -5677,6 +5677,56 @@ test.describe('Scenes - XDIR of the inputs', () => {
   })
 })
 
+/** XLV is one value of a track, where the other pages hold six. */
+test.describe('Scenes - XLV of a track', () => {
+  const lastSave = async (page: Page, act: () => Promise<void>) => {
+    const before = (await getInvokeCalls(page, 'save_scene')).length
+    await act()
+    await expect
+      .poll(async () => (await getInvokeCalls(page, 'save_scene')).length)
+      .toBeGreaterThan(before)
+    const calls = await getInvokeCalls(page, 'save_scene')
+    return calls[calls.length - 1].args
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await setupTauriMocks(page)
+    await page.goto('/#/project?path=%2Fmock%2FTESTPROJECT&name=TESTPROJECT')
+    await page.getByRole('button', { name: 'Scenes', exact: true }).click()
+    await expect(page.locator('.scenes-grid')).toBeVisible()
+    await page.locator('.mode-toggle').click()
+  })
+
+  test('is taken out and put back in the scene view, and nothing else moves', async ({ page }) => {
+    const xlv = page.locator('.scene-track').first().locator('tr', { hasText: 'XLV' })
+    const out = await lastSave(page, () => xlv.locator('.scene-clear-one').click())
+    expect(out.sceneId).toBe(0)
+    expect(out.tracks[0].xlv).toBeNull()
+    expect(out.tracks[0].amp).toEqual([null, null, null, 100, null, null])
+    await expect(page.locator('.scene-card').nth(0).locator('.scene-count')).toHaveText('1')
+
+    await page.locator('.scene-show-all').click()
+    const back = await lastSave(page, () => xlv.locator('.scene-add').click())
+    expect(back.tracks.map((t: { xlv: number | null }) => t.xlv))
+      .toEqual([0, null, null, null, null, null, null, null])
+    expect(back.tracks[0].amp).toEqual([null, null, null, 100, null, null])
+  })
+
+  test('is put in another scene from the Matrix', async ({ page }) => {
+    await page.locator('.scene-view-tab', { hasText: 'Matrix' }).click()
+    const line = page.locator('.scene-matrix-table tbody tr', { hasText: 'XLV' })
+    await expect(line).toHaveCount(1)
+    const added = await lastSave(page, () =>
+      line.locator('.scene-matrix-cell').nth(5).locator('.scene-add').click())
+    expect(added.sceneId).toBe(5)
+    expect(added.tracks[0].xlv).toBe(0)
+    // Scene 6 keeps what it held
+    expect(added.tracks[0].amp).toEqual([null, null, null, 80, null, 9])
+    expect(added.tracks[0].lfo).toEqual([null, null, null, 12, null, null])
+    await expect(page.locator('.scene-card').nth(5).locator('.scene-count')).toHaveText('4')
+  })
+})
+
 test.describe('Scenes - Reload value from Part and pin', () => {
   test.beforeEach(async ({ page }) => {
     await setupTauriMocks(page, { partsEditedBitmask: 1, partsSavedState: [1, 0, 0, 0] })

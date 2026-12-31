@@ -10298,8 +10298,32 @@ pub fn copy_sample_slots(
     let mut dest_project_data = ProjectFile::from_data_file(&dest_project_file_path)
         .map_err(|e| format!("Failed to read destination project: {:?}", e))?;
 
-    // Get Audio Pool path for move_to_pool mode (only when copying between different projects)
     let same_project = source_project == dest_project;
+
+    // Refused before any file is copied or moved
+    if copy_assignments {
+        let slots = &source_project_data.slots;
+        for &id in &source_indices {
+            let idx = (id - 1) as usize;
+            let of_kind = [
+                ("static", slots.static_slots.get(idx)),
+                ("flex", slots.flex_slots.get(idx)),
+            ];
+            for (kind, slot) in of_kind {
+                if slot_type != kind && slot_type != "both" {
+                    continue;
+                }
+                if let Some(path) = slot.and_then(|s| s.as_ref()?.path.as_ref()) {
+                    let path = path.to_string_lossy();
+                    let copied =
+                        path_once_copied(&path, audio_mode, source_path, dest_path, same_project);
+                    check_slot_path(dest_path, &copied)?;
+                }
+            }
+        }
+    }
+
+    // Get Audio Pool path for move_to_pool mode (only when copying between different projects)
     let audio_pool_path = if copy_assignments && audio_mode == "move_to_pool" && !same_project {
         let status = get_audio_pool_status(source_project)?;
         if !status.exists {
@@ -10834,6 +10858,28 @@ fn place_in_dir(src: &Path, dest_dir: &Path) -> (String, bool) {
         }
         candidate = format!("{stem}-{n}{ext}");
         n += 1;
+    }
+}
+
+/// The PATH `handle_audio_file` gives a slot, known before it touches any file.
+/// ponytail: two new samples of one name both read as the plain name here, the second gets its
+/// `-2` later; the check after `handle_audio_file` still refuses that one if it is too long.
+fn path_once_copied(
+    slot_path: &str,
+    audio_mode: &str,
+    source_path: &Path,
+    dest_path: &Path,
+    same_project: bool,
+) -> String {
+    let file = source_path.join(slot_path);
+    match audio_mode {
+        "move_to_pool" if !same_project && !slot_path.starts_with("../AUDIO") => format!(
+            "../AUDIO/{}",
+            file.file_name().unwrap_or_default().to_string_lossy()
+        ),
+        "mirror" if slot_path.starts_with("../") => slot_path.to_string(),
+        "mirror" | "copy" if file.exists() => place_in_dir(&file, dest_path).0,
+        _ => slot_path.to_string(),
     }
 }
 
@@ -20650,6 +20696,47 @@ pub(crate) mod tests {
             assert!(recover_work_files(path).unwrap().is_empty());
         }
 
+        /// The one that cannot be made is named and stays missing, so it can be tried again.
+        #[test]
+        fn a_missing_work_file_that_cannot_be_made_is_named_and_stays_missing() {
+            let dir = TempDir::new().unwrap();
+            let path = dir.path().to_str().unwrap();
+            fs::write(dir.path().join("bank01.strd"), "saved a").unwrap();
+            // A folder cannot be copied as a file
+            fs::create_dir(dir.path().join("bank03.strd")).unwrap();
+
+            let error = recover_work_files(path).unwrap_err();
+            assert!(error.starts_with("Could not make bank03.work"), "{error}");
+            assert_eq!(missing_work_files(path), ["bank03.work"]);
+            assert_eq!(
+                fs::read(dir.path().join("bank01.work")).unwrap(),
+                b"saved a"
+            );
+        }
+
+        /// Every file the device needs is looked for, and none it does not.
+        #[test]
+        fn the_work_files_looked_for_are_those_of_a_whole_project() {
+            let dir = TempDir::new().unwrap();
+            for n in 0..=17 {
+                fs::write(dir.path().join(format!("bank{n:02}.strd")), "").unwrap();
+                fs::write(dir.path().join(format!("arr{n:02}.strd")), "").unwrap();
+            }
+            for name in ["project.strd", "markers.strd"] {
+                fs::write(dir.path().join(name), "").unwrap();
+            }
+            let missing = missing_work_files(dir.path().to_str().unwrap());
+            let banks = (1..=16).map(|n| format!("bank{n:02}.work"));
+            let arrangements = (1..=8).map(|n| format!("arr{n:02}.work"));
+            let wanted: Vec<String> = ["project.work", "markers.work"]
+                .map(String::from)
+                .into_iter()
+                .chain(banks)
+                .chain(arrangements)
+                .collect();
+            assert_eq!(missing, wanted);
+        }
+
         /// Positive control: defaulting must not silently replace values that ARE present.
         /// A project whose tempo is on disk must still report that tempo, not the default.
         #[test]
@@ -24336,6 +24423,43 @@ pub(crate) mod tests {
                 output.contains("BPMx24=2832"),
                 "BPMx24=2832 should be preserved for slot 2"
             );
+        }
+
+        /// One path the device could not open refuses the whole fix, before any file is copied.
+        #[test]
+        fn test_fix_missing_samples_refuses_a_path_too_long_for_the_device() {
+            let root = TempDir::new().unwrap();
+            let project = root.path().join("SET").join("PROJECT");
+            let found = root.path().join("found");
+            fs::create_dir_all(&project).unwrap();
+            fs::create_dir(&found).unwrap();
+            let resolution = |on_card: usize| {
+                let filename = format!("{}.wav", "x".repeat(on_card - "/SET/PROJECT/.wav".len()));
+                fs::write(found.join(&filename), b"audio").unwrap();
+                SampleResolution {
+                    found_path: found.join(&filename).to_string_lossy().to_string(),
+                    action: "copy_to_project".to_string(),
+                    new_slot_path: filename.clone(),
+                    filename,
+                }
+            };
+            // A file name is 255 bytes at most here, so 259 is reached with the folders
+            let (fits, long) = (resolution(259), resolution(260));
+            let content = create_raw_project_work_with_custom_fields(&[
+                ("FLEX", 1, &fits.filename, None, Some(-1), Some(400)),
+                ("FLEX", 2, &long.filename, None, Some(-1), Some(400)),
+            ]);
+            write_raw_project_work(&project, &content);
+            let before = fs::read(project.join("project.work")).unwrap();
+            let fix = |list| fix_missing_samples(project.to_str().unwrap(), list);
+
+            let error = fix(vec![fits.clone(), long]).map(|_| ()).unwrap_err();
+            assert!(error.contains("259"), "{error}");
+            assert!(!project.join(&fits.filename).exists(), "nothing was copied");
+            assert_eq!(fs::read(project.join("project.work")).unwrap(), before);
+
+            assert_eq!(fix(vec![fits.clone()]).unwrap().files_copied, 1);
+            assert!(project.join(&fits.filename).exists());
         }
 
         #[test]
@@ -30044,6 +30168,52 @@ pub(crate) mod tests {
             assert_eq!(static_markers(dest.path(), 4), whole(88_200));
         }
 
+        /// The same between Flex slots, which are written by code of their own.
+        #[test]
+        fn test_copy_flex_slots_without_attributes_takes_the_tempo_and_markers_of_the_new_sample() {
+            let dest = slot_with_settings();
+            let as_flex =
+                surgical_write_tests::read_raw_project_work(dest.path()).replace("STATIC", "FLEX");
+            surgical_write_tests::write_raw_project_work(dest.path(), &as_flex);
+            let mut markers = MarkersFile::default();
+            markers.flex_slots[3] = old_markers();
+            markers
+                .to_data_file(&dest.path().join("markers.work"))
+                .unwrap();
+            let src = setup_project_for_assign(&[("FLEX", 1, "loop.wav"), ("FLEX", 2, "old.wav")]);
+            write_silent_wav(&src.path().join("loop.wav"), 88_200);
+            write_silent_wav(&src.path().join("old.wav"), 176_400);
+            let copy = |from: u8| {
+                copy_sample_slots(
+                    src.path().to_str().unwrap(),
+                    dest.path().to_str().unwrap(),
+                    "flex",
+                    vec![from],
+                    vec![4],
+                    true,
+                    "copy",
+                    false,
+                    vec![],
+                )
+                .unwrap();
+                let markers = MarkersFile::from_data_file(&dest.path().join("markers.work"));
+                (
+                    sample_block(dest.path(), "FLEX", 4),
+                    markers.unwrap().flex_slots[3],
+                )
+            };
+
+            let (same, markers) = copy(2);
+            assert!(same.contains("BPMx24=2160\r"), "{same}");
+            assert_eq!(markers, old_markers());
+
+            let (other, markers) = copy(1);
+            assert!(other.contains("TRIM_BARSx100=100\r"), "{other}");
+            assert!(!other.contains("BPMx24"), "{other}");
+            assert_keeps_its_attributes(&other);
+            assert_eq!(markers, whole(88_200));
+        }
+
         /// The device zeroes the markers of a slot it clears. Left behind, the loop point and
         /// slices came back with the next sample.
         #[test]
@@ -30064,9 +30234,77 @@ pub(crate) mod tests {
             assert!(after.check_checksum().unwrap(), "the device checks it");
         }
 
+        #[test]
+        fn test_clear_flex_slots_zeroes_their_markers_and_no_static_one() {
+            let dir = setup_project_for_assign(&[
+                ("FLEX", 4, "a.wav"),
+                ("FLEX", 5, "b.wav"),
+                ("FLEX", 128, "c.wav"),
+                ("STATIC", 4, "a.wav"),
+            ]);
+            let path = dir.path().join("markers.work");
+            let mut markers = MarkersFile::default();
+            for slot in [3, 4, 127] {
+                markers.flex_slots[slot] = old_markers();
+                markers.static_slots[slot] = old_markers();
+            }
+            markers.to_data_file(&path).unwrap();
+
+            clear_sample_slots(dir.path().to_str().unwrap(), "FLEX", vec![4, 128]).unwrap();
+
+            let after = MarkersFile::from_data_file(&path).unwrap();
+            markers.flex_slots[3] = SlotMarkers::default();
+            markers.flex_slots[127] = SlotMarkers::default();
+            assert!(
+                after.flex_slots == markers.flex_slots,
+                "slots 4 and 128 only"
+            );
+            assert!(after.static_slots == markers.static_slots, "no Static slot");
+        }
+
+        #[test]
+        fn test_clear_slot_of_a_project_without_markers_work() {
+            for saved_copy in [true, false] {
+                let dir = slot_with_settings();
+                let (work, strd) = (
+                    dir.path().join("markers.work"),
+                    dir.path().join("markers.strd"),
+                );
+                if saved_copy {
+                    fs::rename(&work, &strd).unwrap();
+                } else {
+                    fs::remove_file(&work).unwrap();
+                }
+                clear_sample_slots(dir.path().to_str().unwrap(), "STATIC", vec![4]).unwrap();
+                assert_eq!(sample_block(dir.path(), "STATIC", 4), "");
+                assert!(!work.exists(), "none is made up");
+                assert_eq!(strd.exists(), saved_copy);
+                if saved_copy {
+                    let after = MarkersFile::from_data_file(&strd).unwrap();
+                    assert!(after.static_slots[3] == SlotMarkers::default());
+                }
+            }
+        }
+
+        #[test]
+        fn test_clear_slot_says_so_when_the_markers_cannot_be_read() {
+            let dir = slot_with_settings();
+            fs::write(dir.path().join("markers.work"), b"not markers").unwrap();
+            let error = clear_sample_slots(dir.path().to_str().unwrap(), "STATIC", vec![4])
+                .map(|_| ())
+                .unwrap_err();
+            assert!(error.starts_with("Failed to read markers file"), "{error}");
+        }
+
         /// Copy Sample Slots into a project of a longer path: nothing is written.
         #[test]
         fn test_copy_slots_refuses_a_path_too_long_for_the_device() {
+            for kind in ["static", "flex"] {
+                refuses_to_copy_a_long_path(kind);
+            }
+        }
+
+        fn refuses_to_copy_a_long_path(kind: &str) {
             let (set, src, _) = copy_slots_set();
             let dest = set.path().join("D".repeat(120));
             fs::create_dir_all(&dest).unwrap();
@@ -30076,7 +30314,7 @@ pub(crate) mod tests {
             let name = format!("{}.wav", "x".repeat(150));
             write_silent_wav(&src.join(&name), 1000);
             let content = surgical_write_tests::create_raw_project_work_with_custom_fields(&[(
-                "STATIC",
+                kind.to_uppercase().as_str(),
                 1,
                 name.as_str(),
                 None,
@@ -30089,7 +30327,7 @@ pub(crate) mod tests {
             let error = copy_sample_slots(
                 src.to_str().unwrap(),
                 dest.to_str().unwrap(),
-                "static",
+                kind,
                 vec![1],
                 vec![1],
                 true,
@@ -30098,8 +30336,74 @@ pub(crate) mod tests {
                 vec![],
             )
             .unwrap_err();
-            assert!(error.contains("259"), "{error}");
+            assert!(error.contains("259"), "{kind}: {error}");
             assert_eq!(fs::read(dest.join("project.work")).unwrap(), before);
+            assert!(!dest.join(&name).exists(), "{kind}: the sample stays too");
+        }
+
+        /// Move to Pool with one sample whose path in the pool is too long: none is moved, the
+        /// source project still plays them all.
+        #[test]
+        fn test_copy_slots_moves_nothing_to_the_pool_when_one_path_is_too_long() {
+            let (set, _, dest) = copy_slots_set();
+            // 258 characters in the project, 260 in the pool
+            let long_set = set.path().join("S".repeat(100));
+            fs::create_dir_all(long_set.join("AUDIO")).unwrap();
+            for project in ["SRC", "DEST"] {
+                fs::create_dir_all(long_set.join(project)).unwrap();
+                for f in ["project.work", "markers.work"] {
+                    fs::copy(dest.join(f), long_set.join(project).join(f)).unwrap();
+                }
+            }
+            let (src, dest) = (long_set.join("SRC"), long_set.join("DEST"));
+            let long = format!("{}.wav", "x".repeat(148));
+            for name in ["kick.wav", long.as_str()] {
+                write_silent_wav(&src.join(name), 1000);
+            }
+            let content = surgical_write_tests::create_raw_project_work_with_custom_fields(&[
+                ("STATIC", 1, "kick.wav", None, Some(-1), Some(400)),
+                ("STATIC", 2, long.as_str(), None, Some(-1), Some(400)),
+            ]);
+            surgical_write_tests::write_raw_project_work(&src, &content);
+            let read = |p: &Path| fs::read(p.join("project.work")).unwrap();
+            let before = (read(&src), read(&dest));
+
+            let error = copy_sample_slots(
+                src.to_str().unwrap(),
+                dest.to_str().unwrap(),
+                "static",
+                vec![1, 2],
+                vec![1, 2],
+                true,
+                "move_to_pool",
+                false,
+                vec![],
+            )
+            .unwrap_err();
+            assert!(error.contains("259"), "{error}");
+            assert_eq!((read(&src), read(&dest)), before);
+            for name in ["kick.wav", long.as_str()] {
+                assert!(src.join(name).exists(), "{name} is still in the project");
+                assert!(!long_set.join("AUDIO").join(name).exists(), "{name}");
+            }
+        }
+
+        /// Only a path on the card can be too long for the device: what a slot points at
+        /// outside of it is on this computer.
+        #[test]
+        fn test_a_path_outside_the_card_is_not_measured() {
+            let set = Path::new("/home/me/card/SET");
+            let long = "x".repeat(300);
+            let refused = |file: String| check_device_path_length(set, Path::new(&file)).is_err();
+            assert!(refused(format!("/home/me/card/SET/AUDIO/{long}.wav")));
+            assert!(refused(format!("/home/me/card/OTHER/{long}.wav")));
+            assert!(!refused(format!("/elsewhere/{long}.wav")));
+            // The folders above the card do not count
+            let deep = PathBuf::from(format!("/{long}/card/SET"));
+            assert!(check_device_path_length(&deep, &deep.join("AUDIO/kick.wav")).is_ok());
+            // Characters, not bytes
+            let accents = "\u{e9}".repeat(259 - "/SET/AUDIO/.wav".len());
+            assert!(!refused(format!("/home/me/card/SET/AUDIO/{accents}.wav")));
         }
 
         /// 259 characters from the root of the card is the longest path the device opens

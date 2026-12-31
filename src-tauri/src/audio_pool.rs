@@ -405,7 +405,7 @@ fn needs_conversion(path: &Path) -> bool {
                 if let Ok(reader) = aifc::AifcReader::new(&mut stream) {
                     let info = reader.info();
                     let bit_depth = match info.sample_format {
-                        aifc::SampleFormat::I16 => 16,
+                        aifc::SampleFormat::I16 | aifc::SampleFormat::I16LE => 16,
                         aifc::SampleFormat::I24 => 24,
                         aifc::SampleFormat::I32 => 32,
                         _ => 0,
@@ -3082,6 +3082,49 @@ mod tests {
                 wanted,
                 "{channels} channels, rate {rate:?}"
             );
+        }
+    }
+
+    /// An AIFF-C as the Octatrack plays it: listed with its format, and copied as it is.
+    #[test]
+    fn an_aifc_file_is_read_and_copied_like_an_aiff() {
+        let dir = TempDir::new().unwrap();
+        let dest = dir.path().join("dest");
+        fs::create_dir(&dest).unwrap();
+        for (bits, code) in [(16u16, b"NONE"), (24, b"NONE"), (16, b"sowt")] {
+            let data = vec![0u8; 100 * 2 * bits as usize / 8];
+            let mut chunks = b"AIFCFVER\0\0\0\x04\xA2\x80\x51\x40COMM\0\0\0\x18".to_vec();
+            chunks.extend(2u16.to_be_bytes());
+            chunks.extend(100u32.to_be_bytes());
+            chunks.extend(bits.to_be_bytes());
+            chunks.extend([0x40, 0x0E, 0xAC, 0x44, 0, 0, 0, 0, 0, 0]);
+            chunks.extend(code);
+            chunks.extend([0, 0]); // the name of the compression, empty
+            chunks.extend(b"SSND");
+            chunks.extend((8 + data.len() as u32).to_be_bytes());
+            chunks.extend([0; 8]);
+            chunks.extend(data);
+            let mut aifc = b"FORM".to_vec();
+            aifc.extend((chunks.len() as u32).to_be_bytes());
+            aifc.extend(chunks);
+            let path = dir.path().join("loop.AIFC");
+            fs::write(&path, &aifc).unwrap();
+
+            assert_eq!(
+                extract_audio_metadata(&path),
+                (Some(2), Some(bits as u32), Some(44100)),
+                "{bits}-bit"
+            );
+            assert!(!super::needs_conversion(&path), "{bits}-bit");
+            let copy = copy_single_file_with_progress(
+                path.to_str().unwrap(),
+                dest.to_str().unwrap(),
+                true,
+                |_, _| {},
+                None,
+            )
+            .unwrap();
+            assert_eq!(fs::read(copy).unwrap(), aifc);
         }
     }
 

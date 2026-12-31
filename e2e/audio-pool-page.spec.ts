@@ -29,6 +29,10 @@ async function setupMocks(page: Page) {
           case 'copy_audio_file_with_progress':
             ;(window as any).__copyCalls.push(args)
             return (args?.destinationDir || '') + '/kick.wav'
+          case 'plugin:dialog|open':
+            return args?.options?.directory ? '/usb/pack' : ['/usb/loop.aifc', '/usb/kick.wav']
+          case 'list_audio_files_recursive':
+            return ['/usb/pack/a.aifc', '/usb/pack/deep/b.wav']
           case 'read_audio_file':
             return new ArrayBuffer(8)
           case 'rename_file':
@@ -82,6 +86,38 @@ test.describe('Audio Pool page — Source to Pool drag', () => {
     await page.locator('.source-panel tr', { hasText: 'Loops' }).first().click()
     await expect(page.locator('.source-panel tr.selected', { hasText: 'Loops' })).toBeVisible()
     expect(await page.evaluate(() => (window as any).__copyCalls.length)).toBe(0)
+  })
+})
+
+test.describe('Audio Pool page - Import button', () => {
+  const copied = (page: Page) => page.evaluate(() =>
+    (window as any).__copyCalls.map((c: any) => [c.sourcePath, c.destinationDir]))
+  const asked = (page: Page) => page.evaluate(() =>
+    (window as any).__invokeCalls.filter(([c]: [string]) => c === 'plugin:dialog|open').map(([, a]: [string, any]) => a.options))
+  const choose = async (page: Page, entry: RegExp) => {
+    await page.locator('.import-dropdown-container > button').click()
+    await page.locator('.import-dropdown-item', { hasText: entry }).click()
+  }
+
+  test('offers every format the Octatrack reads, .aifc included, and copies the files picked', async ({ page }) => {
+    await setupMocks(page)
+    await openPage(page)
+    await choose(page, /Files/)
+    await expect.poll(async () => copied(page)).toEqual([
+      ['/usb/loop.aifc', '/test/set/AUDIO'], ['/usb/kick.wav', '/test/set/AUDIO'],
+    ])
+    expect(await asked(page)).toMatchObject([{
+      directory: false, multiple: true, filters: [{ extensions: ['wav', 'aif', 'aiff', 'aifc'] }],
+    }])
+  })
+
+  test('copies the audio files of a folder, subfolders included', async ({ page }) => {
+    await setupMocks(page)
+    await openPage(page)
+    await choose(page, /Folder/)
+    await expect.poll(async () => copied(page)).toEqual([
+      ['/usb/pack/a.aifc', '/test/set/AUDIO'], ['/usb/pack/deep/b.wav', '/test/set/AUDIO'],
+    ])
   })
 })
 
