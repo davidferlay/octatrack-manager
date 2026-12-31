@@ -310,7 +310,7 @@ mod tests {
         let copies = read_part_copies(&project.path, "A", 0).unwrap();
         let mut tracks = copies.edited.scenes.scenes[scene].tracks.clone();
         f(&mut tracks[track]);
-        save_scene(&project.path, "A", 0, scene as u8, tracks).unwrap();
+        save_scene(&project.path, "A", 0, scene as u8, tracks, None).unwrap();
     }
 
     /// Part 1 saved with one scene lock (scene 3, T2, FX1 position 3), then left as it is.

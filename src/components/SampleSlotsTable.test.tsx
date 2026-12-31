@@ -1158,6 +1158,28 @@ describe('SampleSlotsTable — slot drop validation', () => {
     expect(await screen.findByText(/1 skipped \(the Octatrack cannot read this name, rename it first: 日本\.wav\)/)).toBeInTheDocument()
   })
 
+  it('skips a file whose path on the card is over 259 characters, in the pool or the project', async () => {
+    renderWithProvider(
+      <SampleSlotsTable slots={makeSlots([100, 101])} slotPrefix="F" tableType="flex" isEditMode projectPath="/card/SET/PROJECT" audioPoolPath="/card/SET/AUDIO" />
+    )
+    const file = (dir: string, onCard: number) => `${dir}/${'x'.repeat(onCard - `${dir}/.wav`.length)}.wav`
+    const long = file('/SET/AUDIO', 260)
+    const fits = file('/SET/AUDIO', 259)
+    // Counted from the root of the card, not of this computer
+    dropFilesOn('F100', [`/card${long}`, `/card${fits}`])
+    await waitFor(() => expect(assignCall()).toBeTruthy())
+    expect((assignCall()![1] as { assignments: unknown[] }).assignments).toEqual([
+      { slot_index: 100, audio_path: `../${fits.slice(5)}`, set_defaults: true },
+    ])
+    expect(await screen.findByText(/1 skipped \(path over the 259 characters the Octatrack opens, shorten the name or its folders first: x+\.wav\)/)).toBeInTheDocument()
+
+    mockInvoke.mockClear()
+    // Copied next to the project, whose folder counts
+    dropFilesOn('F3', [`/elsewhere/${file('/SET/PROJECT', 260).split('/').pop()}`])
+    expect(await screen.findByText(/^Nothing assigned\. 1 skipped \(path over/)).toBeInTheDocument()
+    expect(assignCall()).toBeUndefined()
+  })
+
   it('assigns nothing when the only file has a name the device cannot read', async () => {
     renderWithProvider(
       <SampleSlotsTable slots={makeSlots([100])} slotPrefix="F" tableType="flex" isEditMode projectPath="/proj" />

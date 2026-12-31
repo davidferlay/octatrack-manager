@@ -86,7 +86,7 @@ pub(crate) fn has_valid_audio_pool(audio_path: &Path) -> bool {
     {
         if let Some(ext) = entry.path().extension() {
             let ext_str = ext.to_string_lossy().to_lowercase();
-            if ext_str == "wav" || ext_str == "aif" || ext_str == "aiff" {
+            if ["wav", "aif", "aiff", "aifc"].contains(&ext_str.as_str()) {
                 return true; // Found at least one valid audio file
             }
         }
@@ -837,6 +837,18 @@ mod tests {
         assert!(
             has_valid_audio_pool(&audio_path),
             "Should detect AIFF files"
+        );
+    }
+    #[test]
+    fn test_has_valid_audio_pool_with_aiff_c() {
+        let temp_dir = TempDir::new().unwrap();
+        let audio_path = temp_dir.path().join("AUDIO");
+        fs::create_dir_all(&audio_path).unwrap();
+        fs::write(audio_path.join("sample.aifc"), [0u8; 44]).unwrap();
+
+        assert!(
+            has_valid_audio_pool(&audio_path),
+            "Should detect AIFC files"
         );
     }
 

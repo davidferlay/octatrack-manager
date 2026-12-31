@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { flexMemoryBytes } from './flexMemory'
+import { flexMemoryBytes, maxReserveSeconds } from './flexMemory'
 
 // Page counts read on the OS: 128 slots of a 30,000 frame mono file
 describe('flexMemoryBytes', () => {
@@ -19,5 +19,23 @@ describe('flexMemoryBytes', () => {
     ['unknown depth', 60_000, null, false, 10],
   ] as const)('%s', (_name, size, depth, flex24, pages) => {
     expect(flexMemoryBytes(size, depth, flex24)).toBe(pages * 6144)
+  })
+})
+
+// Read on the OS, for 1 to 8 recorders
+describe('maxReserveSeconds', () => {
+  const upTo8 = (record24bit: boolean) =>
+    [1, 2, 3, 4, 5, 6, 7, 8].map(n => maxReserveSeconds(n, record24bit))
+
+  it('16-bit', () => {
+    expect(upTo8(false)).toEqual([508, 254, 169, 127, 101, 84, 72, 63])
+  })
+
+  it('24-bit', () => {
+    expect(upTo8(true)).toEqual([339, 169, 113, 84, 67, 56, 48, 42])
+  })
+
+  it('no recorder', () => {
+    expect(maxReserveSeconds(0, false)).toBe(0)
   })
 })

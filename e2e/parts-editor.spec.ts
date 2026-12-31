@@ -171,7 +171,8 @@ async function setupTauriMocks(page: Page, options?: MockOptions) {
                 + [t.machine, t.lfo, t.amp, t.fx1, t.fx2]
                   .reduce((m, page) => m + (page as (number | null)[]).filter(v => v !== null).length, 0)
                 + (t.xlv === null ? 0 : 1), 0)
-              return { scene_id: sceneId, tracks, locked_count }
+              // Scene 4 holds an XDIR AB and nothing else, 255 being no lock
+              return { scene_id: sceneId, tracks, locked_count, xdir: [sceneId === 3 ? 127 : 255, 255] }
             }),
             scene_a: 0,
             scene_b: 8,
@@ -2992,8 +2993,38 @@ test.describe('Scenes', () => {
       await expect(page.locator('.scene-detail-sub')).toHaveText('Nothing held')
     })
 
-    test('cannot empty a scene that is already empty', async ({ page }) => {
+    // The XDIR locks are not shown yet, but the device takes them out with the rest
+    test('empties the XDIR locks too, even with an edit right after', async ({ page }) => {
       await page.locator('.scene-card').nth(3).click()
+      await page.locator('.scene-show-all').click()
+      const last = await saved(page, async () => {
+        await page.locator('.scene-action', { hasText: 'Clear' }).click()
+        await expect(page.locator('.scene-action', { hasText: 'Clear' })).toBeDisabled()
+        await page.locator('.scene-track').first().locator('.scene-add').first().click()
+      })
+      expect(last.sceneId).toBe(3)
+      expect(last.xdir).toEqual([255, 255])
+    })
+
+    test('keeps the XDIR locks through a value edit, and pastes them with the scene', async ({ page }) => {
+      await page.locator('.scene-card').nth(3).click()
+      await page.getByRole('button', { name: 'Copy', exact: true }).click()
+      await page.locator('.scene-show-all').click()
+      const added = await saved(page, async () => {
+        await page.locator('.scene-track').first().locator('.scene-add').first().click()
+      })
+      expect(added.xdir).toEqual([127, 255])
+
+      await page.locator('.scene-card').nth(4).click()
+      const pasted = await saved(page, async () => {
+        await page.locator('.scene-action', { hasText: 'Paste' }).click()
+      })
+      expect(pasted.sceneId).toBe(4)
+      expect(pasted.xdir).toEqual([127, 255])
+    })
+
+    test('cannot empty a scene that is already empty', async ({ page }) => {
+      await page.locator('.scene-card').nth(4).click()
       await expect(page.locator('.scene-action', { hasText: 'Clear' })).toBeDisabled()
     })
 

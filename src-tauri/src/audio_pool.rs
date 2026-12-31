@@ -247,6 +247,7 @@ pub(crate) fn is_audio_file(filename: &str) -> bool {
     lower.ends_with(".wav")
         || lower.ends_with(".aif")
         || lower.ends_with(".aiff")
+        || lower.ends_with(".aifc")
         || lower.ends_with(".mp3")
         || lower.ends_with(".flac")
         || lower.ends_with(".ogg")
@@ -262,7 +263,7 @@ fn extract_audio_metadata(path: &PathBuf) -> (Option<u32>, Option<u32>, Option<u
 
     match ext.as_deref() {
         Some("wav") => extract_wav_metadata(path),
-        Some("aif") | Some("aiff") => extract_aiff_metadata(path),
+        Some("aif") | Some("aiff") | Some("aifc") => extract_aiff_metadata(path),
         Some("mp3") | Some("flac") | Some("ogg") | Some("m4a") => extract_symphonia_metadata(path),
         _ => (None, None, None),
     }
@@ -398,7 +399,7 @@ fn needs_conversion(path: &Path) -> bool {
                 true // Can't read, try to convert anyway
             }
         }
-        Some("aif") | Some("aiff") => {
+        Some("aif") | Some("aiff") | Some("aifc") => {
             if let Ok(file) = fs::File::open(path) {
                 let mut stream = BufReader::new(file);
                 if let Ok(reader) = aifc::AifcReader::new(&mut stream) {
@@ -1549,6 +1550,8 @@ mod tests {
         assert!(is_audio_file("test.wav"));
         assert!(is_audio_file("test.aif"));
         assert!(is_audio_file("test.aiff"));
+        // The device lists and plays it (OS 1.40C on octemu)
+        assert!(is_audio_file("test.aifc"));
         assert!(is_audio_file("test.mp3"));
         assert!(is_audio_file("test.flac"));
         assert!(is_audio_file("test.ogg"));

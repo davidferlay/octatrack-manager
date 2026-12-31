@@ -929,7 +929,7 @@ export function AudioPoolPage() {
         title: "Select Audio Files to Import",
         filters: [{
           name: "Audio Files",
-          extensions: ["wav", "aif", "aiff"]
+          extensions: ["wav", "aif", "aiff", "aifc"]
         }]
       });
 

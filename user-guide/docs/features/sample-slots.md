@@ -118,7 +118,7 @@ With the Audio Pool pane open:
 
 ![Audio player with the Audio Pool pane open](/img/screenshots/sample-slots-playback-pane.png)
 
-Common audio formats are supported: WAV, AIFF, FLAC, MP3, OGG/Opus, and M4A/AAC.
+Common audio formats are supported: WAV, AIFF (`.aif`, `.aiff`, `.aifc`), FLAC, MP3, OGG/Opus, and M4A/AAC.
 
 The player is also available from [Audio Pool](audio-pool.md#playback).
 
@@ -164,6 +164,8 @@ Samples can be assigned to slots in several ways while in Edit mode:
 
 :::note
 The Octatrack only reads file and folder names made of letters without accents, digits, common signs and Western European accents (é, ñ, ã, ü...). A sample named with other characters, such as Japanese letters, emoji, curly quotes or long dashes, is skipped with a message: rename it first.
+
+It also only opens files whose path from the root of the card is 259 characters or less, for instance `/MY SET/AUDIO/Drums/Kicks/kick.wav`. A sample past that is skipped with a message: shorten its name or the folders it sits in.
 :::
 
 ![Dragging a sample from the Audio Pool pane onto a slot](/img/screenshots/sample-slots-drag-from-pool.png)
@@ -178,7 +180,7 @@ A Transfers panel tracks the progress of these copies and conversions, similar t
 
 <img src={require('@site/static/img/screenshots/sample-slots-slot-menu-empty.png').default} alt="Right-click menu on an empty slot" style={{width: '59%', display: 'block', margin: '0 auto'}} />
 
-A sample assigned to an **empty** slot will take on default attribute values (gain, timestretch, trig quantization, loop mode and trim length). However, assigning a sample onto a **filled** slot only swaps the sample path and keep any existing attributes.
+A sample assigned to an **empty** slot will take on default attribute values (gain, timestretch, trig quantization, loop mode and trim length). Assigning a sample onto a **filled** slot keeps the slot's gain, loop mode, timestretch and trig quantization, and sets what belongs to the sample: its tempo and trim are those of the new sample, and the loop point and slices of the old one are removed.
 
 ### Managing existing assignments
 
@@ -188,7 +190,7 @@ Right-click to any slot (in Edit mode) for operations:
 
 - **Copy slot** - remembers the slot, or the slots of the selection it is part of (empty ones are left out). Also <kbd>Ctrl</kbd> + <kbd>C</kbd>.
 - **Paste slot (sample & attributes)** - turns the slot into a copy of the copied one: its sample and all its attributes (gain, timestretch, loop, trig quantization, trim, loop point, slices). Also <kbd>Ctrl</kbd> + <kbd>V</kbd>.
-- **Paste sample assignment only** - assigns the copied slot's sample and keeps this slot's attributes. An empty slot gets the attributes the Octatrack gives a newly assigned sample. Also <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd>.
+- **Paste sample assignment only** - assigns the copied slot's sample and keeps this slot's gain, loop mode, timestretch and trig quantization. Tempo, trim, loop point and slices follow the sample. An empty slot gets the attributes the Octatrack gives a newly assigned sample. Also <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd>.
 
 Paste works across the Flex and Static tabs. One copied slot pastes into the right-clicked slot, or into every slot of the selection it is part of. Several copied slots paste as a block, in their order, from the right-clicked slot down. Paste is greyed out, and its tooltip says why, when the block would run past slot 128 or the Flex RAM left is too small for the samples it brings.
 

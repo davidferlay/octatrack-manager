@@ -13,7 +13,7 @@
 use crate::project_reader::{
     assign_samples_to_slots, audio_frames_and_rate, bank_file_path, get_existing_bank_indices,
     join_sample_blocks, normalize_path_lexically, project_file_path, read_project_metadata,
-    remap_bank_slot_references, split_sample_blocks, update_markers_trim_end, AssignSamplesResult,
+    remap_bank_slot_references, reset_markers_to_sample, split_sample_blocks, AssignSamplesResult,
     SampleBlock, SlotAssignment, BANK_LETTERS,
 };
 use ot_tools_io::types::SlotMarkers;
@@ -721,6 +721,7 @@ pub fn paste_slots(
         }
     } else {
         let (mut keep, mut assign) = (Vec::new(), Vec::new());
+        let mut updates = HashMap::new();
         for (_, to, text) in &sources {
             let Some(path) = block_field(text, "PATH").filter(|p| !p.is_empty()) else {
                 continue;
@@ -733,16 +734,19 @@ pub fn paste_slots(
             match block_of(&blocks, to_pool, *to) {
                 // Already this sample: its trim is the slot's own, nothing to change
                 Some(i) if block_field(&blocks[i].2, "PATH") == Some(path) => {}
-                Some(i) => {
-                    blocks[i].2 = with_line(&blocks[i].2, "PATH", path);
+                // Another one: its tempo comes with it, the other attributes are the slot's
+                Some(_) => {
+                    let mut fields = crate::project_reader::tempo_fields(&dir.join(path));
+                    fields.insert("PATH".to_string(), path.to_string());
+                    updates.insert((to_pool.tag().to_string(), *to as u16), fields);
                     keep.push(a);
                 }
                 None => assign.push(a),
             }
         }
         if !keep.is_empty() {
-            write_blocks(blocks)?;
-            update_markers_trim_end(dir, to_pool.tag(), &keep, &HashMap::new())?;
+            crate::project_reader::replace_sample_fields_surgical(&project_file, &updates)?;
+            reset_markers_to_sample(dir, to_pool.tag(), &keep, &HashMap::new())?;
         }
         if !assign.is_empty() {
             assign_samples_to_slots(project_path, to_pool.tag(), assign)?;
@@ -1226,6 +1230,50 @@ mod apply_tests {
 
     fn apply(project: &TestProject, plan: &SlotPlan) -> SlotMoveReport {
         apply_plan(&project.path, Pool::Flex, plan, |_| Ok(())).unwrap()
+    }
+
+    /// Paste sample only: the target keeps gain and loop mode, but its tempo, loop point and
+    /// slices were its old sample's. Pasting the sample it already has changes nothing.
+    #[test]
+    fn paste_without_attributes_takes_the_tempo_and_markers_of_the_sample() {
+        let project = project_with_flex(&[(1, "hit.wav"), (2, "old.wav"), (3, "old.wav")]);
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 44100,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        for (name, frames) in [("hit.wav", 30_000), ("old.wav", 88_200)] {
+            let mut w = hound::WavWriter::create(dir(&project).join(name), spec).unwrap();
+            (0..frames).for_each(|_| w.write_sample(0i16).unwrap());
+            w.finalize().unwrap();
+        }
+        set_gain(&project, 2, 60);
+        let own = SlotMarkers {
+            trim_offset: 10,
+            trim_end: 80_000,
+            loop_point: 70_000,
+            slice_count: 3,
+            ..Default::default()
+        };
+        edit_markers(&project, |m| m.flex_slots[1] = own);
+
+        let paste =
+            |from: u8| paste_slots(&project.path, Pool::Flex, Pool::Flex, &[(from, 2)], false);
+        paste(3).unwrap();
+        assert_eq!(markers(&project).flex_slots[1], own, "same sample");
+
+        paste(1).unwrap();
+        assert_eq!(field(&project, 2, "GAIN").as_deref(), Some("60"));
+        assert_eq!(field(&project, 2, "BPMX24").as_deref(), Some("2880"));
+        assert_eq!(field(&project, 2, "TRIM_BARSX100"), None);
+        assert_eq!(
+            markers(&project).flex_slots[1],
+            SlotMarkers {
+                trim_end: 30_000,
+                ..Default::default()
+            }
+        );
     }
 
     fn all_banks(project: &TestProject) -> Vec<String> {

@@ -178,6 +178,23 @@ async fn get_existing_banks(path: String) -> Vec<u8> {
 }
 
 #[tauri::command]
+async fn get_missing_work_files(path: String) -> Vec<String> {
+    tauri::async_runtime::spawn_blocking(move || project_reader::missing_work_files(&path))
+        .await
+        .unwrap()
+}
+
+#[tauri::command]
+async fn recover_work_files(path: String) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _files = slot_files_lock();
+        project_reader::recover_work_files(&path)
+    })
+    .await
+    .unwrap()
+}
+
+#[tauri::command]
 async fn load_parts_data(path: String, bank_id: String) -> Result<PartsDataResponse, String> {
     // Run on a blocking thread pool to avoid blocking the main event loop
     tauri::async_runtime::spawn_blocking(move || read_parts_data(&path, &bank_id))
@@ -238,10 +255,11 @@ fn save_scene_impl(
     part_id: u8,
     scene_id: u8,
     tracks: Vec<SceneTrackLocks>,
+    xdir: Option<[u8; 2]>,
 ) -> Result<(), String> {
     let _files = slot_files_lock();
     make_bank_undoable(path, bank_id, &format!("Change scene {}", scene_id + 1))?;
-    project_reader::save_scene(path, bank_id, part_id, scene_id, tracks)?;
+    project_reader::save_scene(path, bank_id, part_id, scene_id, tracks, xdir)?;
     prune_locks(path, bank_id);
     Ok(())
 }
@@ -439,9 +457,10 @@ async fn save_scene(
     part_id: u8,
     scene_id: u8,
     tracks: Vec<SceneTrackLocks>,
+    xdir: Option<[u8; 2]>,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        save_scene_impl(&path, &bank_id, part_id, scene_id, tracks)
+        save_scene_impl(&path, &bank_id, part_id, scene_id, tracks, xdir)
     })
     .await
     .unwrap()
@@ -955,8 +974,12 @@ fn rename_file(
     pool_path: Option<String>,
 ) -> Result<RenameResult, String> {
     let was_file = std::path::Path::new(&old_path).is_file();
-    if pool_path.is_some() && was_file {
+    if let Some(pool) = pool_path.as_ref().filter(|_| was_file) {
         project_reader::check_device_name(&new_name)?;
+        if let Some(set) = std::path::Path::new(pool).parent() {
+            let renamed = std::path::Path::new(&old_path).with_file_name(&new_name);
+            project_reader::check_device_path_length(set, &renamed)?;
+        }
     }
     let new_path = rename_file_impl(&old_path, &new_name)?;
 
@@ -2270,6 +2293,8 @@ pub fn run() {
             get_pool_usage,
             list_set_projects,
             get_existing_banks,
+            get_missing_work_files,
+            recover_work_files,
             load_parts_data,
             load_scenes,
             save_scene,
@@ -2841,7 +2866,7 @@ mod tests {
                 std::thread::scope(|s| {
                     s.spawn(|| {
                         barrier.wait();
-                        save_scene_impl(&project.path, "A", 0, 1, tracks.clone()).unwrap();
+                        save_scene_impl(&project.path, "A", 0, 1, tracks.clone(), None).unwrap();
                     });
                     s.spawn(|| {
                         barrier.wait();
@@ -4051,7 +4076,7 @@ mod tests {
                 .tracks
                 .clone();
             tracks[0].amp[3] = Some(100);
-            project_reader::save_scene(&project.path, "A", 0, 0, tracks).unwrap();
+            project_reader::save_scene(&project.path, "A", 0, 0, tracks, None).unwrap();
 
             let changed = project_reader::read_scenes(&project.path, "A", 0).unwrap();
             assert_eq!(
@@ -4077,7 +4102,7 @@ mod tests {
                 .tracks
                 .clone();
             tracks[0].amp[3] = Some(100);
-            project_reader::save_scene(&project.path, "A", 0, 0, tracks).unwrap();
+            project_reader::save_scene(&project.path, "A", 0, 0, tracks, None).unwrap();
             let edited = project.read("bank01.work");
 
             write_history::undo(&project.path).unwrap();
@@ -4183,6 +4208,29 @@ mod tests {
 
         assert_eq!(res.slots_updated, 0);
         assert!(read_project_work(&set.join("PROJ1")).contains("PATH=../AUDIO/kit/kick.wav"));
+    }
+
+    #[test]
+    fn rename_file_refuses_a_pool_path_too_long_for_the_device() {
+        let root = tempfile::TempDir::new().unwrap();
+        let pool = root.path().join("SET").join("AUDIO");
+        std::fs::create_dir_all(&pool).unwrap();
+        let old = pool.join("kick.wav");
+        std::fs::write(&old, b"x").unwrap();
+        let rename = |on_card: usize, pool_path: Option<String>| {
+            let name = "x".repeat(on_card - "/SET/AUDIO/.wav".len());
+            rename_file(
+                old.to_string_lossy().to_string(),
+                format!("{name}.wav"),
+                pool_path,
+            )
+        };
+        let in_pool = Some(pool.to_string_lossy().to_string());
+
+        let error = rename(260, in_pool.clone()).unwrap_err();
+        assert!(error.contains("259"), "{error}");
+        assert!(old.exists(), "nothing was renamed");
+        rename(259, in_pool).unwrap();
     }
 
     #[test]

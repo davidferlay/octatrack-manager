@@ -41,16 +41,16 @@ interface MemorySettings {
 }
 
 interface MidiSettings {
-  trig_channels: number[];     // 8 MIDI track channels (1-16 or -1 for disabled)
-  auto_channel: number;        // Auto channel (1-16 or -1 for disabled)
+  trig_channels: number[];     // 8 MIDI track channels (0-15 or -1 for disabled)
+  auto_channel: number;        // Auto channel (0-15 or -1 for disabled)
   clock_send: boolean;
   clock_receive: boolean;
   transport_send: boolean;
   transport_receive: boolean;
   prog_change_send: boolean;
-  prog_change_send_channel: number;  // 1-16 or -1 for disabled
+  prog_change_send_channel: number;  // 0-15 or -1 for the auto channel
   prog_change_receive: boolean;
-  prog_change_receive_channel: number; // 1-16 or -1 for disabled
+  prog_change_receive_channel: number; // 0-15 or -1 for the auto channel
 }
 
 interface MetronomeSettings {

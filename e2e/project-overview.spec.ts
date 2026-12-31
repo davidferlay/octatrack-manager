@@ -8,8 +8,9 @@ import { test, expect, Page } from '@playwright/test'
  * save_memory_settings), reserve length clamping, and ?tab= routing.
  */
 
-async function setupTauriMocks(page: Page) {
-  await page.addInitScript(() => {
+async function setupTauriMocks(page: Page, opts: { missingWork?: string[]; recoverError?: string } = {}) {
+  await page.addInitScript((opts) => {
+    let missingWork = opts.missingWork ?? []
     const invokeCalls: { cmd: string; args: any }[] = []
     ;(window as any).__invokeCalls = invokeCalls
 
@@ -20,7 +21,7 @@ async function setupTauriMocks(page: Page) {
           case 'load_project_metadata':
             return {
               name: 'TestProject',
-              tempo: 128.5,
+              tempo: 2899 / 24,
               time_signature: '4/4',
               pattern_length: 16,
               os_version: '1.40C',
@@ -32,7 +33,7 @@ async function setupTauriMocks(page: Page) {
               },
               mixer_settings: { gain_ab: 76, gain_cd: 58, dir_ab: 0, dir_cd: 0, phones_mix: 32, main_level: 100, cue_level: 90 },
               memory_settings: { load_24bit_flex: false, dynamic_recorders: false, record_24bit: false, reserved_recorder_count: 8, reserved_recorder_length: 16, flex_ram_free_mb: 85.5 },
-              midi_settings: { trig_channels: [0, 1, 2, 3, 4, 5, -1, 7], auto_channel: 10, clock_send: true, clock_receive: true, transport_send: true, transport_receive: true, prog_change_send: false, prog_change_send_channel: 1, prog_change_receive: false, prog_change_receive_channel: 1 },
+              midi_settings: { trig_channels: [0, 1, 2, 3, 4, 5, -1, 7], auto_channel: 10, clock_send: true, clock_receive: true, transport_send: true, transport_receive: true, prog_change_send: true, prog_change_send_channel: 1, prog_change_receive: true, prog_change_receive_channel: -1 },
               metronome_settings: { enabled: false, main_volume: 0, cue_volume: 32, pitch: 12, tonal: false, preroll: 0, time_signature_numerator: 4, time_signature_denominator: 4 },
               sample_slots: {
                 flex_slots: Array(128).fill(null).map((_, i) => ({ slot_id: i, slot_type: 'Flex', path: null, gain: null, loop_mode: null, timestretch_mode: null, source_location: null, file_exists: false, compatibility: null, file_format: null, bit_depth: null, sample_rate: null })),
@@ -60,6 +61,16 @@ async function setupTauriMocks(page: Page) {
           case 'save_memory_settings':
             return 42.5
 
+          case 'get_missing_work_files':
+            return missingWork
+
+          case 'recover_work_files': {
+            if (opts.recoverError) throw opts.recoverError
+            const made = missingWork
+            missingWork = []
+            return made
+          }
+
           case 'backup_project_files':
             return null
 
@@ -86,7 +97,7 @@ async function setupTauriMocks(page: Page) {
     ;(window as any).__TAURI__ = {
       invoke: (window as any).__TAURI_INTERNALS__.invoke,
     }
-  })
+  }, opts)
 }
 
 async function getInvokeCalls(page: Page, cmd: string): Promise<{ cmd: string; args: any }[]> {
@@ -111,9 +122,14 @@ test.describe('Overview - Metadata display', () => {
   })
 
   test('project info shows tempo, time signature and OS version', async ({ page }) => {
-    await expect(compactItem(page, 'Tempo').locator('.compact-value')).toHaveText('128.5 BPM')
+    await expect(compactItem(page, 'Tempo').locator('.compact-value')).toHaveText('120.7 BPM')
     await expect(compactItem(page, 'Time Sig').first().locator('.compact-value')).toHaveText('4/4')
     await expect(compactItem(page, 'OS').locator('.compact-value')).toHaveText('1.40C')
+  })
+
+  test('program change channels read as on the device, stored from 0', async ({ page }) => {
+    await expect(compactItem(page, 'PC TX').locator('.compact-value')).toHaveText('Ch 2')
+    await expect(compactItem(page, 'PC RX').locator('.compact-value')).toHaveText('Auto')
   })
 
   test('audio and MIDI modes list muted and soloed tracks independently', async ({ page }) => {
@@ -218,6 +234,57 @@ test.describe('Overview - Memory settings editing', () => {
   test('reserve length is disabled when no recorders are reserved', async ({ page }) => {
     await compactItem(page, 'Reserve Recordings').locator('select').selectOption('0')
     await expect(compactItem(page, 'Reserve Length').locator('input.compact-input')).toBeDisabled()
+  })
+})
+
+test.describe('Missing .work files', () => {
+  const badge = (page: Page) => page.locator('.bank-warning-indicator')
+  const modal = (page: Page) => page.locator('.warning-modal')
+
+  test('nothing is said of a complete project', async ({ page }) => {
+    await setupTauriMocks(page)
+    await openOverview(page)
+    await expect.poll(async () => (await getInvokeCalls(page, 'get_missing_work_files')).length).toBeGreaterThan(0)
+    await expect(badge(page)).toHaveCount(0)
+  })
+
+  test('a badge lists what is missing, and Recover makes the files', async ({ page }) => {
+    await setupTauriMocks(page, { missingWork: ['markers.work', 'bank03.work', 'arr08.work'] })
+    await openOverview(page)
+    await expect(badge(page)).toHaveText('Missing files')
+    await badge(page).click()
+    await expect(modal(page).locator('li')).toHaveText([
+      'Sample slot markers (markers.work)', 'Bank C (bank03.work)', 'Arrangement 8 (arr08.work)',
+    ])
+
+    // Closing changes nothing
+    await modal(page).getByRole('button', { name: 'Cancel' }).click()
+    await expect(modal(page)).toHaveCount(0)
+    await badge(page).click()
+    await page.keyboard.press('Escape')
+    await expect(modal(page)).toHaveCount(0)
+    await expect(page.locator('.overview-tab')).toBeVisible()
+    expect(await getInvokeCalls(page, 'recover_work_files')).toHaveLength(0)
+
+    await badge(page).click()
+    const reads = (await getInvokeCalls(page, 'load_project_metadata')).length
+    await modal(page).getByRole('button', { name: 'Recover' }).click()
+    await expect(modal(page)).toHaveCount(0)
+    await expect(page.locator('.save-status-indicator')).toHaveText('Recovered 3 files')
+    expect((await getInvokeCalls(page, 'recover_work_files'))[0].args).toEqual({ path: '/test/project' })
+    // The project is read again, and the badge goes for good
+    await expect.poll(async () => (await getInvokeCalls(page, 'load_project_metadata')).length).toBeGreaterThan(reads)
+    await expect(page.locator('.save-status-indicator')).toHaveClass(/idle/)
+    await expect(badge(page)).toHaveCount(0)
+  })
+
+  test('says so when a file cannot be made, and keeps the badge', async ({ page }) => {
+    await setupTauriMocks(page, { missingWork: ['bank03.work'], recoverError: 'Could not make bank03.work: disk full' })
+    await openOverview(page)
+    await badge(page).click()
+    await modal(page).getByRole('button', { name: 'Recover' }).click()
+    await expect(page.locator('.save-status-indicator')).toHaveText('Could not make bank03.work: disk full')
+    await expect(badge(page)).toBeVisible()
   })
 })
 

@@ -160,7 +160,7 @@ An audio player is available the bottom of the page. Select an item from either 
 
 <img src={require('@site/static/img/screenshots/audio-pool-playback.png').default} alt="Audio player at the bottom of the Audio Pool page" style={{width: '80%', display: 'block', margin: '0 auto'}} />
 
-Common audio formats are supported: WAV, AIFF, FLAC, MP3, OGG/Opus, and M4A/AAC.
+Common audio formats are supported: WAV, AIFF (`.aif`, `.aiff`, `.aifc`), FLAC, MP3, OGG/Opus, and M4A/AAC.
 
 The player is also available from [Sample Slots](sample-slots.md#playback) within projects.
 

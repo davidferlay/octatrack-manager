@@ -28,6 +28,16 @@ export interface SceneData {
   scene_id: number;
   tracks: SceneTrackLocks[];
   locked_count: number;
+  /** XDIR AB and CD as stored, 255 when not held. Not shown yet, only kept with the scene. */
+  xdir?: [number, number];
+}
+
+/** The XDIR pair of a scene that holds neither. */
+export const NO_XDIR: [number, number] = [255, 255];
+
+/** Whether a scene holds nothing at all, XDIR included. */
+export function isEmptyScene(scene: SceneData): boolean {
+  return scene.locked_count === 0 && (scene.xdir ?? NO_XDIR).every(v => v === 255);
 }
 
 export interface ScenesResponse {

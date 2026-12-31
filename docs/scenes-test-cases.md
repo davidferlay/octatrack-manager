@@ -66,6 +66,8 @@ touched.
 | SC31 | Edit | Paste needs a copy first | Before copying anything, look at Paste | It is disabled until a scene has been copied |
 | SC32 | Edit | Paste across Parts | Copy a scene, switch Part, then paste | The scene is written to the Part now being shown |
 | SC33 | Edit | Empty a scene | Press Clear on a scene that holds something | It holds nothing afterwards, and Clear is then disabled |
+| SC179 | Edit | A scene that only locks the crossfader levels | On the device, give a scene XDIR locks (AB or CD) and nothing else, save, then look at Clear in the app; press it | Clear is enabled. Afterwards the scene holds nothing on the device either |
+| SC180 | Edit | Copied scenes take the XDIR locks along | Copy a scene with XDIR locks onto another scene, then edit a value of the first one; open the project on the device | Both scenes hold the same XDIR locks, and the edit left them alone |
 | SC34 | Edit | Nothing else is disturbed | Change one scene, then check the other fifteen and the other Parts on the device | Only the scene that was edited changed |
 | SC35 | Edit | The device agrees | Make an edit, save, then open the project on the device | The scene holds what the app showed, and the crossfader morphs to it |
 | SC36 | Edit | Reload Part still works | Edit a scene in the app, then use Reload Part on the device | The device restores its own backup - the app never wrote to it |

@@ -18,7 +18,7 @@ A package is a regular Octatrack project that holds one bank. That bank sits in 
 - only the sample slots that bank uses, including the ones used by saved Parts and by sample locks, with their Audio Editor settings
 - every audio file those slots point to, with its `.ot` sidecar if there is one. Files that came from the Audio Pool are copied into the package
 
-Because a package is a plain project, it can be opened by the app like any other. Copying the package folder into a Set on the CF card should let the Octatrack load it as a project, and bank A should play as the source bank did. This has not been verified on hardware yet.
+Because a package is a plain project, it can be opened by the app like any other. Copy the package folder into a Set on the CF card and the Octatrack loads it as a project, with the exported bank as bank A.
 
 ### Not included
 

@@ -32,3 +32,13 @@ export function formatSlotGain(raw: number): string {
   const db = (raw - 48) / 2
   return db > 0 ? `+${db.toFixed(1)}` : db.toFixed(1)
 }
+
+/** A tempo as the device shows it: cut to a tenth, not rounded (2899 / 24 = 120.79 reads 120.7). */
+export function formatTempo(bpm: number): string {
+  return (Math.floor(bpm * 10) / 10).toFixed(1)
+}
+
+/** A program change channel as the device shows it: stored from 0, -1 being the auto channel. */
+export function formatPcChannel(raw: number): string {
+  return raw === -1 ? 'Auto' : `Ch ${raw + 1}`
+}

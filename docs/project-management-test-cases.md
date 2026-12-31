@@ -129,7 +129,8 @@
 | PM96 | Memory Edit | Settings read-only in View mode | Toggle Edit mode off on Overview tab | Memory fields revert to read-only labels |
 | PM97 | Memory Edit | Changing recorder count updates FREE MEM | In Edit mode, change Reserve Recordings from "None" to "R1-R8" | FREE MEM badge on Flex tab updates to reflect new recorder allocation |
 | PM98 | Memory Edit | Reserve Length disabled when None | Set Reserve Recordings to "None" in Edit mode | Reserve Length input is disabled/greyed out |
-| PM99 | Memory Edit | Reserve Length clamped to max | Set Reserve Recordings to "R1-R8" with 16-bit recorder format | Reserve Length max is clamped to 63 (floor(89652480/(8×44100×2×2))) |
+| PM99 | Memory Edit | Reserve Length clamped to max | Set Reserve Recordings to "R1-R8" with 16-bit recorder format | Reserve Length max is clamped to 63, as on the device |
+| PM171 | Memory Edit | Longest Reserve Length, 24-bit recorders | Set the recorder format to 24-bit and try the highest Reserve Length for R1, R1-R2, ... R1-R8 | It stops at 339, 169, 113, 84, 67, 56, 48 and 42 seconds, as on the device |
 | PM100 | Memory Edit | Changes saved with debounce | Change a memory setting in Edit mode | "Writing..." status appears briefly, then "Saved" — changes persist after page reload |
 | PM101 | Memory Edit | Reserve Length empty when zero | Enter Edit mode with Reserve Length = 0 | Field shows empty (placeholder "0"), not the character "0"; typing "10" shows "10" (not "010") |
 | PM102 | Memory Edit | Reserve Length rejects letters | Focus Reserve Length field, press letter keys (e.g. "e", "a") | No effect on field — letters are not accepted; "e" key propagates to toggle Edit mode off |
@@ -144,6 +145,12 @@
 | PM109 | Pattern Detail | A trig without a sample lock plays the track's slot | Open a pattern, select a step that has a normal sample trig (Trigger) on a Flex or Static track | Step details show "Sample lock: TRK DEFAULT" |
 | PM110 | Pattern Detail | Sample lock names its slot | Select a step with a sample lock | "Sample lock:" shows the number of the locked slot and its file name |
 | PM111 | Overview | Tempo shows one decimal | Open the Overview tab | Tempo displays with one decimal place (e.g. "120.0 BPM", "143.5 BPM") |
+| PM165 | Overview | Tempo with decimals | On the device set the project tempo to 120.7, save, open the Overview tab | Tempo shows 120.7 BPM, as on the device |
+| PM166 | Overview | Program change channels | On the device set the channel program changes are sent on to 2 and the one they are received on to AUTO, save, open the Overview tab | PC TX reads Ch 2 and PC RX reads Auto |
+| PM167 | Overview | Missing .work files | In a copy of a project saved on the device, delete `bank03.work` and `markers.work` and keep their `.strd`, then open it in the app | A Missing files badge shows in the header; clicking it lists Bank C and Sample slot markers |
+| PM168 | Overview | Leave the missing files alone | In that window press Cancel, then open it again and press Escape | It closes, nothing is written, the badge stays |
+| PM169 | Overview | Recover the missing files | In that window press Recover, then open the project on the Octatrack | The badge goes away, both `.work` files are back and no other file changed. The Octatrack opens the project with no FILE NOT FOUND, with the content of its last save |
+| PM170 | Overview | Nothing to recover from | Delete both `bank03.work` and `bank03.strd` | No Missing files badge for that bank |
 | PM112 | Overview | Soloed audio tracks listed | On the device, solo one or more audio tracks, save project, open Overview tab | Audio Mode section shows a "Soloed" row listing the soloed tracks as badges (like Muted and Cued); "—" when none |
 | PM113 | Overview | Soloed MIDI tracks listed | Solo one or more MIDI tracks on the device, save, open Overview tab | MIDI Mode section shows a "Soloed" row with the soloed MIDI track badges; "—" when none |
 | PM114 | Overview | Mute and solo shown independently | On the device, mute a track AND solo the same track, save, open Overview tab | The track appears in both the Muted and Soloed rows (independent masks in project.work, not mutually exclusive) |

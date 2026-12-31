@@ -153,5 +153,4 @@ A confirmation dialog appears — this deletes the Set and all its projects. Thi
 ## Limits
 
 - 32 characters per project or Set name
-- 128 projects per Set (OT hardware limit)
 - Disk-space check runs before any write — if space is short, no partial files are created.

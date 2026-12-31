@@ -469,7 +469,7 @@ export function SampleSlotsTable({ slots, slotPrefix, tableType, projectPath, pr
 
   // Core assignment logic — shared by all slot-drop/assign entry points. Validates the drop:
   // assigns what fits (single → exact target, multiple → consecutive empty slots), blocks
-  // files that would exceed Flex RAM or whose name the device cannot read, and warns about
+  // files that would exceed Flex RAM or whose path the device cannot read, and warns about
   // skipped/incompatible files.
   const doAssignFiles = useCallback(async (
     droppedPaths: string[], targetSlot: SampleSlot, carries: OtCarry[] = [],
@@ -501,8 +501,18 @@ export function SampleSlotsTable({ slots, slotPrefix, tableType, projectPath, pr
       };
       // The device stores names in Latin-1, and says FILE NOT FOUND for any other
       const readable = (f: string): boolean => /^[\u0000-\u00ff]*$/.test(slotPath(f));
-      const filePaths = droppedPaths.filter(readable);
-      const unreadable = droppedPaths.filter(f => !readable(f)).map(f => f.split(/[\\/]/).pop() ?? f);
+      // It opens a path of 259 characters at most, as in /SET/AUDIO/kick.wav
+      const [set, project] = projectPath.split(/[\\/]/).filter(Boolean).slice(-2);
+      const tooLong = (f: string): boolean => {
+        const path = slotPath(f);
+        const onCard = path.startsWith('../') ? `/${set}/${path.slice(3)}` : `/${set}/${project}/${path}`;
+        return [...onCard].length > 259;
+      };
+      const filePaths = droppedPaths.filter(f => readable(f) && !tooLong(f));
+      const unreadable = droppedPaths.filter(f => !readable(f));
+      const long = droppedPaths.filter(f => readable(f) && tooLong(f));
+      const named = (files: string[]) => files.slice(0, 3).map(f => f.split(/[\\/]/).pop() ?? f).join(', ')
+        + (files.length > 3 ? ` and ${files.length - 3} more` : '');
 
       // Flex RAM budget in bytes (Static slots stream from card → no RAM limit). Uses the
       // exact free bytes (not the truncated MiB display value) so a sample that just fits isn't
@@ -561,8 +571,10 @@ export function SampleSlotsTable({ slots, slotPrefix, tableType, projectPath, pr
       // Surface validation feedback.
       const warns: string[] = [];
       if (unreadable.length > 0) {
-        const names = unreadable.slice(0, 3).join(', ') + (unreadable.length > 3 ? ` and ${unreadable.length - 3} more` : '');
-        warns.push(`${unreadable.length} skipped (the Octatrack cannot read ${unreadable.length === 1 ? 'this name' : 'these names'}, rename ${unreadable.length === 1 ? 'it' : 'them'} first: ${names})`);
+        warns.push(`${unreadable.length} skipped (the Octatrack cannot read ${unreadable.length === 1 ? 'this name' : 'these names'}, rename ${unreadable.length === 1 ? 'it' : 'them'} first: ${named(unreadable)})`);
+      }
+      if (long.length > 0) {
+        warns.push(`${long.length} skipped (path over the 259 characters the Octatrack opens, shorten the name or its folders first: ${named(long)})`);
       }
       if (skippedNoSlot > 0) warns.push(`${skippedNoSlot} skipped (not enough empty slots)`);
       if (blockedRam > 0) warns.push(`${blockedRam} skipped (not enough Flex RAM)`);

@@ -5,8 +5,8 @@ import { WriteStatus, writeStatus } from '../types/writeStatus';
 import { FieldSpec, clampToSpec } from '../utils/partFieldSpecs';
 import { fieldHelp, helpTitle } from '../utils/partFieldHelp';
 import {
-  Slot, SceneTrackLocks, ScenesResponse, slotsForTrack, emptyTracks, countLocks,
-  sceneAssignments, AssignmentRow, lockAt, savedNote,
+  Slot, SceneData, SceneTrackLocks, ScenesResponse, slotsForTrack, emptyTracks, countLocks,
+  sceneAssignments, AssignmentRow, lockAt, savedNote, isEmptyScene, NO_XDIR,
 } from './sceneModel';
 import { randomizedTracks, type RandomizeBounds } from './sceneRandomize';
 import { SceneRandomizeModal } from './SceneRandomizeModal';
@@ -95,7 +95,9 @@ export function ScenesPanel({
   const selected = selectedScene;
   const [showAll, setShowAll] = useState(false);
   const [randomizeOpen, setRandomizeOpen] = useState(false);
-  const [clipboard, setClipboard] = useState<{ from: number; tracks: SceneTrackLocks[] } | null>(null);
+  const [clipboard, setClipboard] = useState<{
+    from: number; tracks: SceneTrackLocks[]; xdir: SceneData['xdir'];
+  } | null>(null);
   // One track's worth, kept apart from the whole-scene clipboard so taking a copy of
   // one track does not throw away a scene already copied
   const [trackClip, setTrackClip] = useState<
@@ -231,18 +233,23 @@ export function ScenesPanel({
    * differ only in what is sent. The device records "not held" as a value of its own,
    * so there is nothing special about removing one.
    */
-  const writeScene = useCallback((sceneId: number, tracks: SceneTrackLocks[]) => {
+  const writeScene = useCallback((
+    sceneId: number, tracks: SceneTrackLocks[], newXdir?: SceneData['xdir'],
+  ) => {
+    // Sent every time: a write still waiting is replaced by the next one of its scene,
+    // which would otherwise drop the change a Clear or a Paste had just made
+    const xdir = newXdir ?? data?.scenes[sceneId].xdir;
     setData(prev => prev && {
       ...prev,
       scenes: prev.scenes.map(s => s.scene_id === sceneId
-        ? { ...s, tracks, locked_count: countLocks(tracks) }
+        ? { ...s, tracks, xdir, locked_count: countLocks(tracks) }
         : s),
     });
     markModified(partId);
     queueWrite(`scene:${sceneId}`, `Scene ${sceneId + 1}`, () => invoke(
-      'save_scene', { path: projectPath, bankId, partId, sceneId, tracks },
+      'save_scene', { path: projectPath, bankId, partId, sceneId, tracks, xdir },
     ).then(refreshLocks));
-  }, [projectPath, bankId, partId, markModified, queueWrite, refreshLocks]);
+  }, [projectPath, bankId, partId, data, markModified, queueWrite, refreshLocks]);
 
   const scene = data?.scenes[selected];
 
@@ -438,7 +445,7 @@ export function ScenesPanel({
     const source = from === 'A' ? data.scene_a : data.scene_b;
     const target = to === 'A' ? data.scene_a : data.scene_b;
     if (source === target) return;
-    writeScene(target, data.scenes[source].tracks);
+    writeScene(target, data.scenes[source].tracks, data.scenes[source].xdir);
     onSceneChange(target);
     showTip(`Scene ${source + 1} copied into scene ${target + 1}, the ${to} end`);
   }, [data, writeScene, showTip, onSceneChange]);
@@ -455,10 +462,9 @@ export function ScenesPanel({
     if (!data) return;
     const { scene_a: a, scene_b: b } = data;
     if (a === b) return;
-    const atA = data.scenes[a].tracks;
-    const atB = data.scenes[b].tracks;
-    writeScene(a, atB);
-    writeScene(b, atA);
+    const { [a]: atA, [b]: atB } = data.scenes;
+    writeScene(a, atB.tracks, atB.xdir);
+    writeScene(b, atA.tracks, atA.xdir);
     showTip(`Scenes ${a + 1} and ${b + 1} swapped, so the A and B ends trade places`);
   }, [data, writeScene, showTip]);
 
@@ -601,7 +607,7 @@ export function ScenesPanel({
     return <div className="scenes-panel-loading">Reading scenes...</div>;
   }
 
-  const targetsEmpty = targets.every(id => data.scenes[id].locked_count === 0);
+  const targetsEmpty = targets.every(id => isEmptyScene(data.scenes[id]));
 
   const endLabel = (id: number) => [
     id === data.scene_a ? 'A' : null,
@@ -773,7 +779,7 @@ export function ScenesPanel({
               <button
                 className="scene-action"
                 onClick={() => {
-                  setClipboard({ from: selected, tracks: scene.tracks });
+                  setClipboard({ from: selected, tracks: scene.tracks, xdir: scene.xdir });
                   showTip(`Scene ${selected + 1} copied`);
                 }}
                 title="Take a copy of this scene"
@@ -785,7 +791,7 @@ export function ScenesPanel({
                 disabled={!clipboard}
                 onClick={() => {
                   if (!clipboard) return;
-                  for (const id of targets) writeScene(id, clipboard.tracks);
+                  for (const id of targets) writeScene(id, clipboard.tracks, clipboard.xdir);
                   showTip(`Scene ${clipboard.from + 1} pasted into ${scenesNamed(targets).toLowerCase()}`);
                 }}
                 title={clipboard
@@ -798,7 +804,9 @@ export function ScenesPanel({
                 className="scene-action danger"
                 disabled={targetsEmpty}
                 onClick={() => {
-                  for (const id of targets) writeScene(id, emptyTracks(data.scenes[id].tracks));
+                  for (const id of targets) {
+                    writeScene(id, emptyTracks(data.scenes[id].tracks), NO_XDIR);
+                  }
                   showTip(`${scenesNamed(targets)} emptied`);
                 }}
                 title={`Empty ${scenesNamed(targets).toLowerCase()}, so the crossfader leaves everything as the Part sets it`}

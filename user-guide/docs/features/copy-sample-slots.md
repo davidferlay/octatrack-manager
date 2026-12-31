@@ -60,7 +60,7 @@ A `.ot` settings file next to an audio file goes wherever the audio goes: copied
 Controls whether Audio Editor (AED) settings are copied to the destination slots.
 
 - **Copy:** Copy selected attributes from source to destination, taken from the source slot itself (`project.work` and `markers.work`), which is what the Octatrack plays. A `.ot` next to the sample is not read: the Octatrack only reads it when a sample is assigned.
-- **Don't Copy:** Destination slot attributes are left untouched - useful when the destination project has its own purposefully configured Audio Editor settings. The slot's trim, loop and slices follow the new sample, as on the Octatrack when a slot is given another sample. A destination slot that held nothing gets what the Octatrack writes for a newly assigned sample (or the settings of a `.ot` next to it).
+- **Don't Copy:** The destination slot keeps its gain, timestretch, loop mode and trig quantization - useful when the destination project has its own purposefully configured Audio Editor settings. Its tempo, trim, loop point and slices belong to the sample, so they follow the new one: tempo and trim are set for it, and the old loop point and slices are removed. A slot that already holds that same sample is left as it is. A destination slot that held nothing gets what the Octatrack writes for a newly assigned sample (or the settings of a `.ot` next to it).
 
 When **Copy** is selected, individual attribute toggle buttons let you select exactly which settings to copy (all are selected by default):
 

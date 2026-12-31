@@ -18,8 +18,9 @@ import { TrackBadge } from "../components/TrackBadge";
 import { ScrollToTop } from "../components/ScrollToTop";
 import { Version } from "../components/Version";
 import { ShortcutsButton } from "../components/ShortcutsButton";
-import { formatMixerLevel, formatMetronomePitch } from "../utils/format";
-import { isModalOpen } from "../hooks/useEscapeClose";
+import { formatMixerLevel, formatMetronomePitch, formatPcChannel, formatTempo } from "../utils/format";
+import { maxReserveSeconds } from "../utils/flexMemory";
+import { isModalOpen, useEscapeClose } from "../hooks/useEscapeClose";
 import { paramLocation } from "../utils/partLocks";
 import { carryUsage } from "../utils/slotMoves";
 import type { PatternEdit } from "../utils/patternSettings";
@@ -34,6 +35,14 @@ import "../App.css";
 
 type TabType = "overview" | "parts" | "scenes" | "patterns" | "tracks" | "static-slots" | "flex-slots" | "tools";
 
+
+/** What a project file holds, from its name (bank03.work, arr08.work...). */
+function workFileLabel(file: string): string {
+  const number = Number(file.replace(/\D/g, ''));
+  if (file.startsWith('bank')) return `Bank ${String.fromCharCode(64 + number)}`;
+  if (file.startsWith('arr')) return `Arrangement ${number}`;
+  return file.startsWith('markers') ? 'Sample slot markers' : 'Project settings and sample slots';
+}
 
 export function ProjectDetail() {
   const [searchParams] = useSearchParams();
@@ -181,6 +190,10 @@ export function ProjectDetail() {
   const [isEditMode, setIsEditMode] = useState<boolean>(false); // Global edit mode toggle
   const [showBankWarning, setShowBankWarning] = useState<boolean>(false); // Show failed banks warning
   const [showBankWarningModal, setShowBankWarningModal] = useState<boolean>(false); // Show modal with details
+  // The .work files the device needs and only the .strd is there for
+  const [missingWork, setMissingWork] = useState<string[]>([]);
+  const [showMissingWork, setShowMissingWork] = useState(false);
+  useEscapeClose(() => setShowMissingWork(false), showMissingWork);
   const [isTitleTruncated, setIsTitleTruncated] = useState<boolean>(false); // Track if project title is truncated
   const titleRef = useRef<HTMLHeadingElement>(null); // Ref for project title h1
   const [audioTrackMachineTypes, setAudioTrackMachineTypes] = useState<Record<number, string>>({}); // Track index (0-7) -> machine type
@@ -430,13 +443,6 @@ export function ProjectDetail() {
     navigate('/');
   }, [navigate, projectPath, fromPool, fromSet]);
 
-  // Compute max reserve length in seconds for the given recorder count and format
-  const getMaxReserveLength = useCallback((count: number, record24bit: boolean): number => {
-    if (count === 0) return 0;
-    const bps = record24bit ? 3 : 2;
-    return Math.floor(89_652_480 / (count * 44100 * 2 * bps));
-  }, []);
-
   // Handle memory setting changes with debounced save
   const handleMemorySettingChange = useCallback((field: string, value: boolean | number) => {
     if (!metadata || !projectPath) return;
@@ -449,7 +455,7 @@ export function ProjectDetail() {
     if (field === 'reserved_recorder_count' || field === 'record_24bit') {
       const count = field === 'reserved_recorder_count' ? (value as number) : currentSettings.reserved_recorder_count;
       const is24bit = field === 'record_24bit' ? (value as boolean) : currentSettings.record_24bit;
-      const maxLen = getMaxReserveLength(count, is24bit);
+      const maxLen = maxReserveSeconds(count, is24bit);
       if (updatedSettings.reserved_recorder_length > maxLen) {
         updatedSettings.reserved_recorder_length = maxLen;
       }
@@ -498,7 +504,13 @@ export function ProjectDetail() {
 
       memorySaveDebounceRef.current = null;
     }, 500);
-  }, [metadata, projectPath, getMaxReserveLength, handleWriteStatusChange]);
+  }, [metadata, projectPath, handleWriteStatusChange]);
+
+  const checkMissingWork = useCallback(() => {
+    invoke<string[]>("get_missing_work_files", { path: projectPath })
+      .then(files => setMissingWork(Array.isArray(files) ? files : []))
+      .catch(() => setMissingWork([]));
+  }, [projectPath]);
 
   // Refresh metadata + reload all banks in-place (without unmounting the UI)
   const refreshProjectData = useCallback(async () => {
@@ -538,6 +550,21 @@ export function ProjectDetail() {
     }
   }, [projectPath]);
   refreshProjectDataRef.current = refreshProjectData;
+
+  const recoverMissingWork = async () => {
+    setShowMissingWork(false);
+    handleWriteStatusChange(writeStatus.writing());
+    try {
+      const made = await invoke<string[]>("recover_work_files", { path: projectPath });
+      handleWriteStatusChange(writeStatus.success(`Recovered ${made.length} file${made.length === 1 ? '' : 's'}`));
+      setTimeout(() => handleWriteStatusChange(writeStatus.idle()), 2000);
+    } catch (err) {
+      handleWriteStatusChange(writeStatus.error(String(err)));
+      setTimeout(() => handleWriteStatusChange(writeStatus.idle()), 3000);
+    }
+    checkMissingWork();
+    await refreshProjectData();
+  };
 
   // Reload a specific bank (used after copy operations in Tools panel)
   const reloadBank = useCallback(async (bankIndex: number) => {
@@ -789,6 +816,8 @@ export function ProjectDetail() {
       // Step 2: Show UI immediately with metadata loaded
       setIsLoading(false);
 
+      checkMissingWork();
+
       // Step 2b: Check audio pool status (async, non-blocking)
       invoke<{ exists: boolean; path: string | null; set_path: string | null }>("get_audio_pool_status", { projectPath })
         .then(status => {
@@ -1002,7 +1031,16 @@ export function ProjectDetail() {
               {partsWriteStatus.state === 'idle' && lastStatusMessage}
             </span>
             {/* Failed banks warning indicator - only shown when save status is idle */}
-            {showBankWarning && failedBankIndices.size > 0 && partsWriteStatus.state === 'idle' && (
+            {missingWork.length > 0 && partsWriteStatus.state === 'idle' && (
+              <span
+                className="bank-warning-indicator"
+                onClick={() => setShowMissingWork(true)}
+                title="The Octatrack will not find some files of this project. Click for details"
+              >
+                <i className="fas fa-exclamation-triangle"></i> Missing files
+              </span>
+            )}
+            {showBankWarning && failedBankIndices.size > 0 && missingWork.length === 0 && partsWriteStatus.state === 'idle' && (
               <span
                 className="bank-warning-indicator"
                 onClick={() => setShowBankWarningModal(true)}
@@ -1088,6 +1126,33 @@ export function ProjectDetail() {
         </div>
       )}
 
+      {showMissingWork && (
+        <div className="modal-overlay" onClick={() => setShowMissingWork(false)}>
+          <div className="modal-content warning-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3><i className="fas fa-exclamation-triangle"></i> Missing files</h3>
+              <button className="modal-close" onClick={() => setShowMissingWork(false)}>×</button>
+            </div>
+            <div className="modal-body">
+              <p>The Octatrack says FILE NOT FOUND when it opens this project, and loads it without these:</p>
+              <ul>
+                {missingWork.map(file => <li key={file}>{workFileLabel(file)} ({file})</li>)}
+              </ul>
+              <p>
+                Their copy from the last project save on the device (.strd) is still there, and is what you
+                see in this app. Recover makes the missing files from it. No other file is changed.
+              </p>
+            </div>
+            <div className="modal-footer">
+              <div className="modal-buttons-row">
+                <button className="modal-button" onClick={() => setShowMissingWork(false)}>Cancel</button>
+                <button className="modal-button notes-apply" onClick={() => void recoverMissingWork()}>Recover</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Modal for failed banks details */}
       {showBankWarningModal && (
         <div className="modal-overlay" onClick={() => setShowBankWarningModal(false)}>
@@ -1127,7 +1192,7 @@ export function ProjectDetail() {
                     <div className="compact-grid">
                       <div className="compact-item">
                         <span className="compact-label">Tempo</span>
-                        <span className="compact-value">{metadata.tempo.toFixed(1)} BPM</span>
+                        <span className="compact-value">{formatTempo(metadata.tempo)} BPM</span>
                       </div>
                       <div className="compact-item">
                         <span className="compact-label">Time Sig</span>
@@ -1255,7 +1320,7 @@ export function ProjectDetail() {
                             onChange={(e) => {
                               const text = e.target.value.replace(/[^0-9]/g, '');
                               const raw = text === '' ? 0 : parseInt(text, 10);
-                              const max = getMaxReserveLength(metadata.memory_settings.reserved_recorder_count, metadata.memory_settings.record_24bit);
+                              const max = maxReserveSeconds(metadata.memory_settings.reserved_recorder_count, metadata.memory_settings.record_24bit);
                               if (raw > max) {
                                 setReserveLengthShaking(false);
                                 requestAnimationFrame(() => setReserveLengthShaking(true));
@@ -1381,17 +1446,13 @@ export function ProjectDetail() {
                       <div className="compact-item">
                         <span className="compact-label">PC TX</span>
                         <span className="compact-value">
-                          {metadata.midi_settings.prog_change_send
-                            ? (metadata.midi_settings.prog_change_send_channel === -1 ? 'Auto' : `Ch ${metadata.midi_settings.prog_change_send_channel}`)
-                            : "Off"}
+                          {metadata.midi_settings.prog_change_send ? formatPcChannel(metadata.midi_settings.prog_change_send_channel) : "Off"}
                         </span>
                       </div>
                       <div className="compact-item">
                         <span className="compact-label">PC RX</span>
                         <span className="compact-value">
-                          {metadata.midi_settings.prog_change_receive
-                            ? (metadata.midi_settings.prog_change_receive_channel === -1 ? 'Auto' : `Ch ${metadata.midi_settings.prog_change_receive_channel}`)
-                            : "Off"}
+                          {metadata.midi_settings.prog_change_receive ? formatPcChannel(metadata.midi_settings.prog_change_receive_channel) : "Off"}
                         </span>
                       </div>
                     </div>

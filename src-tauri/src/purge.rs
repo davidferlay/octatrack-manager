@@ -543,7 +543,7 @@ fn slots_eligible_for_clearing(project_path: &str) -> Result<(Vec<u16>, Vec<u16>
 /// Clears every slot in `project_path` that has a file loaded but zero
 /// usage entries from `compute_sample_usage` (machine assignment or
 /// p-lock) - i.e. loaded but never actually triggered. Backs up
-/// `project.work` first via the same `backup_project_files_impl`
+/// `project.work` and `markers.work` first via the same `backup_project_files_impl`
 /// convention `update_references_in_set` already relies on. Returns the
 /// number of slots cleared.
 pub fn clear_unused_slot_assignments(project_path: &str) -> Result<u32, String> {
@@ -566,7 +566,10 @@ pub fn clear_unused_slot_assignments(project_path: &str) -> Result<u32, String> 
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_default();
 
-    crate::backup_project_files_impl(project_path, &[file_name], "purge_unused_samples")?;
+    // Clearing a slot zeroes its markers as well
+    let markers = ["markers.work", "markers.strd"].map(String::from);
+    let files = [vec![file_name], markers.to_vec()].concat();
+    crate::backup_project_files_impl(project_path, &files, "purge_unused_samples")?;
 
     if !static_to_clear.is_empty() {
         crate::project_reader::clear_sample_slots(project_path, "STATIC", static_to_clear)?;
@@ -2175,6 +2178,31 @@ mod tests {
         );
         let backup_count = std::fs::read_dir(&backups_dir).unwrap().count();
         assert_eq!(backup_count, 1);
+    }
+
+    #[test]
+    fn clearing_an_unused_slot_backs_up_the_markers_too() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let project_dir = temp.path().join("PROJ");
+        std::fs::create_dir(&project_dir).unwrap();
+        write_full_project_with_sample_block(&project_dir, "STATIC", 1, "loaded.wav");
+        touch(&project_dir.join("loaded.wav"));
+        use ot_tools_io::{MarkersFile, OctatrackFileIO};
+        MarkersFile::default()
+            .to_data_file(&project_dir.join("markers.work"))
+            .unwrap();
+        let before = std::fs::read(project_dir.join("markers.work")).unwrap();
+
+        clear_unused_slot_assignments(&project_dir.to_string_lossy()).unwrap();
+
+        let backup = std::fs::read_dir(project_dir.join("backups"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path()
+            .join("markers.work");
+        assert!(std::fs::read(backup).expect("no backup of the markers") == before);
     }
 
     #[test]

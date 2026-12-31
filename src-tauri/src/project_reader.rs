@@ -71,8 +71,8 @@ pub struct MemorySettings {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MidiSettings {
     // MIDI Channels
-    pub trig_channels: Vec<i8>, // 8 MIDI track channels (1-16 or -1 for disabled)
-    pub auto_channel: i8,       // Auto channel (1-16 or -1 for disabled)
+    pub trig_channels: Vec<i8>, // 8 MIDI track channels (0-15 or -1 for disabled)
+    pub auto_channel: i8,       // Auto channel (0-15 or -1 for disabled)
     // MIDI Sync
     pub clock_send: bool,
     pub clock_receive: bool,
@@ -80,9 +80,9 @@ pub struct MidiSettings {
     pub transport_receive: bool,
     // Program Change
     pub prog_change_send: bool,
-    pub prog_change_send_channel: i8, // 1-16 or -1 for disabled
+    pub prog_change_send_channel: i8, // 0-15 or -1 for the auto channel
     pub prog_change_receive: bool,
-    pub prog_change_receive_channel: i8, // 1-16 or -1 for disabled
+    pub prog_change_receive_channel: i8, // 0-15 or -1 for the auto channel
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -739,6 +739,13 @@ fn check_audio_compatibility(file_path: &Path) -> AudioInfo {
     }
 }
 
+/// The project's tempo with its decimals, which ot-tools-io cuts off.
+fn tempo_with_decimals(project_file: &Path) -> Option<f32> {
+    let text = decode_project_text(&std::fs::read(project_file).ok()?);
+    let x24 = text.lines().find_map(|l| l.strip_prefix("TEMPOx24="))?;
+    Some(x24.trim().parse::<f32>().ok()? / 24.0)
+}
+
 pub fn read_project_metadata(project_path: &str) -> Result<ProjectMetadata, String> {
     let path = Path::new(project_path);
 
@@ -754,7 +761,8 @@ pub fn read_project_metadata(project_path: &str) -> Result<ProjectMetadata, Stri
     match ProjectFile::from_data_file(&project_file_path) {
         Ok(project) => {
             // Extract tempo
-            let tempo = project.settings.tempo.tempo as f32;
+            let tempo = tempo_with_decimals(&project_file_path)
+                .unwrap_or(project.settings.tempo.tempo as f32);
             let pattern_tempo_enabled = project.settings.tempo.pattern_tempo_enabled;
 
             // Extract time signature
@@ -1149,6 +1157,36 @@ pub fn read_project_metadata(project_path: &str) -> Result<ProjectMetadata, Stri
 pub(crate) const BANK_LETTERS: [&str; 16] = [
     "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P",
 ];
+
+/// The `.work` files the project lacks while their `.strd`, the copy of the last SAVE on the
+/// device, is there. The device loads the `.work` only: it says FILE NOT FOUND and leaves such a
+/// bank empty (OS 1.40C on octemu), where this app reads the `.strd`.
+pub fn missing_work_files(project_path: &str) -> Vec<String> {
+    let dir = Path::new(project_path);
+    ["project".to_string(), "markers".to_string()]
+        .into_iter()
+        .chain((1..=16).map(|n| format!("bank{n:02}")))
+        .chain((1..=8).map(|n| format!("arr{n:02}")))
+        .filter(|name| {
+            !dir.join(format!("{name}.work")).exists() && dir.join(format!("{name}.strd")).exists()
+        })
+        .map(|name| format!("{name}.work"))
+        .collect()
+}
+
+/// Makes each missing `.work` from its `.strd`, as the device's own RELOAD does. No file that is
+/// there is touched. Returns the files made.
+pub fn recover_work_files(project_path: &str) -> Result<Vec<String>, String> {
+    let missing = missing_work_files(project_path);
+    for name in &missing {
+        let work = Path::new(project_path).join(name);
+        std::fs::copy(work.with_extension("strd"), &work).map_err(|e| {
+            let _ = std::fs::remove_file(&work);
+            format!("Could not make {name}: {e}")
+        })?;
+    }
+    Ok(missing)
+}
 
 /// Read a single bank by index (0-15, corresponding to banks A-P)
 /// This is optimized to only read the single bank file.
@@ -2837,6 +2875,9 @@ pub struct SceneData {
     /// How many positions this scene locks, across every track and page. A scene that
     /// locks nothing is one the device shows as empty.
     pub locked_count: usize,
+    /// XDIR AB and XDIR CD, the DIR levels of the inputs under the crossfader: 0 is MIN, 127
+    /// MAX, 255 not held. The editor does not show them yet, it only carries them.
+    pub xdir: [u8; 2],
 }
 
 /// A Part's scenes, with what is needed to name their positions.
@@ -3064,6 +3105,7 @@ pub(crate) fn scenes_for_part(
                 scene_id: scene_id as u8,
                 tracks,
                 locked_count,
+                xdir: xlvs.unknown,
             }
         })
         .collect();
@@ -3242,6 +3284,7 @@ pub(crate) fn write_scenes(
         for track in &scene.tracks {
             write_scene_track(part, scene.scene_id as usize, track)?;
         }
+        part.scene_xlvs[scene.scene_id as usize].unknown = scene.xdir;
     }
     part.active_scenes.scene_a = scenes.scene_a;
     part.active_scenes.scene_b = scenes.scene_b;
@@ -3270,12 +3313,15 @@ pub(crate) fn copy_value(
 /// scene does not touch that parameter". That makes one call enough for everything a
 /// scene needs: changing a value, clearing a single lock, adding one, and clearing the
 /// whole scene are all just a different set of values.
+///
+/// `xdir` is the scene's XDIR AB and CD, left as they are when None.
 pub fn save_scene(
     project_path: &str,
     bank_id: &str,
     part_id: u8,
     scene_id: u8,
     tracks: Vec<SceneTrackLocks>,
+    xdir: Option<[u8; 2]>,
 ) -> Result<(), String> {
     if part_id >= 4 {
         return Err(format!("Invalid part: {}", part_id));
@@ -3291,6 +3337,9 @@ pub fn save_scene(
     let part = &mut bank.parts.unsaved.0[part_id as usize];
     for incoming in &tracks {
         write_scene_track(part, scene_id as usize, incoming)?;
+    }
+    if let Some(xdir) = xdir {
+        part.scene_xlvs[scene_id as usize].unknown = xdir;
     }
     mark_part_edited(&mut bank, part_id);
 
@@ -5579,6 +5628,43 @@ pub(crate) fn check_device_name(name: &str) -> Result<(), String> {
     }
 }
 
+/// The longest path the Octatrack opens, counted from the root of the card as in
+/// `/SET/AUDIO/kick.wav`. Past it the slot reads ERROR, or is empty and lost on the device's next
+/// save (OS 1.40C on octemu).
+const DEVICE_PATH_MAX: usize = 259;
+
+/// Refuses a file whose path is too long for the Octatrack. The Set sits at the root of the card,
+/// wherever its copy is on this computer.
+pub(crate) fn check_device_path_length(set_dir: &Path, file: &Path) -> Result<(), String> {
+    let (set_dir, file) = (
+        normalize_path_lexically(set_dir),
+        normalize_path_lexically(file),
+    );
+    let Some(on_card) = set_dir
+        .parent()
+        .and_then(|root| file.strip_prefix(root).ok())
+    else {
+        return Ok(());
+    };
+    let length = 1 + on_card.to_string_lossy().chars().count();
+    if length <= DEVICE_PATH_MAX {
+        return Ok(());
+    }
+    Err(format!(
+        "The path of \"{}\" is {length} characters long on the card, the Octatrack opens {DEVICE_PATH_MAX} at most. Shorten its name or its folders first.",
+        file.file_name().unwrap_or_default().to_string_lossy()
+    ))
+}
+
+/// Refuses a slot's PATH the Octatrack could not open, for its characters or its length.
+pub(crate) fn check_slot_path(project_dir: &Path, slot_path: &str) -> Result<(), String> {
+    check_device_name(slot_path)?;
+    match project_dir.parent() {
+        Some(set_dir) => check_device_path_length(set_dir, &project_dir.join(slot_path)),
+        None => Ok(()),
+    }
+}
+
 pub(crate) fn read_raw_sample_fields(
     project_file_path: &Path,
 ) -> Result<RawSampleFieldsMap, String> {
@@ -5633,7 +5719,7 @@ pub(crate) fn read_raw_sample_fields(
 ///
 /// This avoids the ot-tools-io round-trip bug that drops/corrupts fields not modeled
 /// in its `SlotAttributes` struct.
-fn replace_sample_fields_surgical(
+pub(crate) fn replace_sample_fields_surgical(
     project_file_path: &Path,
     field_updates: &std::collections::HashMap<
         (String, u16),
@@ -5998,6 +6084,18 @@ fn assign_fields(
     fields
 }
 
+/// The tempo alone of `assign_fields`, for a slot that keeps its other attributes: it is worked
+/// out from the sample, so the old one's makes no sense on another. Nothing when the audio can't
+/// be read.
+pub(crate) fn tempo_fields(audio_file_path: &Path) -> std::collections::HashMap<String, String> {
+    if compute_assign_timing(audio_file_path).is_none() {
+        return std::collections::HashMap::new();
+    }
+    let mut fields = assign_fields(audio_file_path, "STATIC");
+    fields.retain(|key, _| key == "BPMX24" || key == "TRIM_BARSX100");
+    fields
+}
+
 /// Input for assigning audio files to sample slots.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SlotAssignment {
@@ -6007,7 +6105,7 @@ pub struct SlotAssignment {
     pub audio_path: String,
     /// If true, sets OT defaults (see `default_attr_fields`: GAIN=48, TSMODE=2,
     /// LOOPMODE=1 for FLEX / 0 for STATIC, TRIGQUANTIZATION=-1).
-    /// If false, only updates PATH.
+    /// If false, the slot keeps them and only takes the sample's PATH and tempo.
     pub set_defaults: bool,
 }
 
@@ -6030,7 +6128,9 @@ pub struct AssignSamplesResult {
 /// For each assignment:
 /// - If `set_defaults` is true (typically for empty slots): sets PATH + OT defaults
 ///   (GAIN=48, TSMODE=2, LOOPMODE=1 for FLEX / 0 for STATIC, TRIGQUANTIZATION=-1)
-/// - If `set_defaults` is false (non-empty slot re-assignment): only updates PATH
+/// - If `set_defaults` is false (non-empty slot re-assignment): updates PATH and the tempo
+///
+/// Either way the slot's trim is the whole sample, with no loop point and no slices.
 ///
 /// Uses `replace_sample_fields_surgical` internally for batch write.
 pub fn assign_samples_to_slots(
@@ -6055,7 +6155,7 @@ pub fn assign_samples_to_slots(
                 a.slot_index
             ));
         }
-        check_device_name(&a.audio_path)?;
+        check_slot_path(Path::new(project_path), &a.audio_path)?;
     }
 
     if assignments.is_empty() {
@@ -6133,6 +6233,8 @@ pub fn assign_samples_to_slots(
 
         if a.set_defaults {
             fields.extend(assign_fields(&audio, &slot_type_upper));
+        } else {
+            fields.extend(tempo_fields(&audio));
         }
 
         field_updates.insert((slot_type_upper.clone(), a.slot_index), fields);
@@ -6145,7 +6247,7 @@ pub fn assign_samples_to_slots(
     // count) into markers.work. The OT does NOT recompute trim_end on load, so without this the
     // playback window is empty and the slot is silent even though it shows as assigned.
     // A slot assigned from a .ot gets its trim, loop point and slices instead.
-    update_markers_trim_end(path, &slot_type_upper, &assignments, &ot_markers)?;
+    reset_markers_to_sample(path, &slot_type_upper, &assignments, &ot_markers)?;
 
     // Re-read the affected slots to return updated state
     let metadata = read_project_metadata(project_path)?;
@@ -6182,13 +6284,37 @@ pub fn assign_samples_to_slots(
     })
 }
 
-/// Set each assigned slot's trim window in `markers.work` to match the audio, mirroring what the
-/// Octatrack writes on assign: `trim_offset = 0`, `trim_end = sample frame count`. The hardware
+/// Zero the markers of emptied slots. A missing markers file is a no-op.
+fn zero_markers(project_dir: &Path, slot_type_upper: &str, slots: &[u16]) -> Result<(), String> {
+    let Some(markers_path) = ["markers.work", "markers.strd"]
+        .iter()
+        .map(|name| project_dir.join(name))
+        .find(|p| p.exists())
+    else {
+        return Ok(());
+    };
+    let mut markers = MarkersFile::from_data_file(&markers_path)
+        .map_err(|e| format!("Failed to read markers file: {:?}", e))?;
+    let entries: &mut [SlotMarkers] = match slot_type_upper {
+        "FLEX" => &mut markers.flex_slots[..],
+        _ => &mut markers.static_slots[..],
+    };
+    for slot in slots {
+        entries[*slot as usize - 1] = SlotMarkers::default();
+    }
+    markers
+        .to_data_file(&markers_path)
+        .map_err(|e| format!("Failed to write markers file: {:?}", e))
+}
+
+/// Set each assigned slot's markers in `markers.work` to match the audio, mirroring what the
+/// Octatrack writes on assign: `trim_offset = 0`, `trim_end = sample frame count`, no loop point
+/// and no slices - those of the sample the slot held before mean nothing here. The hardware
 /// computes this only at assign time and never recomputes it on load, so a slot left at the
 /// default `trim_end` (≈0) plays a near-empty window — i.e. silence. Slots whose audio can't be
 /// read are left untouched; a missing markers file is a no-op (malformed project). Slot indices
 /// are assumed pre-validated to 1..=128 by the caller.
-pub(crate) fn update_markers_trim_end(
+pub(crate) fn reset_markers_to_sample(
     project_dir: &Path,
     slot_type_upper: &str,
     assignments: &[SlotAssignment],
@@ -6208,28 +6334,19 @@ pub(crate) fn update_markers_trim_end(
     let mut modified = false;
     for a in assignments {
         let idx = (a.slot_index - 1) as usize;
-        if let Some(m) = from_ot.get(&a.slot_index) {
-            match slot_type_upper {
-                "FLEX" => markers.flex_slots[idx] = *m,
-                "STATIC" => markers.static_slots[idx] = *m,
+        let new = match from_ot.get(&a.slot_index) {
+            Some(m) => *m,
+            None => match audio_frames_and_rate(&project_dir.join(&a.audio_path)) {
+                Some((frames, _)) if frames > 0 => SlotMarkers {
+                    trim_end: frames as u32,
+                    ..Default::default()
+                },
                 _ => continue,
-            }
-            modified = true;
-            continue;
-        }
-        let frames = match audio_frames_and_rate(&project_dir.join(&a.audio_path)) {
-            Some((f, _)) if f > 0 => f as u32,
-            _ => continue,
+            },
         };
         match slot_type_upper {
-            "FLEX" => {
-                markers.flex_slots[idx].trim_offset = 0;
-                markers.flex_slots[idx].trim_end = frames;
-            }
-            "STATIC" => {
-                markers.static_slots[idx].trim_offset = 0;
-                markers.static_slots[idx].trim_end = frames;
-            }
+            "FLEX" => markers.flex_slots[idx] = new,
+            "STATIC" => markers.static_slots[idx] = new,
             _ => continue,
         }
         modified = true;
@@ -6492,7 +6609,9 @@ pub fn clear_sample_keep_attributes(
     })
 }
 
-/// Remove the `[SAMPLE]` blocks for the given slot indices, emptying those slots.
+/// Remove the `[SAMPLE]` blocks for the given slot indices, emptying those slots, and zero their
+/// markers as the device does: left behind, the old loop point and slices come back with the
+/// next sample.
 /// Returns the updated slots (now empty) plus recomputed Flex RAM free for FLEX.
 pub fn clear_sample_slots(
     project_path: &str,
@@ -6592,6 +6711,7 @@ pub fn clear_sample_slots(
         std::fs::write(&project_file_path, &encoded)
             .map_err(|e| format!("Failed to write project file: {}", e))?;
     }
+    zero_markers(path, &slot_type_upper, &slot_indices)?;
 
     // Re-read affected slots
     let metadata = read_project_metadata(project_path)?;
@@ -6915,7 +7035,7 @@ pub fn fix_missing_samples(
     let mut current_project_path_updates: Vec<(String, String)> = Vec::new();
 
     for resolution in &resolutions {
-        check_device_name(&resolution.new_slot_path)?;
+        check_slot_path(path, &resolution.new_slot_path)?;
     }
 
     let mut files_copied: u32 = 0;
@@ -10247,8 +10367,8 @@ pub fn copy_sample_slots(
     // along overrides them - and only its trim follows the new sample.
     let mut assign_static: Vec<SlotAssignment> = Vec::new();
     let mut assign_flex: Vec<SlotAssignment> = Vec::new();
-    let mut retrim_static: Vec<SlotAssignment> = Vec::new();
-    let mut retrim_flex: Vec<SlotAssignment> = Vec::new();
+    let mut new_sample_static: Vec<SlotAssignment> = Vec::new();
+    let mut new_sample_flex: Vec<SlotAssignment> = Vec::new();
 
     // Helper to check if an attribute is selected
     let attr_selected = |name: &str| -> bool { attribute_selection.iter().any(|s| s == name) };
@@ -10316,21 +10436,25 @@ pub fn copy_sample_slots(
                         );
                     }
 
+                    if let Some(path) = new_slot.path.as_ref().filter(|_| copy_assignments) {
+                        check_slot_path(dest_path, &path.to_string_lossy())?;
+                    }
                     if copy_assignments && !copy_attributes {
                         if let Some(ref path) = new_slot.path {
-                            let had_attributes = matches!(
-                                dest_project_data.slots.static_slots.get(dest_idx),
-                                Some(Some(_))
-                            );
+                            let held = match dest_project_data.slots.static_slots.get(dest_idx) {
+                                Some(Some(slot)) => Some(slot.path.clone()),
+                                _ => None,
+                            };
                             let assignment = SlotAssignment {
                                 slot_index: dest_slot_id as u16,
                                 audio_path: path.to_string_lossy().to_string(),
                                 set_defaults: true,
                             };
-                            if had_attributes {
-                                retrim_static.push(assignment);
-                            } else {
-                                assign_static.push(assignment);
+                            match held {
+                                // Already this sample: its tempo and markers are its own
+                                Some(old) if old == new_slot.path => {}
+                                Some(_) => new_sample_static.push(assignment),
+                                None => assign_static.push(assignment),
                             }
                         }
                     }
@@ -10397,21 +10521,25 @@ pub fn copy_sample_slots(
                         );
                     }
 
+                    if let Some(path) = new_slot.path.as_ref().filter(|_| copy_assignments) {
+                        check_slot_path(dest_path, &path.to_string_lossy())?;
+                    }
                     if copy_assignments && !copy_attributes {
                         if let Some(ref path) = new_slot.path {
-                            let had_attributes = matches!(
-                                dest_project_data.slots.flex_slots.get(dest_idx),
-                                Some(Some(_))
-                            );
+                            let held = match dest_project_data.slots.flex_slots.get(dest_idx) {
+                                Some(Some(slot)) => Some(slot.path.clone()),
+                                _ => None,
+                            };
                             let assignment = SlotAssignment {
                                 slot_index: dest_slot_id as u16,
                                 audio_path: path.to_string_lossy().to_string(),
                                 set_defaults: true,
                             };
-                            if had_attributes {
-                                retrim_flex.push(assignment);
-                            } else {
-                                assign_flex.push(assignment);
+                            match held {
+                                // Already this sample: its tempo and markers are its own
+                                Some(old) if old == new_slot.path => {}
+                                Some(_) => new_sample_flex.push(assignment),
+                                None => assign_flex.push(assignment),
                             }
                         }
                     }
@@ -10472,6 +10600,16 @@ pub fn copy_sample_slots(
                         }
                     }
                 }
+            }
+        }
+
+        // Another sample in a slot that keeps its attributes brings its own tempo
+        for (kind, slots) in [("STATIC", &new_sample_static), ("FLEX", &new_sample_flex)] {
+            for a in slots {
+                field_updates
+                    .entry((kind.to_string(), a.slot_index))
+                    .or_default()
+                    .extend(tempo_fields(&dest_path.join(&a.audio_path)));
             }
         }
 
@@ -10645,9 +10783,9 @@ pub fn copy_sample_slots(
             assign_samples_to_slots(&dest_path.to_string_lossy(), kind, assignments)?;
         }
     }
-    for (kind, slots) in [("STATIC", retrim_static), ("FLEX", retrim_flex)] {
+    for (kind, slots) in [("STATIC", new_sample_static), ("FLEX", new_sample_flex)] {
         if !slots.is_empty() {
-            update_markers_trim_end(dest_path, kind, &slots, &std::collections::HashMap::new())?;
+            reset_markers_to_sample(dest_path, kind, &slots, &std::collections::HashMap::new())?;
         }
     }
 
@@ -20468,6 +20606,38 @@ pub(crate) mod tests {
             }
         }
 
+        #[test]
+        fn a_missing_work_file_is_made_from_its_strd_and_no_other_is_touched() {
+            let dir = TempDir::new().unwrap();
+            let path = dir.path().to_str().unwrap();
+            for (name, bytes) in [
+                ("project.work", "p"),
+                ("project.strd", "saved p"),
+                ("bank03.strd", "saved c"),
+                ("bank04.work", "d"),
+                ("arr08.strd", "saved arr"),
+                ("markers.strd", "saved m"),
+                ("notes.strd", "not the device's"),
+            ] {
+                fs::write(dir.path().join(name), bytes).unwrap();
+            }
+            let missing = ["markers.work", "bank03.work", "arr08.work"];
+            assert_eq!(missing_work_files(path), missing);
+
+            assert_eq!(recover_work_files(path).unwrap(), missing);
+
+            let read = |name: &str| fs::read_to_string(dir.path().join(name)).unwrap();
+            assert_eq!(read("bank03.work"), "saved c");
+            assert_eq!(read("bank03.strd"), "saved c", "the saved copy stays");
+            assert_eq!(read("arr08.work"), "saved arr");
+            assert_eq!(read("markers.work"), "saved m");
+            assert_eq!(read("project.work"), "p");
+            assert!(!dir.path().join("bank04.strd").exists());
+            assert!(!dir.path().join("notes.work").exists());
+            assert!(missing_work_files(path).is_empty());
+            assert!(recover_work_files(path).unwrap().is_empty());
+        }
+
         /// Positive control: defaulting must not silently replace values that ARE present.
         /// A project whose tempo is on disk must still report that tempo, not the default.
         #[test]
@@ -20492,6 +20662,24 @@ pub(crate) mod tests {
                 meta.tempo, 133.0,
                 "the stored tempo must win over any default"
             );
+        }
+
+        /// The device shows TEMPOx24 cut to a tenth: 2899 reads 120.7, not a whole 120.
+        #[test]
+        fn the_tempo_keeps_its_decimals() {
+            let temp = TempDir::new().unwrap();
+            let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/real_device/project.work");
+            let text = crate::project_reader::decode_project_text(&fs::read(&src).unwrap());
+            let edited = text.replace("TEMPOx24=3027\r\n", "TEMPOx24=2899\r\n");
+            assert_ne!(edited, text);
+            fs::write(
+                temp.path().join("project.work"),
+                crate::project_reader::encode_project_text(&edited).unwrap(),
+            )
+            .unwrap();
+            let meta = read_project_metadata(&temp.path().to_string_lossy()).unwrap();
+            assert_eq!(meta.tempo, 2899.0 / 24.0);
         }
 
         /// Reading must never rewrite the user's file. Defaults are applied to the parsed
@@ -20526,7 +20714,7 @@ pub(crate) mod tests {
             let direct = ProjectFile::from_data_file(&temp.path().join("project.work"))
                 .expect("fixture parses without any repair");
 
-            assert_eq!(meta.tempo, direct.settings.tempo.tempo as f32);
+            assert_eq!(meta.tempo, 3027.0 / 24.0, "TEMPOx24 of the fixture");
             assert_eq!(meta.current_state.bank, direct.states.bank);
             assert_eq!(meta.current_state.pattern, direct.states.pattern);
         }
@@ -21754,7 +21942,15 @@ pub(crate) mod tests {
             );
 
             let scenes = read_scenes(&project.path, "A", 2).unwrap();
-            save_scene(&project.path, "A", 2, 0, scenes.scenes[0].tracks.clone()).unwrap();
+            save_scene(
+                &project.path,
+                "A",
+                2,
+                0,
+                scenes.scenes[0].tracks.clone(),
+                None,
+            )
+            .unwrap();
 
             let bank = BankFile::from_data_file(&bank_path).unwrap();
             assert_eq!(bank.parts_edited_bitmask, 0b0100, "only Part 3 is flagged");
@@ -22071,7 +22267,7 @@ pub(crate) mod tests {
                     .tracks
                     .clone();
                 tracks[0].amp[3] = Some(value);
-                save_scene(project, "A", part, scene, tracks).unwrap();
+                save_scene(project, "A", part, scene, tracks, None).unwrap();
             }
 
             fn amp_vol(project: &str, bank: &str, part: u8, scene: u8) -> Option<u8> {
@@ -22203,7 +22399,7 @@ pub(crate) mod tests {
                     .tracks
                     .clone();
                 tracks[0].xlv = Some(127);
-                save_scene(&project.path, "A", 0, 0, tracks).unwrap();
+                save_scene(&project.path, "A", 0, 0, tracks, None).unwrap();
 
                 copy_scenes(
                     &project.path,
@@ -22510,7 +22706,7 @@ pub(crate) mod tests {
             tracks[1].amp[3] = Some(90);
             tracks[1].xlv = Some(20);
 
-            save_scene(&project.path, "A", 0, 3, tracks).unwrap();
+            save_scene(&project.path, "A", 0, 3, tracks, None).unwrap();
 
             let after = read_scenes(&project.path, "A", 0).unwrap();
             assert_eq!(after.scenes[3].tracks[1].amp[3], Some(90));
@@ -22527,7 +22723,7 @@ pub(crate) mod tests {
             let project = TestProject::new();
             let mut tracks = scene_tracks(&project.path, 0);
             tracks[0].machine[0] = Some(70);
-            save_scene(&project.path, "A", 0, 0, tracks).unwrap();
+            save_scene(&project.path, "A", 0, 0, tracks, None).unwrap();
             assert_eq!(
                 read_scenes(&project.path, "A", 0).unwrap().scenes[0].locked_count,
                 1
@@ -22535,7 +22731,7 @@ pub(crate) mod tests {
 
             let mut tracks = scene_tracks(&project.path, 0);
             tracks[0].machine[0] = None;
-            save_scene(&project.path, "A", 0, 0, tracks).unwrap();
+            save_scene(&project.path, "A", 0, 0, tracks, None).unwrap();
 
             let after = read_scenes(&project.path, "A", 0).unwrap();
             assert_eq!(after.scenes[0].tracks[0].machine[0], None);
@@ -22550,15 +22746,42 @@ pub(crate) mod tests {
             let mut tracks = scene_tracks(&project.path, 0);
             tracks[2].lfo[4] = Some(33);
             tracks[2].fx1[5] = Some(44);
-            save_scene(&project.path, "A", 0, 0, tracks).unwrap();
+            save_scene(&project.path, "A", 0, 0, tracks, None).unwrap();
 
             let source = scene_tracks(&project.path, 0);
-            save_scene(&project.path, "A", 0, 9, source).unwrap();
+            save_scene(&project.path, "A", 0, 9, source, None).unwrap();
 
             let after = read_scenes(&project.path, "A", 0).unwrap();
             assert_eq!(after.scenes[9].tracks[2].lfo[4], Some(33));
             assert_eq!(after.scenes[9].tracks[2].fx1[5], Some(44));
             assert_eq!(after.scenes[9].locked_count, after.scenes[0].locked_count);
+        }
+
+        /// XDIR AB and CD of a scene, set in the MIXER with the scene key held, sit after its
+        /// eight XLV. A value edit leaves them, Clear scene takes them out as on the device.
+        #[test]
+        fn test_save_scene_keeps_or_takes_the_xdir_locks() {
+            let project = TestProject::new();
+            assert_eq!(
+                read_scenes(&project.path, "A", 0).unwrap().scenes[5].xdir,
+                [255, 255],
+                "255 is no lock"
+            );
+            let bank_path = Path::new(&project.path).join("bank01.work");
+            let mut bank = BankFile::from_data_file(&bank_path).unwrap();
+            bank.parts.unsaved.0[0].scene_xlvs[5].unknown = [127, 0];
+            bank.to_data_file(&bank_path).unwrap();
+            let xdir = || read_scenes(&project.path, "A", 0).unwrap().scenes[5].xdir;
+            assert_eq!(xdir(), [127, 0]);
+
+            let mut tracks = scene_tracks(&project.path, 5);
+            tracks[0].amp[0] = Some(10);
+            save_scene(&project.path, "A", 0, 5, tracks, None).unwrap();
+            assert_eq!(xdir(), [127, 0], "a value edit");
+
+            let empty = scene_tracks(&project.path, 11);
+            save_scene(&project.path, "A", 0, 5, empty, Some([255, 255])).unwrap();
+            assert_eq!(xdir(), [255, 255]);
         }
 
         #[test]
@@ -22568,14 +22791,14 @@ pub(crate) mod tests {
             tracks[0].amp[0] = Some(10);
             tracks[4].fx2[2] = Some(20);
             tracks[7].xlv = Some(30);
-            save_scene(&project.path, "A", 0, 5, tracks).unwrap();
+            save_scene(&project.path, "A", 0, 5, tracks, None).unwrap();
             assert_eq!(
                 read_scenes(&project.path, "A", 0).unwrap().scenes[5].locked_count,
                 3
             );
 
             let empty = scene_tracks(&project.path, 11); // an untouched scene
-            save_scene(&project.path, "A", 0, 5, empty).unwrap();
+            save_scene(&project.path, "A", 0, 5, empty, None).unwrap();
 
             assert_eq!(
                 read_scenes(&project.path, "A", 0).unwrap().scenes[5].locked_count,
@@ -22597,7 +22820,7 @@ pub(crate) mod tests {
 
             let mut tracks = scene_tracks(&project.path, 1);
             tracks[0].amp[1] = Some(55);
-            save_scene(&project.path, "A", 1, 1, tracks).unwrap();
+            save_scene(&project.path, "A", 1, 1, tracks, None).unwrap();
 
             let after = BankFile::from_data_file(&bank_path).unwrap();
             assert_eq!(after.parts.unsaved.0[1].scenes[1].0[0].amp.hold, 55);
@@ -22615,14 +22838,14 @@ pub(crate) mod tests {
         fn test_save_scene_refuses_what_the_device_has_no_room_for() {
             let project = TestProject::new();
             let tracks = scene_tracks(&project.path, 0);
-            assert!(save_scene(&project.path, "A", 4, 0, tracks.clone()).is_err());
-            assert!(save_scene(&project.path, "A", 0, 16, tracks.clone()).is_err());
-            assert!(save_scene(&project.path, "Z", 0, 0, tracks.clone()).is_err());
+            assert!(save_scene(&project.path, "A", 4, 0, tracks.clone(), None).is_err());
+            assert!(save_scene(&project.path, "A", 0, 16, tracks.clone(), None).is_err());
+            assert!(save_scene(&project.path, "Z", 0, 0, tracks.clone(), None).is_err());
 
             let mut short = tracks.clone();
             short[0].amp.pop();
             assert!(
-                save_scene(&project.path, "A", 0, 0, short).is_err(),
+                save_scene(&project.path, "A", 0, 0, short, None).is_err(),
                 "a page has to arrive with all six of its positions"
             );
         }
@@ -22668,7 +22891,7 @@ pub(crate) mod tests {
                 .tracks
                 .clone();
             tracks[0].amp[3] = Some(80);
-            save_scene(&project.path, "A", 0, 5, tracks).unwrap();
+            save_scene(&project.path, "A", 0, 5, tracks, None).unwrap();
 
             save_crossfader(&project.path, "A", 0, 5, 6).unwrap();
 
@@ -29565,6 +29788,237 @@ pub(crate) mod tests {
             assert_eq!(markers.flex_slots[0].trim_offset, 0);
         }
 
+        /// Static slot 4 with settings of its own, on a 4 s sample: a tempo set by hand, a trim, a
+        /// loop point and two slices. `hit.wav` is a one-shot, `loop.wav` one bar at 120 BPM.
+        fn slot_with_settings() -> TempDir {
+            let dir = setup_project_for_assign(&[]);
+            let content = surgical_write_tests::create_raw_project_work_with_custom_fields(&[(
+                "STATIC",
+                4,
+                "old.wav",
+                Some(2160),
+                Some(5),
+                None,
+            )])
+            .replacen(
+                "TSMODE=2\r\nLOOPMODE=1\r\nGAIN=48",
+                "TSMODE=3\r\nLOOPMODE=2\r\nGAIN=60",
+                1,
+            );
+            surgical_write_tests::write_raw_project_work(dir.path(), &content);
+            for (name, frames) in [
+                ("old.wav", 176_400),
+                ("hit.wav", 30_000),
+                ("loop.wav", 88_200),
+            ] {
+                write_silent_wav(&dir.path().join(name), frames);
+            }
+            let mut markers = MarkersFile::default();
+            markers.static_slots[3] = old_markers();
+            markers
+                .to_data_file(&dir.path().join("markers.work"))
+                .unwrap();
+            dir
+        }
+
+        fn old_markers() -> SlotMarkers {
+            let mut m = SlotMarkers {
+                trim_offset: 1000,
+                trim_end: 170_000,
+                loop_point: 150_000,
+                slice_count: 2,
+                ..Default::default()
+            };
+            m.slices[0].trim_end = 80_000;
+            m.slices[1].trim_start = 80_000;
+            m.slices[1].trim_end = 170_000;
+            m
+        }
+
+        fn static_markers(dir: &Path, slot: usize) -> SlotMarkers {
+            MarkersFile::from_data_file(&dir.join("markers.work"))
+                .unwrap()
+                .static_slots[slot - 1]
+        }
+
+        /// The markers the device gives a sample it has just been handed: all of it, no loop
+        /// point, no slice.
+        fn whole(frames: u32) -> SlotMarkers {
+            SlotMarkers {
+                trim_end: frames,
+                ..Default::default()
+            }
+        }
+
+        fn assert_keeps_its_attributes(block: &str) {
+            for line in ["TSMODE=3", "LOOPMODE=2", "GAIN=60", "TRIGQUANTIZATION=5"] {
+                assert!(block.contains(&format!("{line}\r")), "{line} in {block}");
+            }
+        }
+
+        /// Another sample on a filled slot: gain, loop mode, timestretch and trig quantization
+        /// are the slot's, but the tempo, the loop point and the slices were the old sample's. The
+        /// device resets them (OS 1.40C on octemu); kept, a 0.68 s sample lasted 1.71 s.
+        #[test]
+        fn test_assign_over_a_sample_takes_the_tempo_and_markers_of_the_new_one() {
+            let dir = slot_with_settings();
+            let put = |name: &str| {
+                assign_samples_to_slots(
+                    dir.path().to_str().unwrap(),
+                    "STATIC",
+                    vec![SlotAssignment {
+                        slot_index: 4,
+                        audio_path: name.to_string(),
+                        set_defaults: false,
+                    }],
+                )
+                .unwrap();
+                sample_block(dir.path(), "STATIC", 4)
+            };
+
+            let block = put("loop.wav");
+            assert!(block.contains("TRIM_BARSx100=100\r"), "{block}");
+            assert!(!block.contains("BPMx24"), "one tempo field only: {block}");
+            assert_keeps_its_attributes(&block);
+            assert_eq!(static_markers(dir.path(), 4), whole(88_200));
+
+            let block = put("hit.wav");
+            assert!(block.contains("BPMx24=2880\r"), "{block}");
+            assert!(
+                !block.contains("TRIM_BARSx100"),
+                "one tempo field only: {block}"
+            );
+            assert_keeps_its_attributes(&block);
+            assert_eq!(static_markers(dir.path(), 4), whole(30_000));
+        }
+
+        /// Same for Copy Sample Slots with the attributes left out, and only when the sample
+        /// changes: copied over itself, a slot keeps its trim, loop point and slices.
+        #[test]
+        fn test_copy_slots_without_attributes_takes_the_tempo_and_markers_of_the_new_sample() {
+            let dest = slot_with_settings();
+            let src =
+                setup_project_for_assign(&[("STATIC", 1, "loop.wav"), ("STATIC", 2, "old.wav")]);
+            write_silent_wav(&src.path().join("loop.wav"), 88_200);
+            write_silent_wav(&src.path().join("old.wav"), 176_400);
+            MarkersFile::default()
+                .to_data_file(&src.path().join("markers.work"))
+                .unwrap();
+            let copy = |from: u8| {
+                copy_sample_slots(
+                    src.path().to_str().unwrap(),
+                    dest.path().to_str().unwrap(),
+                    "static",
+                    vec![from],
+                    vec![4],
+                    true,
+                    "copy",
+                    false,
+                    vec![],
+                )
+                .unwrap();
+                sample_block(dest.path(), "STATIC", 4)
+            };
+
+            let same = copy(2);
+            assert!(same.contains("BPMx24=2160\r"), "{same}");
+            assert_eq!(static_markers(dest.path(), 4), old_markers());
+
+            let other = copy(1);
+            assert!(other.contains("TRIM_BARSx100=100\r"), "{other}");
+            assert!(!other.contains("BPMx24"), "{other}");
+            assert_keeps_its_attributes(&other);
+            assert_eq!(static_markers(dest.path(), 4), whole(88_200));
+        }
+
+        /// The device zeroes the markers of a slot it clears. Left behind, the loop point and
+        /// slices came back with the next sample.
+        #[test]
+        fn test_clear_slot_zeroes_its_markers_and_no_other() {
+            let dir = slot_with_settings();
+            let path = dir.path().join("markers.work");
+            let mut markers = MarkersFile::from_data_file(&path).unwrap();
+            markers.static_slots[4] = old_markers();
+            markers.flex_slots[3] = old_markers();
+            markers.to_data_file(&path).unwrap();
+
+            clear_sample_slots(dir.path().to_str().unwrap(), "STATIC", vec![4]).unwrap();
+
+            let after = MarkersFile::from_data_file(&path).unwrap();
+            markers.static_slots[3] = SlotMarkers::default();
+            assert!(after.static_slots == markers.static_slots, "slot 4 only");
+            assert!(after.flex_slots == markers.flex_slots, "no Flex slot");
+            assert!(after.check_checksum().unwrap(), "the device checks it");
+        }
+
+        /// Copy Sample Slots into a project of a longer path: nothing is written.
+        #[test]
+        fn test_copy_slots_refuses_a_path_too_long_for_the_device() {
+            let (set, src, _) = copy_slots_set();
+            let dest = set.path().join("D".repeat(120));
+            fs::create_dir_all(&dest).unwrap();
+            for f in ["project.work", "markers.work"] {
+                fs::copy(set.path().join("DEST").join(f), dest.join(f)).unwrap();
+            }
+            let name = format!("{}.wav", "x".repeat(150));
+            write_silent_wav(&src.join(&name), 1000);
+            let content = surgical_write_tests::create_raw_project_work_with_custom_fields(&[(
+                "STATIC",
+                1,
+                name.as_str(),
+                None,
+                Some(-1),
+                Some(400),
+            )]);
+            surgical_write_tests::write_raw_project_work(&src, &content);
+            let before = fs::read(dest.join("project.work")).unwrap();
+
+            let error = copy_sample_slots(
+                src.to_str().unwrap(),
+                dest.to_str().unwrap(),
+                "static",
+                vec![1],
+                vec![1],
+                true,
+                "copy",
+                false,
+                vec![],
+            )
+            .unwrap_err();
+            assert!(error.contains("259"), "{error}");
+            assert_eq!(fs::read(dest.join("project.work")).unwrap(), before);
+        }
+
+        /// 259 characters from the root of the card is the longest path the device opens
+        /// (OS 1.40C on octemu): past that the slot reads ERROR or is empty.
+        #[test]
+        fn test_assign_refuses_a_path_too_long_for_the_device() {
+            let root = TempDir::new().unwrap();
+            let project = root.path().join("SET").join("PROJECT");
+            fs::create_dir_all(&project).unwrap();
+            surgical_write_tests::write_raw_project_work(
+                &project,
+                &surgical_write_tests::create_raw_project_work_with_custom_fields(&[]),
+            );
+            let before = fs::read(project.join("project.work")).unwrap();
+            let put = |on_card: usize| {
+                let name = "x".repeat(on_card - "/SET/AUDIO/.wav".len());
+                assign_samples_to_slots(
+                    project.to_str().unwrap(),
+                    "STATIC",
+                    vec![SlotAssignment {
+                        slot_index: 1,
+                        audio_path: format!("../AUDIO/{name}.wav"),
+                        set_defaults: true,
+                    }],
+                )
+            };
+            let error = put(260).unwrap_err();
+            assert!(error.contains("260") && error.contains("259"), "{error}");
+            assert_eq!(fs::read(project.join("project.work")).unwrap(), before);
+            put(259).unwrap();
+        }
+
         #[test]
         fn test_assign_replace_updates_static_markers_trim_end() {
             // Replacing a sample (set_defaults=false keeps attributes) must still reset the trim
@@ -30014,8 +30468,8 @@ pub(crate) mod tests {
             .unwrap();
             let block = sample_block(&dest, "STATIC", 1);
             assert!(
-                block.contains("BPMx24=3000\r") && block.contains("TRIGQUANTIZATION=5\r"),
-                "{block}"
+                block.contains("TRIGQUANTIZATION=5\r") && !block.contains("BPMx24=3000"),
+                "the tempo was the old sample's: {block}"
             );
             let m = MarkersFile::from_data_file(&dest.join("markers.work")).unwrap();
             assert_eq!(
@@ -30343,7 +30797,7 @@ pub(crate) mod tests {
                 vec![SlotAssignment {
                     slot_index: 1,
                     audio_path: "../AUDIO/new_kick.wav".to_string(),
-                    set_defaults: false, // PATH only
+                    set_defaults: false, // PATH and tempo only
                 }],
             )
             .unwrap();
@@ -31922,6 +32376,7 @@ mod hardware_test_sets {
                 fx2: none(),
                 xlv: None,
             }],
+            None,
         )
         .unwrap();
 

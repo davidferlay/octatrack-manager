@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { formatBytes, formatMixerLevel, formatMetronomePitch, formatSlotGain } from './format'
+import { formatBytes, formatMixerLevel, formatMetronomePitch, formatSlotGain, formatTempo, formatPcChannel } from './format'
 
 describe('formatBytes', () => {
   it('formats 0 bytes', () => {
@@ -77,5 +77,18 @@ describe('formatSlotGain', () => {
   it('signs a boost so it cannot be read as a cut', () => {
     expect(formatSlotGain(60)).toBe('+6.0')
     expect(formatSlotGain(36)).toBe('-6.0')
+  })
+})
+
+// Read on the OS from the TEMPOx24 of a project
+describe('formatTempo', () => {
+  it.each([[2880, '120.0'], [2891, '120.4'], [2899, '120.7'], [3027, '126.1']])('%i / 24 reads %s', (x24, text) => {
+    expect(formatTempo(x24 / 24)).toBe(text)
+  })
+})
+
+describe('formatPcChannel', () => {
+  it.each([[-1, 'Auto'], [0, 'Ch 1'], [1, 'Ch 2'], [15, 'Ch 16']])('%i reads %s', (raw, text) => {
+    expect(formatPcChannel(raw)).toBe(text)
   })
 })
