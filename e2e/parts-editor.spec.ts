@@ -5547,7 +5547,7 @@ test.describe('Scenes - XDIR of the inputs', () => {
 
   test('Swap and Copy A to B take it to the other end', async ({ page }) => {
     // The ends are scenes 1 and 9: scene 4 takes the place of the first
-    await page.locator('.crossfader-end-picker select').first().selectOption('3')
+    await page.locator('.crossfader-end-picker select').first().selectOption({ value: '3' })
     const copied = await lastSave(page, () =>
       page.locator('.scene-action', { hasText: 'Copy A to B' }).click())
     expect(copied.sceneId).toBe(8)

@@ -142,6 +142,18 @@ describe('partChanges', () => {
     expect(rows[0].help).toMatch(/^XDIR AB - /)
   })
 
+  it('says nothing of an XDIR both copies hold, and lists one that changed', () => {
+    const saved = copy()
+    const current = copy()
+    saved.scenes.scenes[0].xdir = [127, 0]
+    current.scenes.scenes[0].xdir = [127, 0]
+    expect(partChanges(saved, current)).toEqual([])
+    current.scenes.scenes[0].xdir = [0, 0]
+    expect(partChanges(saved, current)).toMatchObject([
+      { track: '', page: 'Scene 1 MIXER', param: 'XDIR AB', saved: 'MAX', current: 'MIN' },
+    ])
+  })
+
   it('lists a crossfader end pointed at another scene', () => {
     const saved = copy()
     const current = copy()

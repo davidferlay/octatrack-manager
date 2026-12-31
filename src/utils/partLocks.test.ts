@@ -26,6 +26,13 @@ describe('valueAt', () => {
     expect(valueAt(c, '/scenes/scenes/0/tracks/0/xlv')).toBeNull()
   })
 
+  it('reads the XDIR of a scene, which hangs from no track', () => {
+    const c = copy()
+    c.scenes.scenes[3].xdir = [null, 127]
+    expect(valueAt(c, scenePath(3, 8, 'xdir', 0))).toBeNull()
+    expect(valueAt(c, scenePath(3, 8, 'xdir', 1))).toBe(127)
+  })
+
   it('reads a path that leads nowhere as null', () => {
     expect(valueAt(copy(), '/part/nope/0/x')).toBeNull()
   })
@@ -42,6 +49,15 @@ describe('differs', () => {
     const copies = { saved: copy(), edited, identical: false }
     expect(differs(copies, '/part/amps/0/atk')).toBe(true)
     expect(differs(copies, '/part/amps/0/rel')).toBe(false)
+  })
+
+  it('tells XDIR AB and CD apart', () => {
+    const edited = copy()
+    edited.scenes.scenes[0].xdir = [0, null]
+    const copies = { saved: copy(), edited, identical: false }
+    // 0 is MIN, a value held, not nothing
+    expect(differs(copies, '/scenes/scenes/0/xdir/0')).toBe(true)
+    expect(differs(copies, '/scenes/scenes/0/xdir/1')).toBe(false)
   })
 })
 

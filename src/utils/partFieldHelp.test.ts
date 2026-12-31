@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   fieldHelp, helpTitle, pageHelp, sectionHelp, machineHelp, LEVEL_HELP,
 } from './partFieldHelp'
-import { fieldSpec } from './partFieldSpecs'
+import { fieldSpec, SCENE_XLV_SPEC } from './partFieldSpecs'
 import { getFxMainLabels, getFxSetupLabels } from './fxLabels'
 
 /** Every effect the device offers, by the value its slot stores. OFF has no page. */
@@ -147,6 +147,15 @@ describe('what it says about each setting', () => {
       'recorders.qrec', 'recorders.qpl', 'midi_arps.leg', 'midi_arps.mode',
     ]) check(field)
     expect(wrong).toEqual([])
+  })
+
+  it('explains the settings only a scene has by the two they offer', () => {
+    const offered = Object.values(SCENE_XLV_SPEC.table!)
+    for (const field of ['xvol', 'xlv', 'xdir']) {
+      expect(Object.keys(fieldHelp(field)?.values ?? {}), field).toEqual(offered)
+    }
+    // About inputs, not about a track
+    expect(fieldHelp('xdir')!.text).toMatch(/inputs/)
   })
 
   it('explains SETUP LEN under both of its lists, because SLIC changes them', () => {

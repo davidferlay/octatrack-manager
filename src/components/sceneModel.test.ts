@@ -251,5 +251,24 @@ describe('the XDIR of the inputs', () => {
     expect(lockAt(data, 3, MIXER_TRACK, 'xdir', 0)).toBe(127)
     expect(lockAt(data, 3, MIXER_TRACK, 'xdir', 1)).toBeNull()
     expect(lockAt(data, 4, MIXER_TRACK, 'xdir', 0)).toBeNull()
+    expect(lockAt(data, 99, MIXER_TRACK, 'xdir', 0)).toBeNull()
+  })
+
+  it('reads MIN as held, 0 being a value and not nothing', () => {
+    const data = withXdir([0, null])
+    expect(lockAt(data, 3, MIXER_TRACK, 'xdir', 0)).toBe(0)
+    expect(sceneAssignments(data).map(r => r.label)).toEqual(['XLV', 'XDIR AB'])
+  })
+
+  it('gives each scene its own value in the one row', () => {
+    const data = withXdir([127, null])
+    data.scenes[15].xdir = [0, null]
+    const rows = sceneAssignments(data).filter(r => r.page === 'xdir')
+    expect(rows).toHaveLength(1)
+    expect([rows[0].values[3], rows[0].values[15], rows[0].values[0]]).toEqual([127, 0, null])
+  })
+
+  it('is not among what a track offers', () => {
+    expect(slotsForTrack(track(0), 'Flex', 4, 8).some(s => s.page === 'xdir')).toBe(false)
   })
 })

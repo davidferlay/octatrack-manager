@@ -3,7 +3,7 @@ import {
   rollValue, randomizedTracks, rowsHeldBy, DEFAULT_BOUNDS,
   type RandomizeBounds,
 } from './sceneRandomize'
-import type { AssignmentRow, SceneData, SceneTrackLocks } from './sceneModel'
+import { MIXER_TRACK, type AssignmentRow, type SceneData, type SceneTrackLocks } from './sceneModel'
 import type { FieldSpec } from '../utils/partFieldSpecs'
 
 /**
@@ -193,6 +193,23 @@ describe('rerolling a scene', () => {
     )
     expect(changed).toBe(1)
     expect(tracks[0].xlv).toBe(127)
+  })
+
+  it('leaves the XDIR of the inputs alone, even when handed its row', () => {
+    const subject = { ...scene(0, [track(0, { xlv: 0 })]), xdir: [0, null] }
+    const { tracks, changed } = randomizedTracks(
+      subject,
+      [
+        row('0-xlv-0', 0, 'xlv', 0, per({ 0: 0 })),
+        row('8-xdir-0', MIXER_TRACK, 'xdir', 0, per({ 0: 0 })),
+      ],
+      window(100, 100),
+      rolls(0),
+    )
+    // Only the track's own level moved
+    expect(changed).toBe(1)
+    expect(tracks).toEqual([track(0, { xlv: 127 })])
+    expect(subject.xdir).toEqual([0, null])
   })
 
   it('reaches every track it was given rows for', () => {
