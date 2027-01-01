@@ -4877,7 +4877,7 @@ mod tests {
         assert!(!is_project_dir(file.to_str().unwrap()));
     }
 
-    /// Device check of the trig brushes (~/OD/OctatrackManager/Testing/trig-brushes-test,
+    /// Device check of the trig brushes (~/FD/OctatrackManager/Testing/trig-brushes-test,
     /// "App check (TRIGAPPTEST)"): copies the device-made "BLANK copy" project and writes
     /// bank A's trigs through `edit_pattern_impl`, as the app's brushes do. A02's starting
     /// step is the device-made D02 base of round 3 (sample trig, PTCH lock, FILL, +1/384,
@@ -5056,7 +5056,7 @@ mod tests {
         println!("TRIGAPPTEST written to {}", dir.display());
     }
 
-    /// Device check of step editing (~/OD/OctatrackManager/Testing/trig-editing-test,
+    /// Device check of step editing (~/FD/OctatrackManager/Testing/trig-editing-test,
     /// "App check (LOCKAPPTEST)"): copies the device-made "BLANK copy" project, makes Part 1
     /// T1 a Flex machine, and writes A01's trigs and every per-trig edit through
     /// `edit_pattern_impl`, as the app's brushes and step editor do.

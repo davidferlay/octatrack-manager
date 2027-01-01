@@ -28543,7 +28543,7 @@ pub(crate) mod tests {
         use std::collections::BTreeMap;
 
         let roots = [
-            "/home/dferlay/OneDrive/OctatrackManager",
+            "/home/dferlay/FD/OctatrackManager",
             "/home/dferlay/Downloads/ATOOLSTEST",
         ];
 
@@ -32575,7 +32575,7 @@ mod exhaustive_fixture {
 /// Every sample is a run of beeps whose count is its identity, high pitched for the files
 /// assigned to Flex slots and low for Static ones, so what plays tells which sample a
 /// track or lock reaches. Writes `OTMFEAT` into `OTM_TEST_OUT` (default
-/// ~/OneDrive/OctatrackManager/Testing/reorganise-and-diffs-test) and refuses to overwrite.
+/// ~/FD/OctatrackManager/Testing/reorganise-and-diffs-test) and refuses to overwrite.
 /// The steps to follow on the device are in the README next to it.
 #[cfg(test)]
 mod hardware_test_sets {
@@ -32834,7 +32834,7 @@ mod hardware_test_sets {
     fn create_reorganise_and_diffs_test_set() {
         let out = std::env::var("OTM_TEST_OUT").unwrap_or_else(|_| {
             format!(
-                "{}/OneDrive/OctatrackManager/Testing/reorganise-and-diffs-test",
+                "{}/FD/OctatrackManager/Testing/reorganise-and-diffs-test",
                 std::env::var("HOME").unwrap()
             )
         });
