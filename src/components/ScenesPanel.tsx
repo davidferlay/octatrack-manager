@@ -33,6 +33,8 @@ interface ScenesPanelProps {
   reloadKey?: number;
   /** Go to param from the diffs window: show where one of these values is edited. */
   onGoToParam?: (partIndex: number, paths: string[]) => void;
+  /** Backs a bank up before its first write of this Edit mode session. */
+  backUpBank?: (bankId: string) => Promise<void>;
   /** Which scene is open. Held by the project page so it survives leaving the tab. */
   selectedScene: number;
   onSceneChange: (sceneId: number) => void;
@@ -86,6 +88,7 @@ const SAVE_DELAY = 500;
 export function ScenesPanel({
   projectPath, bankId, bankName, partId, partNames, isEditMode = false,
   onPartChange, onWriteStatusChange, preloaded, reloadKey, selectedScene, onSceneChange, onGoToParam,
+  backUpBank,
 }: ScenesPanelProps) {
   const [data, setData] = useState<ScenesResponse | null>(preloaded ?? null);
   const [error, setError] = useState<string | null>(null);
@@ -145,8 +148,9 @@ export function ScenesPanel({
     onError: setError,
     reloadKey,
     flush: flushWrites,
+    backUpBank,
   });
-  const { markModified, adoptBankState, readCopies, refreshLocks } = commits;
+  const { markModified, adoptBankState, readCopies, refreshLocks, writeBank } = commits;
 
   // The Part's saved copy, so values that differ from it can say what Save and Reload
   // would overwrite. Only read while the Part holds edits and has one.
@@ -245,10 +249,10 @@ export function ScenesPanel({
         : s),
     });
     markModified(partId);
-    queueWrite(`scene:${sceneId}`, `Scene ${sceneId + 1}`, () => invoke(
-      'save_scene', { path: projectPath, bankId, partId, sceneId, tracks, xdir },
+    queueWrite(`scene:${sceneId}`, `Scene ${sceneId + 1}`, () => writeBank(
+      'save_scene', { partId, sceneId, tracks, xdir },
     ).then(refreshLocks));
-  }, [projectPath, bankId, partId, data, markModified, queueWrite, refreshLocks]);
+  }, [writeBank, partId, data, markModified, queueWrite, refreshLocks]);
 
   const scene = data?.scenes[selected];
 
@@ -373,10 +377,10 @@ export function ScenesPanel({
       showTip('Both ends are the same scene, so moving the fader changes nothing');
     }
     markModified(partId);
-    queueWrite('crossfader', 'Crossfader', () => invoke(
-      'save_crossfader', { path: projectPath, bankId, partId, sceneA, sceneB },
+    queueWrite('crossfader', 'Crossfader', () => writeBank(
+      'save_crossfader', { partId, sceneA, sceneB },
     ).then(refreshLocks));
-  }, [projectPath, bankId, partId, markModified, queueWrite, showTip, refreshLocks]);
+  }, [writeBank, partId, markModified, queueWrite, showTip, refreshLocks]);
 
   /**
    * Mutes or unmutes one end.

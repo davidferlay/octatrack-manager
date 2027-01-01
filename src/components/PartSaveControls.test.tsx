@@ -11,15 +11,16 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invokeM
 
 const NAMES = ['PART 1', 'GROOVE', 'PART 3', 'PART 4']
 
-type Base = Omit<PartCommitState, 'flushEdits' | 'locks' | 'refreshLocks' | 'lockValues' | 'revertValues' | 'reloadTitle'
+type Base = Omit<PartCommitState, 'flushEdits' | 'writeBank' | 'locks' | 'refreshLocks' | 'lockValues' | 'revertValues' | 'reloadTitle'
   | 'fieldMenu' | 'openFieldMenu' | 'closeFieldMenu'>
-  & Partial<Pick<PartCommitState, 'locks' | 'flushEdits'>>
+  & Partial<Pick<PartCommitState, 'locks' | 'flushEdits' | 'writeBank'>>
 
 /** A hand-made state: the lock fields default to none, and the title follows the wording of the hook. */
 function finish(base: Base): PartCommitState {
   const state: PartCommitState = {
     locks: [[], [], [], []],
     flushEdits: () => Promise.resolve(),
+    writeBank: vi.fn(),
     refreshLocks: vi.fn(),
     lockValues: vi.fn(),
     revertValues: vi.fn(),
@@ -1171,6 +1172,73 @@ describe('edits the editor still holds back', () => {
     const { result } = harness()
     await act(() => result.current.revertValues(0, ['/part/amps/0/atk'], 'Reload T1 AMP ATK from Part'))
     expect(invokeMock).toHaveBeenCalledWith('revert_part_values', expect.anything())
+  })
+})
+
+describe('the backup before a write to the bank', () => {
+  /** A backup that stays pending until released, and the commands sent meanwhile. */
+  function held() {
+    let release!: () => void
+    const backup = new Promise<void>(r => { release = r })
+    const backUpBank = vi.fn((_bankId: string) => backup)
+    const commands = () => invokeMock.mock.calls.map(c => c[0]).filter(c => c !== 'read_part_locks')
+    return { backUpBank, release: () => release(), commands }
+  }
+
+  type Hook = { current: ReturnType<typeof usePartCommits<{ atk: number }>> }
+  const writes: [string, (r: Hook) => Promise<unknown>, string][] = [
+    ['Save', r => r.current.commitPart(1), 'commit_part'],
+    ['Save All', r => r.current.commitAllParts(), 'commit_all_parts'],
+    ['Reload', r => r.current.reloadPart(1), 'reload_part'],
+    ['Revert', r => r.current.revertValues(1, ['/part/amps/0/atk'], 'Reload T1 AMP ATK from Part'), 'revert_part_values'],
+    ['an edit', r => r.current.writeBank('save_parts', { partsData: [] }), 'save_parts'],
+  ]
+
+  for (const [name, write, command] of writes) {
+    it(`${name} waits for the backup of its bank`, async () => {
+      const h = held()
+      const { result } = harness({ bankId: 'C', backUpBank: h.backUpBank })
+      await act(async () => result.current.adoptBankState(0b0010, [1, 1, 1, 1]))
+      let done!: Promise<unknown>
+      await act(async () => { done = write(result) })
+      expect(h.backUpBank.mock.calls).toEqual([['C']])
+      expect(h.commands()).toEqual([])
+      await act(async () => { h.release(); await done })
+      expect(h.commands()).toEqual([command])
+    })
+  }
+
+  it('writes made during the backup go out in the order they were made', async () => {
+    const h = held()
+    const { result } = harness({ backUpBank: h.backUpBank })
+    let done!: Promise<unknown>
+    await act(async () => {
+      done = Promise.all([
+        result.current.writeBank('save_parts', { partsData: [1] }),
+        result.current.writeBank('save_parts', { partsData: [2] }),
+        result.current.commitPart(0),
+      ])
+    })
+    await act(async () => { h.release(); await done })
+    expect(h.commands()).toEqual(['save_parts', 'save_parts', 'commit_part'])
+    expect(invokeMock.mock.calls.filter(c => c[0] === 'save_parts').map(c => c[1])).toEqual([
+      { path: '/test/project', bankId: 'A', partsData: [1] },
+      { path: '/test/project', bankId: 'A', partsData: [2] },
+    ])
+  })
+
+  it('pinning a value asks for none, as it writes no bank', async () => {
+    const h = held()
+    const { result } = harness({ backUpBank: h.backUpBank })
+    await act(() => result.current.lockValues(1, ['/part/amps/0/atk'], []))
+    expect(h.backUpBank).not.toHaveBeenCalled()
+    expect(h.commands()).toEqual(['set_part_locks'])
+  })
+
+  it('a refused write is passed on to the editor that made it', async () => {
+    invokeMock.mockImplementation(async (cmd: string) => { if (cmd === 'save_parts') throw 'disk full' })
+    const { result } = harness({ backUpBank: () => Promise.resolve() })
+    await expect(result.current.writeBank('save_parts', { partsData: [] })).rejects.toBe('disk full')
   })
 })
 

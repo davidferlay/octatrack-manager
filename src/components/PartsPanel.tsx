@@ -72,6 +72,8 @@ interface PartsPanelProps {
   sampleSlots?: { static_slots: SlotChoice[]; flex_slots: SlotChoice[] };
   /** The project's undo stack, so the LFO design window can offer Undo and Redo. */
   writeHistory?: WriteHistory;
+  /** Backs a bank up before its first write of this Edit mode session. */
+  backUpBank?: (bankId: string) => Promise<void>;
 }
 
 /** The little a slot selector needs to know about a Sample Slot. */
@@ -106,6 +108,7 @@ export default function PartsPanel({
   reloadKey,
   onGoToParam,
   writeHistory,
+  backUpBank,
 }: PartsPanelProps) {
   const [partsData, setPartsData] = useState<PartData[]>([]);
   // Open Sample Slot picker: which track of which Part it is assigning, and its pool
@@ -148,8 +151,9 @@ export default function PartsPanel({
     onError: setError,
     reloadKey,
     flush: () => flushPartSaveRef.current(),
+    backUpBank,
   });
-  const { modifiedPartIds, markModified, adoptBankState, refreshLocks } = commits;
+  const { modifiedPartIds, markModified, adoptBankState, refreshLocks, writeBank } = commits;
   // Reached through a ref by the project page, which asks for a re-read after an undo
   const loadPartsDataRef = useRef<(() => void) | null>(null);
 
@@ -318,7 +322,7 @@ export default function PartsPanel({
     }
     console.log('[PartsPanel] Debounced save - saving part', partId, what);
     try {
-      await invoke('save_parts', { path: projectPath, bankId: bankId, partsData: [partToSave] });
+      await writeBank('save_parts', { partsData: [partToSave] });
       console.log('[PartsPanel] Auto-saved part', partId, 'to parts.unsaved');
       const partName = partNames[partId] || `Part ${partId + 1}`;
       onWriteStatusChange?.(writeStatus.success(`Part ${partName} saved as *`));
@@ -330,7 +334,7 @@ export default function PartsPanel({
       onWriteStatusChange?.(writeStatus.error('Auto-save failed'));
       setTimeout(() => onWriteStatusChange?.(writeStatus.idle()), 3000);
     }
-  }, [projectPath, bankId, partNames, onWriteStatusChange, refreshLocks]);
+  }, [writeBank, partNames, onWriteStatusChange, refreshLocks]);
 
   /**
    * Writes the edit still waiting out its delay, and resolves once it is in the file.
@@ -613,11 +617,7 @@ export default function PartsPanel({
 
     const partToSave = currentPartsData[partIndex];
     onWriteStatusChange?.(writeStatus.writing());
-    invoke('save_parts', {
-      path: projectPath,
-      bankId: bankId,
-      partsData: [partToSave]
-    }).then(() => {
+    writeBank('save_parts', { partsData: [partToSave] }).then(() => {
       const partName = partNames[partId] || `Part ${partId + 1}`;
       onWriteStatusChange?.(writeStatus.success(`Part ${partName} saved as *`));
       setTimeout(() => onWriteStatusChange?.(writeStatus.idle()), 2000);
@@ -628,7 +628,7 @@ export default function PartsPanel({
       onWriteStatusChange?.(writeStatus.error('Save failed'));
       setTimeout(() => onWriteStatusChange?.(writeStatus.idle()), 3000);
     });
-  }, [projectPath, bankId, partNames, onWriteStatusChange, onSlotAssignmentSaved, refreshLocks]);
+  }, [writeBank, partNames, onWriteStatusChange, onSlotAssignmentSaved, refreshLocks]);
 
   // Render param with rotary knob for All view
   /**

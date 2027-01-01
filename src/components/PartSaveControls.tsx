@@ -42,6 +42,11 @@ export interface PartCommitState {
   adoptBankState: (editedBitmask: number, savedState: number[]) => void;
   /** Writes the edits the editor still holds back, so the files are what is on screen. */
   flushEdits: () => Promise<void>;
+  /**
+   * Sends a command that writes the bank, once the bank has its backup. Every write to
+   * the bank goes through here, so they also keep the order they were made in.
+   */
+  writeBank: <R>(command: string, args?: Record<string, unknown>) => Promise<R>;
   /** Both copies of a Part, as they are on disk. */
   readCopies: (partIndex: number) => Promise<PartCopies>;
   /** The Part whose diffs are open, if any. */
@@ -81,6 +86,7 @@ const NO_LOCKS: string[][] = [[], [], [], []];
 
 export function usePartCommits<T>({
   projectPath, bankId, partNames, onWriteStatusChange, onReloaded, onError, reloadKey, flush, goTo,
+  backUpBank,
 }: {
   projectPath: string;
   bankId: string;
@@ -100,11 +106,19 @@ export function usePartCommits<T>({
   flush?: () => Promise<void>;
   /** See `PartCommitState.goTo`. */
   goTo?: (partIndex: number, paths: string[]) => void;
+  /** Resolves once the bank has its backup for this Edit mode session. Never rejects. */
+  backUpBank?: (bankId: string) => Promise<void>;
 }): PartCommitState {
   // Through a ref, so the callbacks below do not change with the editor's own
   const flushRef = useRef(flush);
   flushRef.current = flush;
   const flushEdits = useCallback(() => flushRef.current?.() ?? Promise.resolve(), []);
+  const writeBank = useCallback(async <R,>(
+    command: string, args?: Record<string, unknown>,
+  ): Promise<R> => {
+    await backUpBank?.(bankId);
+    return invoke<R>(command, { path: projectPath, bankId, ...args });
+  }, [projectPath, bankId, backUpBank]);
   const [isCommitting, setIsCommitting] = useState(false);
   const [isReloading, setIsReloading] = useState(false);
   const [modifiedPartIds, setModifiedPartIds] = useState<Set<number>>(new Set());
@@ -200,32 +214,30 @@ export function usePartCommits<T>({
     const name = named(partIndex);
     await run(setIsCommitting, `Saving part ${name}...`, `Part ${name} saved`, async () => {
       await flushEdits();
-      await invoke('commit_part', { path: projectPath, bankId, partId: partIndex });
+      await writeBank('commit_part', { partId: partIndex });
       forget(partIndex);
       // The Part now has a saved copy, so Reload becomes possible for it
       setPartsSavedState(prev => prev.map((v, i) => (i === partIndex ? 1 : v)));
       refreshLocks();
     });
-  }, [projectPath, bankId, named, run, refreshLocks, flushEdits]);
+  }, [writeBank, named, run, refreshLocks, flushEdits]);
 
   const commitAllParts = useCallback(async () => {
     if (modifiedPartIds.size === 0) return;
     await run(setIsCommitting, 'Saving all parts...', 'All parts saved', async () => {
       await flushEdits();
-      await invoke('commit_all_parts', { path: projectPath, bankId });
+      await writeBank('commit_all_parts');
       setModifiedPartIds(new Set());
       setPartsSavedState([1, 1, 1, 1]);
       refreshLocks();
     });
-  }, [projectPath, bankId, modifiedPartIds.size, run, refreshLocks, flushEdits]);
+  }, [writeBank, modifiedPartIds.size, run, refreshLocks, flushEdits]);
 
   const reloadPart = useCallback(async (partIndex: number) => {
     const name = named(partIndex);
     await run(setIsReloading, `Reloading part ${name}...`, `Part ${name} reloaded`, async () => {
       await flushEdits();
-      const part = await invoke<T>('reload_part', {
-        path: projectPath, bankId, partId: partIndex,
-      });
+      const part = await writeBank<T>('reload_part', { partId: partIndex });
       onReloaded?.(partIndex, part);
       // Locked values were put back over the saved Part, so it still differs from
       // its saved copy and stays edited
@@ -233,7 +245,7 @@ export function usePartCommits<T>({
       else forget(partIndex);
       refreshLocks();
     });
-  }, [projectPath, bankId, named, run, onReloaded, markModified, refreshLocks, flushEdits]);
+  }, [writeBank, named, run, onReloaded, markModified, refreshLocks, flushEdits]);
 
   // Pins and unpins the values Part reload leaves alone. Silent, outside `run`, and not
   // an Undo step: it marks values rather than writing the Part, so neither the header's
@@ -263,16 +275,14 @@ export function usePartCommits<T>({
   ) => {
     await run(setIsCommitting, `${label}...`, label, async () => {
       await flushEdits();
-      const part = await invoke<T>('revert_part_values', {
-        path: projectPath, bankId, partId: partIndex, paths, label,
-      });
+      const part = await writeBank<T>('revert_part_values', { partId: partIndex, paths, label });
       onReloaded?.(partIndex, part);
       // The backend sets the edited bit; mirror it. Not refreshLocks: a revert can
       // prune a lock (R2), so the bank is read whether or not it held one before.
       markModified(partIndex);
       await readLocks();
     });
-  }, [projectPath, bankId, run, onReloaded, markModified, readLocks, flushEdits]);
+  }, [writeBank, run, onReloaded, markModified, readLocks, flushEdits]);
 
   const reloadTitle = useCallback((partIndex: number) => {
     const n = locks[partIndex]?.length ?? 0;
@@ -314,6 +324,7 @@ export function usePartCommits<T>({
   return {
     modifiedPartIds, partsSavedState, isCommitting, isReloading,
     commitPart, commitAllParts, reloadPart, markModified, adoptBankState, readCopies, flushEdits,
+    writeBank,
     diffsFor, showDiffs: setDiffsFor, hideDiffs, tabMenu, openTabMenu, closeTabMenu,
     fieldMenu, openFieldMenu, closeFieldMenu, goTo,
     locks, refreshLocks, lockValues, revertValues, reloadTitle,

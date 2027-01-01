@@ -46,6 +46,8 @@ interface MockOptions {
   dialogPath?: string | null
   /** What read_text_file reads. */
   importText?: string
+  /** Bank backups fail, or wait until the test calls __releaseBackup. */
+  backup?: 'fails' | 'held'
 }
 
 async function setupTauriMocks(page: Page, options?: MockOptions) {
@@ -64,8 +66,9 @@ async function setupTauriMocks(page: Page, options?: MockOptions) {
     xdir: options?.xdir ?? false,
     dialogPath: options?.dialogPath ?? null,
     importText: options?.importText ?? '',
+    backup: options?.backup ?? null,
   }
-  await page.addInitScript((opts: { partsEditedBitmask: number; partsSavedState: number[]; fx1Type: number; loadedFlexSlots: number; t1FlexSlot: number | null; sceneMutes: [boolean, boolean]; preloadScenes: boolean | 'fail'; copiesIdentical: boolean; lfoDesign: number[]; lfoModesMissing: boolean; savedLfoModes: number[] | null; xdir: boolean; dialogPath: string | null; importText: string }) => {
+  await page.addInitScript((opts: { partsEditedBitmask: number; partsSavedState: number[]; fx1Type: number; loadedFlexSlots: number; t1FlexSlot: number | null; sceneMutes: [boolean, boolean]; preloadScenes: boolean | 'fail'; copiesIdentical: boolean; lfoDesign: number[]; lfoModesMissing: boolean; savedLfoModes: number[] | null; xdir: boolean; dialogPath: string | null; importText: string; backup: 'fails' | 'held' | null }) => {
     const makeMachine = (trackId: number) => ({
       track_id: trackId,
       machine_type: 'Flex',
@@ -345,8 +348,14 @@ async function setupTauriMocks(page: Page, options?: MockOptions) {
             committed.add(args.partId)
             return null
           case 'commit_all_parts':
-          case 'backup_project_files':
           case 'forget_write_history':
+            return null
+          case 'backup_project_files':
+            if (opts.backup === 'fails') throw 'Failed to create backup directory: read-only'
+            // The one made on entering Edit mode holds the project file and always answers
+            if (opts.backup === 'held' && !args.files.includes('project.work')) {
+              await new Promise<void>((resolve) => { (window as any).__releaseBackup = resolve })
+            }
             return null
 
           // The undo stack the backend keeps per project. The mock keeps a count so a
@@ -6369,5 +6378,175 @@ test.describe('Parts Editor - LFO design tools on a given shape', () => {
     await expect(page.locator('.toast-notification', { hasText: 'LFO design pasted' })).toBeVisible()
     await expect.poll(async () => (await lastSave(page)).lfos[4].custom_lfo_design.slice(0, 4)).toEqual([245, 235, 225, 215])
     expect((await lastSave(page)).lfos[4].custom_lfo_interpolation.slice(0, 2)).toEqual([0, 1])
+  })
+})
+
+test.describe('Backup before the first write to a bank', () => {
+  const grid = (page: Page) => page.locator('.scenes-grid')
+
+  /** Every backup and bank write so far, in order: the files of one, the bank of the other. */
+  const log = (page: Page) => page.evaluate(() => (window as any).__invokeCalls.flatMap(
+    ({ cmd, args }: any) => {
+      if (cmd === 'backup_project_files') return [`backup ${args.files.join(' ')}`]
+      if (['save_parts', 'save_scene', 'save_crossfader', 'commit_part', 'undo_write'].includes(cmd)) {
+        return [args.bankId ? `${cmd} ${args.bankId}` : cmd]
+      }
+      return []
+    }) as string[])
+  const backups = async (page: Page) => (await log(page)).filter(l => l.startsWith('backup '))
+
+  const pickBank = async (page: Page, tab: 'parts' | 'scenes', bank: 'A' | 'B') => {
+    await page.locator(`#${tab}-bank-select`).selectOption(bank === 'A' ? '0' : '1')
+    await expect(page.locator('.bank-card-header h3')).toContainText(`BANK ${bank}`)
+  }
+  /** Changes a value of the Part on show, and waits for its write. */
+  const editPart = async (page: Page, value: string, input = atkInput(page)) => {
+    const before = (await getInvokeCalls(page, 'save_parts')).length
+    await input.fill(value)
+    await input.blur()
+    await expect.poll(async () => (await getInvokeCalls(page, 'save_parts')).length).toBeGreaterThan(before)
+  }
+  const editScene = async (page: Page, value: string) => {
+    const before = (await getInvokeCalls(page, 'save_scene')).length
+    await page.locator('input.scene-value').first().fill(value)
+    await expect.poll(async () => (await getInvokeCalls(page, 'save_scene')).length).toBeGreaterThan(before)
+  }
+
+  test('a Part edit backs up a bank picked after Edit mode was turned on, once', async ({ page }) => {
+    await setupTauriMocks(page)
+    await openPartsTab(page)
+    await enterEditMode(page)
+    await pickBank(page, 'parts', 'B')
+    // Looking at a bank is no reason to back it up
+    expect(await backups(page)).toEqual(['backup bank01.work project.work'])
+
+    await editPart(page, '33')
+    expect((await log(page)).slice(0, 3)).toEqual([
+      'backup bank01.work project.work', 'backup bank02.work', 'save_parts B',
+    ])
+    expect((await getInvokeCalls(page, 'backup_project_files'))[1].args).toEqual({
+      projectPath: '/test/project', files: ['bank02.work'], label: 'edit_mode',
+    })
+
+    await editPart(page, '34')
+    // Bank A has its backup since Edit mode was turned on
+    await pickBank(page, 'parts', 'A')
+    await editPart(page, '35')
+    expect(await backups(page)).toHaveLength(2)
+  })
+
+  test('a scene edit and a crossfader move do too, and Parts and Scenes share the backup', async ({ page }) => {
+    await setupTauriMocks(page)
+    await openPartsTab(page)
+    await enterEditMode(page)
+    await page.getByRole('button', { name: 'Scenes', exact: true }).click()
+    await expect(grid(page)).toBeVisible()
+    await pickBank(page, 'scenes', 'B')
+
+    await editScene(page, '40')
+    expect((await log(page)).slice(1, 3)).toEqual(['backup bank02.work', 'save_scene B'])
+
+    await page.getByRole('button', { name: 'Parts', exact: true }).click()
+    await editPart(page, '33')
+    expect((await log(page)).filter(l => l.startsWith('save_parts'))).toContain('save_parts B')
+    expect(await backups(page)).toHaveLength(2)
+  })
+
+  test('a crossfader move alone backs its bank up', async ({ page }) => {
+    await setupTauriMocks(page)
+    await openPartsTab(page)
+    await enterEditMode(page)
+    await page.getByRole('button', { name: 'Scenes', exact: true }).click()
+    await pickBank(page, 'scenes', 'B')
+    await page.locator('.crossfader-scene').first().selectOption('4')
+    await expect.poll(async () => (await getInvokeCalls(page, 'save_crossfader')).length).toBe(1)
+    expect((await log(page)).slice(1)).toEqual(['backup bank02.work', 'save_crossfader B'])
+  })
+
+  test('with All Banks on show, Edit mode backs up the project file and each bank on its first edit', async ({ page }) => {
+    await setupTauriMocks(page)
+    await openPartsTab(page)
+    await page.locator('#parts-bank-select').selectOption('-1')
+    await expect(page.locator('.bank-card-header h3')).toHaveCount(2)
+    await page.locator('.mode-toggle').click()
+    await expect(page.locator('.parts-edit-controls.visible')).toHaveCount(2)
+    expect(await backups(page)).toEqual(['backup project.work'])
+
+    const atk = (bank: string) => page.locator('.bank-card', { hasText: `BANK ${bank}` })
+      .locator('.param-item').filter({ has: page.getByText('ATK', { exact: true }) })
+      .first().locator('input.param-value')
+    await editPart(page, '33', atk('B'))
+    expect(await backups(page)).toEqual(['backup project.work', 'backup bank02.work'])
+    await editPart(page, '33', atk('A'))
+    await editPart(page, '34', atk('B'))
+    expect(await backups(page)).toEqual(['backup project.work', 'backup bank02.work', 'backup bank01.work'])
+  })
+
+  test('turning Edit mode off and on starts over', async ({ page }) => {
+    await setupTauriMocks(page)
+    await openPartsTab(page)
+    await enterEditMode(page)
+    await pickBank(page, 'parts', 'B')
+    await editPart(page, '33')
+    await pickBank(page, 'parts', 'A')
+    await page.locator('.mode-toggle').click()
+    await expect(page.locator('.parts-edit-controls.visible')).toHaveCount(0)
+    await enterEditMode(page)
+    await pickBank(page, 'parts', 'B')
+    await editPart(page, '34')
+    expect(await backups(page)).toEqual([
+      'backup bank01.work project.work', 'backup bank02.work',
+      'backup bank01.work project.work', 'backup bank02.work',
+    ])
+  })
+
+  test('the edit waits for the backup, and Undo waits for the edit', async ({ page }) => {
+    await setupTauriMocks(page, { backup: 'held' })
+    await openPartsTab(page)
+    await enterEditMode(page)
+    // Something to undo
+    await editPart(page, '33')
+    const undo = page.getByRole('button', { name: 'Undo' })
+    await expect(undo).toBeEnabled()
+    await pickBank(page, 'parts', 'B')
+    const before = (await log(page)).length
+
+    await atkInput(page).fill('40')
+    await atkInput(page).blur()
+    await expect.poll(async () => (await log(page)).slice(before)).toEqual(['backup bank02.work'])
+    await undo.click()
+    // Past the 500 ms an edit waits before its write
+    await page.waitForTimeout(800)
+    expect((await log(page)).slice(before)).toEqual(['backup bank02.work'])
+
+    await page.evaluate(() => (window as any).__releaseBackup())
+    await expect.poll(async () => await log(page)).toContain('undo_write')
+    const after = (await log(page)).slice(before + 1)
+    expect(after.pop()).toBe('undo_write')
+    expect(after.length).toBeGreaterThan(0)
+    expect(after.every(l => l === 'save_parts B')).toBe(true)
+  })
+
+  test('an edit is written even when the backup fails, and the next one asks again', async ({ page }) => {
+    await setupTauriMocks(page, { backup: 'fails' })
+    await openPartsTab(page)
+    await enterEditMode(page)
+    await pickBank(page, 'parts', 'B')
+    await editPart(page, '33')
+    await expect.poll(async () => (await backups(page)).length).toBeGreaterThan(1)
+    const before = (await backups(page)).length
+    await editPart(page, '34')
+    expect((await backups(page)).length).toBeGreaterThan(before)
+  })
+
+  test('muting a crossfader end backs up no bank: it is kept in the project file', async ({ page }) => {
+    await setupTauriMocks(page)
+    await openPartsTab(page)
+    await enterEditMode(page)
+    await page.getByRole('button', { name: 'Scenes', exact: true }).click()
+    await pickBank(page, 'scenes', 'B')
+    await page.locator('.crossfader-end-label').first().click()
+    await expect.poll(async () => (await getInvokeCalls(page, 'save_scene_mute')).length).toBe(1)
+    expect(await backups(page)).toEqual(['backup bank01.work project.work'])
   })
 })

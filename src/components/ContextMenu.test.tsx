@@ -117,6 +117,7 @@ function stub(copies: PartCopies, over: Partial<PartCommitState> = {}, path = AM
     closeFieldMenu: vi.fn(),
     readCopies: vi.fn().mockResolvedValue(copies),
     flushEdits: () => Promise.resolve(),
+    writeBank: vi.fn(),
     locks: [[], [], [], []],
     lockValues: vi.fn(),
     revertValues: vi.fn(),

@@ -200,6 +200,7 @@ This means you can always revert changes by copying the backed-up files back int
 | Purge Unused Samples (Clear unused sample slot assignments) | `project.work` - only when the option is enabled and at least one slot is cleared |
 | Clear Project | Targeted bank file(s), or `project.work` when clearing sample slots |
 | Edit mode toggle (in header)| Current bank file and `project.work` - only when one of them changed since its last backup |
+| First edit of another bank in Edit mode (Parts, Scenes or Patterns) | That bank file, as it was before the edit - only when it changed since its last backup |
 
 
 <img src={require('@site/static/img/screenshots/project-backup-files.png').default} alt="Automated backups" style={{width: '41%', display: 'block', margin: '0 auto'}} />

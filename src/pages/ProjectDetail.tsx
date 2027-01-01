@@ -411,27 +411,44 @@ export function ProjectDetail() {
     handleRestored();
   }, [handleRestored]);
 
-  // Banks backed up in this Edit mode session: a pattern edit backs up any other bank
-  // before its first write
-  const backedUpBanks = useRef<Set<number>>(new Set());
+  // The backup of each bank in this Edit mode session, by bank letter. Made before the
+  // first write to the bank; the writes that come while it runs wait for the same one
+  const bankBackups = useRef<Map<string, Promise<void>>>(new Map());
+
+  /** Resolves once the bank has its backup. A failed one is tried again at the next write. */
+  const backUpBank = useCallback((bankId: string, alsoBackUp: string[] = []): Promise<void> => {
+    const backups = bankBackups.current;
+    const made = backups.get(bankId);
+    if (made) return made;
+    const bankFile = `bank${String(bankId.charCodeAt(0) - 64).padStart(2, '0')}.work`;
+    const backup = invoke("backup_project_files", {
+      projectPath,
+      files: [bankFile, ...alsoBackUp],
+      label: "edit_mode",
+    }).then(() => {}, (err) => {
+      console.error("Backup failed:", err);
+      backups.delete(bankId);
+    });
+    backups.set(bankId, backup);
+    return backup;
+  }, [projectPath]);
 
   // Toggle edit mode (backup bank file and project.work on entering edit mode)
   const toggleEditMode = useCallback(async () => {
     if (!isEditMode && projectPath) {
-      const bankFile = `bank${String(selectedBankIndex + 1).padStart(2, '0')}.work`;
-      backedUpBanks.current = new Set([selectedBankIndex]);
-      try {
-        await invoke("backup_project_files", {
-          projectPath,
-          files: [bankFile, "project.work"],
-          label: "edit_mode",
-        });
-      } catch (err) {
-        console.error("Backup failed:", err);
+      bankBackups.current = new Map();
+      if (selectedBankIndex === ALL_BANKS) {
+        try {
+          await invoke("backup_project_files", { projectPath, files: ["project.work"], label: "edit_mode" });
+        } catch (err) {
+          console.error("Backup failed:", err);
+        }
+      } else {
+        await backUpBank(String.fromCharCode(65 + selectedBankIndex), ["project.work"]);
       }
     }
     setIsEditMode(prev => !prev);
-  }, [isEditMode, projectPath, selectedBankIndex]);
+  }, [isEditMode, projectPath, selectedBankIndex, backUpBank]);
 
   // Leaving to the projects list resets edit mode (unlike the Audio Pool round-trip, which keeps it).
   const leaveToProjectList = useCallback(() => {
@@ -596,23 +613,13 @@ export function ProjectDetail() {
   const editPattern = useCallback((bankIndex: number, patternIndex: number, edit: PatternEdit): Promise<void> => {
     const write = async () => {
       if (!projectPath) return;
-      if (!backedUpBanks.current.has(bankIndex)) {
-        try {
-          await invoke("backup_project_files", {
-            projectPath,
-            files: [`bank${String(bankIndex + 1).padStart(2, '0')}.work`],
-            label: "edit_mode",
-          });
-          backedUpBanks.current.add(bankIndex);
-        } catch (err) {
-          console.error("Backup failed:", err);
-        }
-      }
+      const bankId = String.fromCharCode(65 + bankIndex);
+      await backUpBank(bankId);
       handleWriteStatusChange(writeStatus.writing());
       try {
         await invoke("edit_pattern", {
           path: projectPath,
-          bankId: String.fromCharCode(65 + bankIndex),
+          bankId,
           pattern: patternIndex,
           edit,
         });
@@ -627,7 +634,7 @@ export function ProjectDetail() {
     const done = editQueue.current.then(write);
     editQueue.current = done.catch(() => {});
     return done;
-  }, [projectPath, handleWriteStatusChange, reloadBank]);
+  }, [projectPath, handleWriteStatusChange, reloadBank, backUpBank]);
 
   // Queued with the edits: it reads the bank after those before it, and before those after it
   const copyPatternData = useCallback((bankIndex: number, patternIndex: number, what: CopyWhat): Promise<Clip> => {
@@ -644,12 +651,16 @@ export function ProjectDetail() {
     return done;
   }, [projectPath, handleWriteStatusChange]);
 
-  // Undo or Redo waits for the pattern writes still queued: run before them, it would take
-  // back the step before, and their late write would then drop Redo
+  // Undo or Redo waits for the pattern writes still queued, and for the Part and scene
+  // writes held by a backup: run before them, it would take back the step before, and
+  // their late write would then drop Redo
+  const afterWrites = (step: () => void) => () => {
+    void Promise.all([editQueue.current, ...bankBackups.current.values()]).then(step);
+  };
   const writeHistory: WriteHistory = {
     ...projectHistory,
-    undo: () => { void editQueue.current.then(projectHistory.undo); },
-    redo: () => { void editQueue.current.then(projectHistory.redo); },
+    undo: afterWrites(projectHistory.undo),
+    redo: afterWrites(projectHistory.redo),
   };
 
   // PROJECT or PATTERN tempo mode, then the metadata is read again either way
@@ -1646,6 +1657,7 @@ export function ProjectDetail() {
                           onWriteStatusChange={handleWriteStatusChange}
                           writeHistory={writeHistory}
                           onGoToParam={(partIndex, paths) => goToParam(bank.id, partIndex, paths)}
+                          backUpBank={backUpBank}
                         />
                       );
                     });
@@ -1701,6 +1713,7 @@ export function ProjectDetail() {
                             selectedScene={selectedSceneIndex}
                             onSceneChange={chooseScene}
                             onGoToParam={(partIndex, paths) => goToParam(bank.id, partIndex, paths)}
+                            backUpBank={backUpBank}
                           />
                         );
                       })}
