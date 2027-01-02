@@ -20,9 +20,9 @@ export const MICRO_OFFSETS: readonly number[] = Array.from({ length: 47 }, (_, i
 
 const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a)
 
-/** '+1/32', '-23/384', as the reader writes them (parse_micro_timing); '0' for none */
+/** '+1/32', '-23/384', as the reader writes them (parse_micro_timing); 'ON GRID' for none, as the device says */
 export function microLabel(offset: number): string {
-  if (offset === 0) return '0'
+  if (offset === 0) return 'ON GRID'
   const n = Math.abs(offset)
   const g = gcd(n, 384)
   return `${offset > 0 ? '+' : '-'}${n / g}/${384 / g}`
@@ -63,12 +63,14 @@ export function addableLocks(targets: TrigStep[], track: TrackInfo): AddableLock
     .map(({ page, label, position }) => ({ page, label, position, value: track.part_values[position] }))
 }
 
+/** Whether the track plays a slot's sample, which a trig can lock */
+export const playsSlots = (track: TrackInfo): boolean =>
+  track.track_type !== 'MIDI' && (track.machine_type === 'Static' || track.machine_type === 'Flex')
+
 /** The sample lock list: TRK DEFAULT, then the pool of the track's machine; null where it plays no sample */
 export function sampleLockOptions(track: TrackInfo, slots: SampleSlots): { value: number | null; label: string }[] | null {
-  if (track.track_type === 'MIDI') return null
-  const pool = track.machine_type === 'Static' ? slots.static_slots
-    : track.machine_type === 'Flex' ? slots.flex_slots : null
-  if (!pool) return null
+  if (!playsSlots(track)) return null
+  const pool = track.machine_type === 'Static' ? slots.static_slots : slots.flex_slots
   return [
     { value: null, label: 'TRK DEFAULT' },
     ...pool.filter((s) => s.slot_id >= 1 && s.slot_id <= 128).map((s) => ({

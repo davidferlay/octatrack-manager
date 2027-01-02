@@ -18,7 +18,7 @@ describe('step edit tables', () => {
 
   it('micro-timing labels read as the reader writes them', () => {
     expect([-23, -22, -1, 0, 2, 3, 12, 23].map(microLabel))
-      .toEqual(['-23/384', '-11/192', '-1/384', '0', '+1/192', '+1/128', '+1/32', '+23/384'])
+      .toEqual(['-23/384', '-11/192', '-1/384', 'ON GRID', '+1/192', '+1/128', '+1/32', '+23/384'])
     expect(MICRO_OFFSETS).toHaveLength(47)
     expect(microOffset('+1/32')).toBe(12)
     expect(microOffset(null)).toBe(0)

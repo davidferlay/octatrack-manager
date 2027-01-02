@@ -840,6 +840,13 @@ h1 {
   opacity: 0.8;
 }
 
+/* The grid's µ among the icons: their width, and no taller a line for it */
+.context-menu-item .indicator-timing {
+  width: 1rem;
+  text-align: center;
+  line-height: 0;
+}
+
 /* Its full width at the window's edge too, where a fixed box would shrink to what is left */
 .context-menu[role="menu"] {
   width: max-content;
@@ -1966,7 +1973,7 @@ h1 {
   align-items: center;
   /* The narrow gap keeps the longest header (PER TRACK, playing free) on one line in the
      default 1300px window */
-  gap: 1rem 9px;
+  gap: 1rem 6px;
   flex-wrap: wrap;
   padding-top: 0.25rem;
   padding-bottom: 1.25rem;
@@ -1979,25 +1986,23 @@ h1 {
   margin: 0 4px;
 }
 
-/* Copy, paste and clear: by the track's badge, clear of the brush palette on the right. It
-   sits in the gap before the settings (4px and two of 9px), as the longest header has only
-   5px to spare in the default window */
+/* Copy, paste and clear of the track and the pattern, at the right end */
 .pattern-menu-button {
   flex: none;
-  margin: 0 -9px 0 -13px;
-  width: 17px;
+  margin-left: auto;
+  width: 1.75rem;
   height: 1.75rem;
   padding: 0;
-  background: none;
-  border: 1px solid transparent;
+  background-color: var(--elektron-black);
+  border: 1px solid rgba(245, 158, 11, 0.55);
   border-radius: 3px;
-  color: var(--elektron-text-secondary);
+  color: var(--elektron-text-primary);
   cursor: pointer;
 }
 
 .pattern-menu-button:hover,
 .pattern-menu-button:focus-visible {
-  border-color: var(--elektron-border-gray);
+  border-color: var(--elektron-orange);
   color: var(--elektron-orange);
 }
 
@@ -3042,7 +3047,7 @@ button.tempo-source-box {
 
 /* Disabled / view-mode hint inside a context menu */
 .context-menu-hint {
-  font-size: 0.7rem;
+  font-size: 0.8rem;
   color: var(--elektron-muted-text);
   padding: 0.35rem 0.75rem;
   border-bottom: 1px solid var(--elektron-border-gray);
@@ -3387,6 +3392,160 @@ button.tempo-source-box {
   background-color: #58a6ff;
   transform: translate(-50%, -50%);
   z-index: 1;
+}
+
+/* The micro-timing of a trig, on the Octatrack's ruler (see MicroTimingModal) */
+.modal-content.micro-modal {
+  width: 92%;
+  max-width: 760px;
+}
+
+.micro-modal h3 .indicator-timing {
+  margin-right: 0.5rem;
+}
+
+.micro-row {
+  display: flex;
+  align-items: stretch;
+  margin-top: 0.5rem;
+}
+
+.micro-nudge {
+  flex: none;
+  width: 34px;
+  background-color: var(--elektron-medium-gray);
+  border: 1px solid var(--elektron-border-gray);
+  border-radius: 4px;
+  color: var(--elektron-text-primary);
+  font-size: 1.2rem;
+  cursor: pointer;
+}
+
+.micro-nudge:hover:not(:disabled) {
+  border-color: var(--elektron-orange);
+  color: var(--elektron-orange);
+}
+
+.micro-nudge:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.micro-ruler {
+  position: relative;
+  flex: 1;
+  height: 120px;
+  margin: 0 12px;
+  border-bottom: 2px solid var(--elektron-text-primary);
+}
+
+.micro-tick {
+  position: absolute;
+  bottom: 0;
+  width: 3px;
+  margin-left: -1.5px;
+  background-color: #8a8a8a;
+}
+
+.micro-tick.major {
+  background-color: var(--elektron-text-primary);
+}
+
+.micro-tick.on {
+  background-color: var(--elektron-orange);
+}
+
+/* The trig: a dot on a line down to the scale */
+.micro-pin {
+  position: absolute;
+  top: -6px;
+  bottom: -9px;
+  /* The ticks' own: the browser rounds both to the same pixels */
+  width: 3px;
+  margin-left: -1.5px;
+  background-color: var(--elektron-orange);
+}
+
+.micro-pin::before {
+  content: '';
+  position: absolute;
+  left: -7px;
+  top: -9px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background-color: var(--elektron-orange);
+  box-shadow: 0 0 12px rgba(255, 102, 0, 0.7);
+}
+
+.micro-ruler:focus-within .micro-pin::before {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+}
+
+/* From one tick in to one tick before the end, plus half a thumb on each side: the middle
+   of the thumb is on the tick of its value */
+.micro-ruler input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  position: absolute;
+  top: -15px;
+  left: calc(100% / 48 - 8px);
+  width: calc(100% * 46 / 48 + 16px);
+  height: 150px;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: ew-resize;
+}
+
+.micro-ruler input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 150px;
+  margin: 0;
+}
+
+/* Under the ruler, in line with it: past the arrows (34px) and their gap (12px) */
+.micro-read {
+  position: relative;
+  height: 2.25rem;
+  margin: 0.9rem 46px 0;
+}
+
+.micro-read span {
+  position: absolute;
+  font-family: 'Courier New', monospace;
+  font-weight: 700;
+  font-size: 1.5rem;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.micro-ends {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 46px;
+  font-size: 0.85rem;
+  color: var(--elektron-text-secondary);
+}
+
+/* Equal shares, so the middle one stands under the grid */
+.micro-ends span {
+  flex: 1 1 0;
+  text-align: center;
+}
+
+.micro-ends span:first-child {
+  text-align: left;
+}
+
+.micro-ends span:last-child {
+  text-align: right;
+}
+
+.micro-ends span:nth-child(3) {
+  color: var(--elektron-text-primary);
 }
 
 /* The notes of a MIDI trig: a keyboard over a slider a note (see NotesModal) */
@@ -3748,6 +3907,57 @@ button.tempo-source-box {
   color: var(--elektron-text-secondary);
 }
 
+/* The chords to build on NOTE, under its sliders */
+.notes-chords {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 0.75rem;
+  padding: 0.75rem 0.5rem 0;
+  border-top: 1px solid var(--elektron-border-gray);
+}
+
+.notes-chords-label {
+  margin-right: 0.75rem;
+  font-size: 0.85rem;
+  color: var(--elektron-text-secondary);
+}
+
+.notes-chord-group + .notes-chord-group {
+  margin-left: 0.5rem;
+  padding-left: 0.5rem;
+  border-left: 1px solid var(--elektron-border-gray);
+}
+
+.notes-chord {
+  min-width: 2.9rem;
+  margin: 2px;
+  padding: 0.3rem 0.55rem;
+  background-color: var(--elektron-black);
+  border: 1px solid var(--elektron-border-gray);
+  border-radius: 4px;
+  color: var(--elektron-text-primary);
+  font-family: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.notes-chord:hover:not(:disabled) {
+  border-color: var(--elektron-orange);
+}
+
+.notes-chord[aria-pressed="true"] {
+  background-color: var(--elektron-orange);
+  border-color: var(--elektron-orange);
+  color: var(--elektron-black);
+  font-weight: 600;
+}
+
+.notes-chord:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 /* The steps differ: halfway */
 .notes-row input:indeterminate + .toggle-slider {
   background: #1a1a1a;
@@ -3772,7 +3982,8 @@ button.tempo-source-box {
   color: var(--elektron-black);
 }
 
-.modal-button.notes-apply:disabled {
+.modal-button.notes-apply:disabled,
+.modal-button.modal-clear:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
@@ -5572,11 +5783,12 @@ th.col-usage .header-content .sort-indicator {
   color: #ffffff;
 }
 
-/* "Add P-Lock", in the panel's header: every page's parameters, from one picker; blue, the
+/* "Add P-Lock", after the panel's title: every page's parameters, from one picker; blue, the
    grid's p-lock colour */
 .step-add-plock {
-  margin-left: auto;
-  margin-right: 1rem;
+  margin-left: 1rem;
+  /* The × keeps the right end */
+  margin-right: auto;
   padding: 0.35rem 0.8rem;
   background-color: rgba(74, 158, 255, 0.08);
   border: 1px solid rgba(74, 158, 255, 0.55);
@@ -5610,6 +5822,8 @@ th.col-usage .header-content .sort-indicator {
 .modal-content.picker-modal {
   width: auto;
   max-width: 760px;
+  /* The 65 conditions and the footer, whole in the default window */
+  max-height: 86vh;
   display: flex;
   flex-direction: column;
 }
@@ -8700,6 +8914,15 @@ th.col-drag-over {
   left: 8px;
   z-index: 400;
   pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+/* Down to just above the step grid of a page not scrolled; gives way in a short window */
+.trig-brush-area::before {
+  content: '';
+  flex: 0 1 420px;
 }
 
 .trig-brush-palette {
@@ -8717,6 +8940,12 @@ th.col-drag-over {
   border: 1px solid rgba(245, 158, 11, 0.55);
   border-radius: 10px;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6);
+}
+
+.trig-brush-palette.first-place {
+  position: relative;
+  right: 8px;
+  flex: none;
 }
 
 .trig-brush-handle {

@@ -31,6 +31,8 @@ interface MockOptions {
   lockedSteps?: boolean
   /** The MIDI tracks play NOT2 at -21, NOT3 at -20 and NOT4 at -19 of their own; without it, NOTE alone */
   ownNotes?: boolean
+  /** NOT2, NOT3 and NOT4 of M1 step 1, as distances from its NOTE */
+  chord?: number[]
   /** T1 step 6 holds one of everything a brush acts on: a sample trig with a condition, two locks and a trig count, slide, swing and a recorder trig */
   fullStep?: boolean
   /** Recorder trigs of T1, by step index: what each records from */
@@ -90,7 +92,8 @@ async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
         steps[3] = { ...steps[3], plock: true, sample_slot: 130 }
       }
       if (k === 8) {
-        steps[0] = { ...steps[0], trigger: true, notes: [72], midi_plocks: midiLocks({ note: 72 }) }
+        const [not2, not3, not4] = (o.chord ?? []).map((n) => 64 + n)
+        steps[0] = { ...steps[0], trigger: true, notes: [72], midi_plocks: midiLocks({ note: 72, not2, not3, not4 }) }
         steps[1] = { ...steps[1], trigger: true, midi_plocks: midiLocks({ len: 9 }, { 0: 63 }) }
       }
       return steps
@@ -784,8 +787,6 @@ test.describe('Patterns tab - trig brushes', () => {
       return [inner.left - outer.left, outer.right - inner.right]
     })
     expect(Math.abs(left - right)).toBeLessThan(2)
-    const box = await boxOf(palette(page))
-    expect(box.x + box.width).toBeCloseTo(1300 - 8, 0)
     const names = ['Select', 'Trig', 'Lock', 'Trigless', 'One-shot', 'Swing', 'Slide', 'Rec', 'Rec 1-shot', 'Clear']
     const brushes = await Promise.all(names.map((name) => boxOf(palette(page).getByRole('button', { name, exact: true }))))
     brushes.forEach((b, i) => {
@@ -798,6 +799,42 @@ test.describe('Patterns tab - trig brushes', () => {
       .toBe(await color(page.locator('.indicator-filters .indicator-recorder-oneshot')))
   })
 
+  test('its first place is over the last steps, just above the grid, in any window', async ({ page }) => {
+    await openPatterns(page)
+    await enterEditMode(page)
+    for (const [width, height] of [[1300, 830], [1440, 900], [1920, 1040]]) {
+      await page.setViewportSize({ width, height })
+      const [over, pane, head, grid] = [
+        await boxOf(palette(page)), await boxOf(card(page)), await boxOf(header(page)), await boxOf(card(page).locator('.pattern-grid-section')),
+      ]
+      // 10 px inside the pane, below the track's settings
+      expect(Math.abs(pane.x + pane.width - 10 - (over.x + over.width)), `${width} px`).toBeLessThanOrEqual(1)
+      expect(over.y, `${width} px`).toBeGreaterThan(head.y + head.height)
+      expect(over.y, `${width} px`).toBeLessThan(grid.y)
+      expect(over.y + over.height, `${width} px`).toBeLessThanOrEqual(height - 60)
+    }
+  })
+
+  test('at its first place Add P-Lock can be clicked at any height, and the menu button from 768 px on', async ({ page }) => {
+    await openPatterns(page, { lockedSteps: true })
+    await page.addStyleTag({ content: 'body, button { font-family: "Liberation Sans", Arial, sans-serif !important }' })
+    await enterEditMode(page)
+    await card(page).locator('.pattern-step:not(.rec-step)').nth(0).click()
+    // Playwright clicks the middle, and waits for it to be in the clear
+    const click = (name: string | RegExp) => card(page).getByRole('button', { name }).click({ timeout: 2000 })
+    for (const height of [600, 660, 720, 768, 800, 830, 900]) {
+      await page.setViewportSize({ width: 1280, height })
+      await click('Add P-Lock')
+      await expect(page.getByRole('dialog'), `${height} px`).toBeVisible()
+      await page.keyboard.press('Escape')
+      // Lower, the palette goes up over it: a right-click on the card opens the same menu
+      if (height < 768) continue
+      await click(/^Copy, paste and clear/)
+      await expect(page.getByRole('menu'), `${height} px`).toBeVisible()
+      await page.keyboard.press('Escape')
+    }
+  })
+
   test('the palette leaves Chain after in full view from 1280 px on', async ({ page }) => {
     await openPatterns(page, { perTrackFree: true })
     // The system font changes the widths, and is not the same on every machine
@@ -806,12 +843,12 @@ test.describe('Patterns tab - trig brushes', () => {
     for (const width of [1280, 1366, 1440, 1920]) {
       await page.setViewportSize({ width, height: 800 })
       const [chain, over] = [await boxOf(page.getByRole('button', { name: 'Chain after' })), await boxOf(palette(page))]
-      expect(chain.x + chain.width, `${width} px`).toBeLessThan(over.x)
+      expect(chain.y + chain.height, `${width} px`).toBeLessThan(over.y)
     }
   })
 
   test('its handle moves the palette, which keeps its place', async ({ page }) => {
-    await page.setViewportSize({ width: 1300, height: 830 })
+    await page.setViewportSize({ width: 1300, height: 900 })
     await openPatterns(page)
     await enterEditMode(page)
     const cards = page.locator('.pattern-card').first()
@@ -841,7 +878,7 @@ test.describe('Patterns tab - trig brushes', () => {
     const corner = await boxOf(palette(page))
     expect([corner.x, corner.y]).toEqual([8, 8])
     await movePalette(page, 3000, 100)
-    expect((await boxOf(palette(page))).x).toBeCloseTo(first.x, 0)
+    expect((await boxOf(palette(page))).x).toBeCloseTo(1300 - 8 - first.width, 0)
   })
 
   // 640 x 400: about what 200% UI zoom leaves of the default window
@@ -1317,6 +1354,21 @@ test.describe('Patterns tab - step editing', () => {
     await expect(stepCell(page, 2)).toHaveAttribute('title', 'Step 3')
   })
 
+  // The chord of three notes it starts with has a name too
+  for (const [chord, name] of [[[4, 7, 11], 'maj7'], [[3, 7, 10], 'min7'], [[3, 6, 9], 'dim7'], [[4, 7], 'maj'], [[4, 7, 12], 'maj']] as const) {
+    test(`hovering a chord of +${chord.join(' +')} names it ${name}`, async ({ page }) => {
+      await openPatterns(page, { lockedSteps: true, chord: [...chord] })
+      await page.locator('#patterns-track-select').selectOption('8')
+      await expect(stepCell(page, 0)).toHaveAttribute('title', new RegExp(`\\nChord: C5${name} \\(C5, `))
+    })
+  }
+
+  test('two notes read as notes, a power chord apart', async ({ page }) => {
+    await openPatterns(page, { lockedSteps: true, chord: [4] })
+    await page.locator('#patterns-track-select').selectOption('8')
+    await expect(stepCell(page, 0)).toHaveAttribute('title', /\nNotes: C5, E5$/)
+  })
+
   test('hovering a MIDI step names a note only where one plays', async ({ page }) => {
     await openPatterns(page, { lockedSteps: true })
     await page.locator('#patterns-track-select').selectOption('8')
@@ -1609,8 +1661,147 @@ test.describe('Patterns tab - step editing', () => {
     await pick(page, panel(page).getByLabel('Trig count', { exact: true }), '3x')
     await expect.poll(() => edits(page)).toEqual([{ kind: 'trig_count', track: 0, steps: [1], count: 3 }])
     await expect(panel(page).getByLabel('Micro-timing', { exact: true })).toBeEnabled()
-    await pick(page, panel(page).getByLabel('Micro-timing', { exact: true }), '+1/32')
+    await panel(page).getByLabel('Micro-timing', { exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Micro-timing' })
+    const ruler = (await dialog.locator('.micro-ruler').boundingBox())!
+    // Three quarters along: a 1/32 late
+    await page.mouse.click(ruler.x + ruler.width * 0.75, ruler.y + 50)
+    await expect(dialog.locator('.micro-read')).toHaveText('+1/32')
+    await dialog.getByRole('button', { name: 'Apply' }).click()
     await expect.poll(async () => (await edits(page))[1]).toEqual({ kind: 'micro_timing', track: 0, steps: [1], offset: 12 })
+  })
+
+  test('the micro-timing ruler: the trig lands on the tick under the pointer, all along', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 1).click()
+    const value = panel(page).getByLabel('Micro-timing', { exact: true })
+    await expect(value).toHaveText('ON GRID')
+    await value.click()
+    const dialog = page.getByRole('dialog', { name: 'Micro-timing' })
+    const read = dialog.locator('.micro-read')
+    await expect(dialog).toContainText('Step 2')
+    await expect(dialog.locator('.micro-pin')).toBeVisible()
+    const ruler = (await dialog.locator('.micro-ruler').boundingBox())!
+    const x = (offset: number) => ruler.x + (ruler.width * (offset + 24)) / 48
+    const middle = async (selector: string) => {
+      const b = (await dialog.locator(selector).boundingBox())!
+      return b.x + b.width / 2
+    }
+    // Pressed on the trig, dragged to each place, one drag
+    await page.mouse.move(x(0), ruler.y + 60)
+    await page.mouse.down()
+    for (const [offset, text] of [[-23, '-23/384'], [-12, '-1/32'], [-1, '-1/384'], [5, '+5/384'], [23, '+23/384']] as const) {
+      await page.mouse.move(x(offset), ruler.y + 60)
+      await expect(read).toHaveText(text)
+      expect(Math.abs(await middle('.micro-pin') - x(offset)), text).toBeLessThanOrEqual(1)
+    }
+    // Past the end it stays on the last one
+    await page.mouse.move(ruler.x + ruler.width + 30, ruler.y + 60)
+    await page.mouse.up()
+    await expect(read).toHaveText('+23/384')
+    // The value never leaves the window's width
+    const text = (await read.locator('span').boundingBox())!
+    expect(text.x + text.width).toBeLessThanOrEqual(ruler.x + ruler.width + 1)
+
+    await page.keyboard.press('ArrowLeft')
+    await expect(read).toHaveText('+11/192')
+    await page.mouse.dblclick(x(6), ruler.y + 60)
+    await expect(read).toHaveText('ON GRID')
+    await expect(dialog.getByRole('button', { name: 'Apply' })).toBeDisabled()
+    await page.keyboard.press('ArrowRight')
+    expect(await edits(page)).toEqual([])
+    await page.keyboard.press('Enter')
+    await expect(dialog).toHaveCount(0)
+    await expect.poll(() => edits(page)).toEqual([{ kind: 'micro_timing', track: 0, steps: [1], offset: 1 }])
+
+    // Escape leaves the window, and the project open
+    await value.click()
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(card(page)).toBeVisible()
+    expect(await edits(page)).toHaveLength(1)
+  })
+
+  test('the trig on the ruler covers the tick it stands on, its dot centred on it', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 1).click()
+    await panel(page).getByLabel('Micro-timing', { exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Micro-timing' })
+    // Window widths that put the ticks on whole and on broken pixels
+    for (const width of [1300, 800, 777, 701]) {
+      await page.setViewportSize({ width, height: 830 })
+      for (const offset of [0, 1, -7, 23]) {
+        await dialog.getByRole('slider', { name: 'Micro-timing' }).fill(String(offset))
+        const at = await dialog.locator('.micro-ruler').evaluate((ruler, n) => {
+          const [pin, tick] = [ruler.querySelector('.micro-pin')!, ruler.querySelectorAll('.micro-tick')[n + 24]]
+          const [p, t] = [pin.getBoundingClientRect(), tick.getBoundingClientRect()]
+          const dot = getComputedStyle(pin, '::before')
+          return { left: p.left - t.left, right: p.right - t.right, dot: p.left + parseFloat(dot.left) + parseFloat(dot.width) / 2 - (t.left + t.width / 2) }
+        }, offset)
+        for (const [what, off] of Object.entries(at)) expect(Math.abs(off), `${what} at ${offset}, ${width} px`).toBeLessThan(0.02)
+      }
+    }
+  })
+
+  test('Clear in the micro-timing window goes back on the grid, written by Apply', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 1).click()
+    await panel(page).getByLabel('Micro-timing', { exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Micro-timing' })
+    await expect(dialog.getByRole('button', { name: 'Clear' })).toBeDisabled()
+    await page.keyboard.press('PageUp')
+    await dialog.getByRole('button', { name: 'Clear' }).click()
+    await expect(dialog.locator('.micro-read')).toHaveText('ON GRID')
+    // The arrow keys still move the trig
+    await page.keyboard.press('ArrowRight')
+    await expect(dialog.locator('.micro-read')).toHaveText('+1/384')
+    expect(await edits(page)).toEqual([])
+  })
+
+  test('a chord picked in the notes window goes on NOTE as one edit', async ({ page }) => {
+    await openEditor(page)
+    await page.locator('#patterns-track-select').selectOption('8')
+    await stepCell(page, 0).click()
+    await panel(page).getByRole('slider', { name: 'NOTE' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Notes' })
+    const chords = dialog.getByRole('group', { name: 'Chord' })
+    // Under the sliders, on one line, inside the window
+    const last = (await dialog.locator('.notes-row').last().boundingBox())!
+    const boxes = await chords.getByRole('button').evaluateAll((all) => all.map((b) => b.getBoundingClientRect().top))
+    expect(boxes).toHaveLength(16)
+    expect(Math.min(...boxes)).toBeGreaterThan(last.y + last.height)
+    expect(Math.max(...boxes) - Math.min(...boxes)).toBeLessThanOrEqual(1)
+    await chords.getByRole('button', { name: 'maj7' }).click()
+    await expect(dialog.locator('.notes-value')).toHaveText(['C5', 'E5+4', 'G5+7', 'B5+11'])
+    await expect(chords.getByRole('button', { name: 'maj7' })).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => edits(page)).toEqual([{ kind: 'notes', track: 8, steps: [0], locks: [[3, 68], [4, 71], [5, 75]] }])
+  })
+
+  test('the windows of a trig share their footer: Clear after Cancel, before Apply', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 0).click()
+    const dialog = page.getByRole('dialog')
+    for (const [label, names] of [
+      ['Condition', ['Cancel', 'Clear']], ['Trig count', ['Cancel', 'Clear']], ['Micro-timing', ['Cancel', 'Clear', 'Apply']],
+    ] as const) {
+      await panel(page).getByLabel(label, { exact: true }).click()
+      const buttons = dialog.locator('.modal-footer button')
+      await expect(buttons, label).toHaveText([...names])
+      const boxes = await buttons.evaluateAll((all) => all.map((b) => b.getBoundingClientRect()).map(({ left, width, top }) => ({ left, width, top })))
+      // One line, left to right, all as wide
+      for (const [i, b] of boxes.entries()) {
+        expect(Math.abs(b.top - boxes[0].top), label).toBeLessThanOrEqual(0.5)
+        expect(Math.abs(b.width - boxes[0].width), label).toBeLessThanOrEqual(1)
+        if (i) expect(b.left, label).toBeGreaterThan(boxes[i - 1].left)
+      }
+      await page.keyboard.press('Escape')
+    }
+    await panel(page).getByLabel('Condition', { exact: true }).click()
+    await dialog.getByRole('button', { name: 'Clear' }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect.poll(() => edits(page)).toEqual([{ kind: 'condition', track: 0, steps: [0], condition: 0 }])
   })
 
   test('the Trig count picker shows its 8 counts 4 a line', async ({ page }) => {
@@ -1742,6 +1933,22 @@ test.describe('Patterns tab - step editing', () => {
     await expect.poll(() => edits(page)).toEqual([{ kind: 'lock', track: 0, steps: [0], position: 12, value: 52 }])
   })
 
+  test("Add P-Lock stands right after the step's title", async ({ page }) => {
+    await openEditor(page)
+    for (const steps of [[1], [1, 3, 5]]) {
+      await stepCell(page, steps[0]).click()
+      for (const n of steps.slice(1)) await stepCell(page, n).click({ modifiers: ['ControlOrMeta'] })
+      const [title, add, close, head] = await Promise.all([
+        panel(page).locator('h4'), panel(page).getByRole('button', { name: 'Add P-Lock' }),
+        panel(page).locator('.close-button'), panel(page).locator('.parameter-panel-header'),
+      ].map(async (l) => (await l.boundingBox())!))
+      expect(add.x - (title.x + title.width)).toBeGreaterThanOrEqual(8)
+      expect(add.x - (title.x + title.width)).toBeLessThanOrEqual(24)
+      // The × keeps the right end
+      expect(head.x + head.width - (close.x + close.width)).toBeLessThanOrEqual(20)
+    }
+  })
+
   test('Add P-Lock adds the first lock of a page', async ({ page }) => {
     await openEditor(page)
     await stepCell(page, 1).click()
@@ -1829,7 +2036,7 @@ test.describe('Patterns tab - step editing', () => {
     })
     const view = await look()
     expect(view.labels).toEqual(expect.arrayContaining(['Condition:', 'Trig count:', 'Micro-timing:', 'Sample lock:', 'STRT (Slice):']))
-    expect(view.values).toEqual(expect.arrayContaining(['Fill', '1x', '0', 'TRK DEFAULT', '9']))
+    expect(view.values).toEqual(expect.arrayContaining(['Fill', '1x', 'ON GRID', 'TRK DEFAULT', '9']))
     await enterEditMode(page)
     await expect(panel(page).getByLabel('Condition', { exact: true })).toBeVisible()
     expect(await look()).toEqual(view)
@@ -1931,10 +2138,14 @@ test.describe('Patterns tab - step editing', () => {
 })
 
 test.describe('Patterns tab - copy, paste and clear', () => {
+  // The height the app opens at: in a lower one the palette can be over the menu button
+  test.use({ viewport: { width: 1280, height: 830 } })
+
   const card = (page: Page, n = 0) => page.locator('.pattern-card').nth(n)
   const stepCell = (page: Page, step: number, n = 0) => card(page, n).locator('.pattern-step:not(.rec-step)').nth(step)
   const menuButton = (page: Page, n = 0) => card(page, n).getByRole('button', { name: /^Copy, paste and clear/ })
   const menu = (page: Page) => page.getByRole('menu')
+  const groups = (page: Page) => menu(page).getByRole('group').evaluateAll((all) => all.map((g) => g.getAttribute('aria-label')))
   const line = (page: Page, group: string | RegExp, name: string | RegExp) =>
     menu(page).getByRole('group', { name: group, exact: true }).getByRole('menuitem', { name })
   const edits = async (page: Page) => (await invokes(page)).filter((c) => c.cmd === 'edit_pattern').map((c) => c.args)
@@ -1950,8 +2161,8 @@ test.describe('Patterns tab - copy, paste and clear', () => {
 
   test('a copied step goes on every selected step of another track', async ({ page }) => {
     await openEditor(page)
-    await stepCell(page, 1).click()
-    await menuButton(page).click()
+    await stepCell(page, 1).click({ button: 'right' })
+    expect(await groups(page)).toEqual(['Step 2'])
     await expect(line(page, 'Step 2', 'Paste')).toBeDisabled()
     await line(page, 'Step 2', 'Copy').click()
     await expect(menu(page)).toHaveCount(0)
@@ -1961,7 +2172,7 @@ test.describe('Patterns tab - copy, paste and clear', () => {
     await showTrack(page, 2)
     await stepCell(page, 4).click()
     await stepCell(page, 8).click({ modifiers: ['ControlOrMeta'] })
-    await menuButton(page).click()
+    await stepCell(page, 8).click({ button: 'right' })
     await line(page, 'Steps 5, 9', 'Paste 1 step from T1 of A01').click()
     await expect.poll(() => edits(page)).toEqual([{
       path: '/test/project', bankId: 'A', pattern: 0,
@@ -2138,22 +2349,6 @@ test.describe('Patterns tab - copy, paste and clear', () => {
     await expect(line(page, 'Pattern 1', 'Clear pattern')).toBeEnabled()
   })
 
-  test('Shift moves the track one step at a time, the menu staying open', async ({ page }) => {
-    await openEditor(page, { emptyTrack: 2 })
-    await menuButton(page).click()
-    await line(page, 'T1', 'Shift right').click()
-    await line(page, 'T1', 'Shift right').click()
-    await line(page, 'T1', 'Shift left').click()
-    await expect.poll(async () => (await edits(page)).map((e) => e.edit)).toEqual([
-      { kind: 'shift', track: 0, right: true }, { kind: 'shift', track: 0, right: true }, { kind: 'shift', track: 0, right: false },
-    ])
-    await page.keyboard.press('Escape')
-    await showTrack(page, 2)
-    await menuButton(page).click()
-    await expect(line(page, 'T3', 'Shift left')).toBeDisabled()
-    await expect(line(page, 'T3', 'Shift left')).toHaveAttribute('title', 'No trig to shift')
-  })
-
   test('View mode copies and changes nothing', async ({ page }) => {
     await openPatterns(page, { lockedSteps: true })
     await clearInvokes(page)
@@ -2162,25 +2357,82 @@ test.describe('Patterns tab - copy, paste and clear', () => {
     await expect.poll(() => copies(page)).toHaveLength(1)
     await page.keyboard.press('ControlOrMeta+v')
     await page.keyboard.press('Delete')
-    await menuButton(page).click()
     for (const [group, noun] of [['Step 1', ''], ['T1', ' track'], ['Pattern 1', ' pattern']]) {
+      if (noun) await menuButton(page).click()
+      else await stepCell(page, 0).click({ button: 'right' })
       await expect(line(page, group, `Copy${noun}`)).toBeEnabled()
-      for (const name of [/^Paste/, `Clear${noun}`, ...(noun === ' track' ? ['Shift left', 'Shift right'] : [])]) {
+      for (const name of [/^Paste/, `Clear${noun}`]) {
         await expect(line(page, group, name)).toBeDisabled()
         await expect(line(page, group, name)).toHaveAttribute('title', 'Edit mode only')
       }
+      await page.keyboard.press('Escape')
     }
     expect(await edits(page)).toEqual([])
   })
 
-  test('with no step selected, the step lines wait for one', async ({ page }) => {
+  test('a right-click on a card outside its steps opens the menu of its button: the track and the pattern', async ({ page }) => {
     await openEditor(page)
+    await stepCell(page, 0).click()
+    const c = card(page)
+    for (const spot of [c.locator('.pattern-name'), c.locator('.pattern-grid-legend'), c.locator('.parameter-details-panel h4')]) {
+      await spot.click({ button: 'right' })
+      expect(await groups(page)).toEqual(['T1', 'Pattern 1'])
+      // Escape closes the menu, and leaves the project open
+      await page.keyboard.press('Escape')
+      await expect(menu(page)).toHaveCount(0)
+    }
+    // The selection is none of its business
+    await expect(c.locator('.pattern-step.selected:not(.rec-step)')).toHaveCount(1)
     await menuButton(page).click()
-    for (const name of ['Copy', 'Paste', 'Clear']) await expect(line(page, 'No step selected', name)).toBeDisabled()
-    // Escape closes the menu, and leaves the project open
+    expect(await groups(page)).toEqual(['T1', 'Pattern 1'])
     await page.keyboard.press('Escape')
+    await expect(c).toBeVisible()
+  })
+
+  test("a right-click in a field, on selected text or in a window opened from the card is not the card's", async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 0).click()
+    const c = card(page)
+    const title = c.locator('.parameter-details-panel h4')
+    await header(page).getByLabel('Swing T1').click({ button: 'right' })
+    await page.evaluate(() => window.getSelection()!.selectAllChildren(document.querySelector('.parameter-details-panel h4')!))
+    await title.click({ button: 'right' })
     await expect(menu(page)).toHaveCount(0)
-    await expect(card(page)).toBeVisible()
+    await page.evaluate(() => window.getSelection()!.removeAllRanges())
+    await c.getByLabel('Micro-timing', { exact: true }).click()
+    await page.getByRole('dialog').getByRole('heading').click({ button: 'right' })
+    await expect(menu(page)).toHaveCount(0)
+  })
+
+  test('the word macOS selects under a right-click does not keep the card menu shut', async ({ page }) => {
+    await openEditor(page)
+    // WebKit there selects the word between the press and the contextmenu event (EventHandler::sendContextMenuEvent)
+    await page.evaluate(() => window.addEventListener('contextmenu', (e) => window.getSelection()!.selectAllChildren(e.target as Node), true))
+    for (let i = 0; i < 2; i++) {
+      await card(page).locator('.pattern-name').click({ button: 'right' })
+      expect(await groups(page)).toEqual(['T1', 'Pattern 1'])
+      await page.keyboard.press('Escape')
+      await expect(menu(page)).toHaveCount(0)
+    }
+    // Nor does that word take Ctrl+C from the steps
+    expect(await page.evaluate(() => window.getSelection()!.toString())).toBe('')
+  })
+
+  test('with several cards shown, the menu acts on the one it was opened on', async ({ page }) => {
+    await openEditor(page)
+    await page.locator('#patterns-track-select').selectOption({ index: 0 })
+    await card(page, 3).locator('.pattern-name').click({ button: 'right' })
+    await line(page, 'T4', 'Copy track').click()
+    await expect.poll(() => copies(page)).toMatchObject([{ what: { level: 'track', track: 3 } }])
+  })
+
+  test('the menu button stands at the right end of the header, as tall as the settings beside it', async ({ page }) => {
+    await page.setViewportSize({ width: 1300, height: 830 })
+    await openEditor(page)
+    const [button, pane, swing] = await Promise.all([menuButton(page), header(page), header(page).getByLabel('Swing T1')].map((l) => l.boundingBox()))
+    expect(pane!.x + pane!.width - (button!.x + button!.width)).toBeLessThanOrEqual(1)
+    expect(Math.abs(button!.y + button!.height / 2 - (swing!.y + swing!.height / 2))).toBeLessThanOrEqual(1.5)
+    expect(button!.width).toBeGreaterThanOrEqual(24)
   })
 
   test('a right-click selects the step under it, unless it is already selected', async ({ page }) => {
@@ -2193,6 +2445,85 @@ test.describe('Patterns tab - copy, paste and clear', () => {
     await stepCell(page, 6).click({ button: 'right' })
     await expect(line(page, 'Step 7', 'Copy')).toBeEnabled()
     await expect(card(page).locator('.pattern-step.selected:not(.rec-step)')).toHaveCount(1)
+  })
+
+  test('the menu of a step opens the windows of its trig, for every selected step', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 0).click()
+    await stepCell(page, 1).click({ modifiers: ['Shift'] })
+    const open = async (name: string) => {
+      await stepCell(page, 1).click({ button: 'right' })
+      await line(page, 'Steps 1, 2', name).click()
+      await expect(menu(page)).toHaveCount(0)
+      return page.getByRole('dialog')
+    }
+    await (await open('Condition')).getByRole('button', { name: '1:2', exact: true }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await (await open('Trig count')).getByRole('button', { name: '3x', exact: true }).click()
+    await (await open('Micro-timing')).getByRole('slider', { name: 'Micro-timing' }).fill('12')
+    await page.keyboard.press('Enter')
+    await open('Sample lock')
+    await page.locator('.slot-picker-modal').getByRole('table').getByText('snare.wav').dblclick()
+    await expect(page.locator('.slot-picker-modal')).toHaveCount(0)
+    const on = { track: 0, steps: [0, 1] }
+    await expect.poll(async () => (await edits(page)).map((e) => e.edit)).toEqual([
+      { kind: 'condition', ...on, condition: expect.any(Number) }, { kind: 'trig_count', ...on, count: 3 },
+      { kind: 'micro_timing', ...on, offset: 12 }, { kind: 'sample_lock', ...on, slot: 2 },
+    ])
+  })
+
+  test('the menu of a MIDI step opens its notes, on NOTE', async ({ page }) => {
+    await openEditor(page)
+    await showTrack(page, 8)
+    await stepCell(page, 0).click({ button: 'right' })
+    await expect(line(page, 'Step 1', 'Sample lock')).toHaveCount(0)
+    await line(page, 'Step 1', 'Notes').click()
+    const dialog = page.getByRole('dialog', { name: 'Notes' })
+    await expect(dialog.getByRole('slider', { name: 'NOTE' })).toBeFocused()
+    await dialog.getByRole('button', { name: 'Clear' }).click()
+    await page.keyboard.press('Enter')
+    await expect(dialog).toHaveCount(0)
+    await expect.poll(async () => (await edits(page)).map((e) => e.edit)).toEqual([{ kind: 'notes', track: 8, steps: [0], locks: [[0, null]] }])
+  })
+
+  test('with several cards shown, a window opens on the card of the menu alone', async ({ page }) => {
+    await openEditor(page)
+    await page.locator('#patterns-track-select').selectOption({ index: 0 })
+    await stepCell(page, 0, 3).click({ button: 'right' })
+    await line(page, 'Step 1', 'Trig count').click()
+    await expect(page.getByRole('dialog')).toHaveCount(1)
+    await page.getByRole('dialog').getByRole('button', { name: '2x', exact: true }).click()
+    await expect.poll(async () => (await edits(page)).map((e) => e.edit)).toEqual([{ kind: 'trig_count', track: 3, steps: [0], count: 2 }])
+  })
+
+  test('the lines of the step menu are of one height, the µ on the line of its name', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 0).click({ button: 'right' })
+    const heights = await menu(page).getByRole('menuitem').evaluateAll((all) => all.map((i) => i.getBoundingClientRect().height))
+    expect(heights).toHaveLength(7)
+    expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(0.5)
+    // Every name starts at the same place
+    const starts = await menu(page).getByRole('menuitem').evaluateAll((all) => all.map((i) => {
+      const range = document.createRange()
+      range.selectNodeContents([...i.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim())[0])
+      return range.getBoundingClientRect().left
+    }))
+    expect(Math.max(...starts) - Math.min(...starts)).toBeLessThanOrEqual(0.5)
+  })
+
+  test('from the Rec view, a window of the trig brings that trig in sight', async ({ page }) => {
+    await openEditor(page, { recTrigs: { 0: ['INAB'], 9: ['SRC3'] } })
+    await page.locator('.tri-toggle-option', { hasText: /^Rec$/i }).click()
+    await expect(stepCell(page, 0)).toHaveCount(0)
+    // Step 10 holds a recorder trig alone
+    await card(page).locator('.rec-step').nth(9).click({ button: 'right' })
+    await expect(line(page, 'Step 10', 'Condition')).toBeDisabled()
+    await page.keyboard.press('Escape')
+    await card(page).locator('.rec-step').nth(0).click({ button: 'right' })
+    await line(page, 'Step 1', 'Condition').click()
+    await expect(page.getByRole('dialog', { name: 'Condition' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(stepCell(page, 0)).toBeVisible()
   })
 
   test('a paste brings the recorder trigs it holds in sight', async ({ page }) => {
@@ -2238,7 +2569,7 @@ test.describe('Patterns tab - copy, paste and clear', () => {
     await stepCell(page, 0).click()
     await page.keyboard.press('ControlOrMeta+c')
     await expect(page.locator('.save-status-indicator.error')).toHaveText('Bank A is no longer on the card')
-    await menuButton(page).click()
+    await stepCell(page, 0).click({ button: 'right' })
     await expect(line(page, 'Step 1', 'Paste')).toBeDisabled()
     await expect(line(page, 'Step 1', 'Paste')).toHaveAttribute('title', 'No steps copied')
     // The message goes by itself

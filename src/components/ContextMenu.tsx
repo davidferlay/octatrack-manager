@@ -66,15 +66,14 @@ export function ContextMenu({ x, y, onClose, children }: {
 }
 
 /** Closes the menu, then acts. */
-export function MenuItem({ label, icon, enabled, title, keys, stays, onSelect }: {
+export function MenuItem({ label, icon, enabled, title, keys, onSelect }: {
   label: string;
-  icon: string;
+  /** A Font Awesome icon's name, or a glyph of its own */
+  icon: ReactNode;
   enabled: boolean;
   title?: string;
   /** The keys doing the same, at the end of the line */
   keys?: string;
-  /** Leaves the menu open, for an action done several times in a row */
-  stays?: boolean;
   onSelect: () => void;
 }) {
   const close = useContext(CloseContext);
@@ -84,9 +83,9 @@ export function MenuItem({ label, icon, enabled, title, keys, stays, onSelect }:
       className="context-menu-item"
       disabled={!enabled}
       title={title}
-      onClick={() => { if (!stays) close(); onSelect(); }}
+      onClick={() => { close(); onSelect(); }}
     >
-      <i className={`fas ${icon}`} /> {label}
+      {typeof icon === 'string' ? <i className={`fas ${icon}`} /> : icon} {label}
       {keys && <kbd className="context-menu-keys">{keys}</kbd>}
     </button>
   );

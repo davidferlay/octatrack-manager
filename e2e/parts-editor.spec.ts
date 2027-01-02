@@ -6510,18 +6510,20 @@ test.describe('Backup before the first write to a bank', () => {
     await expect(undo).toBeEnabled()
     await pickBank(page, 'parts', 'B')
     const before = (await log(page)).length
+    // A typed value is saved on leaving its field and again after 500 ms: the second save of bank A may land here
+    const since = async () => (await log(page)).slice(before).filter(l => l !== 'save_parts A')
 
     await atkInput(page).fill('40')
     await atkInput(page).blur()
-    await expect.poll(async () => (await log(page)).slice(before)).toEqual(['backup bank02.work'])
+    await expect.poll(since).toEqual(['backup bank02.work'])
     await undo.click()
     // Past the 500 ms an edit waits before its write
     await page.waitForTimeout(800)
-    expect((await log(page)).slice(before)).toEqual(['backup bank02.work'])
+    expect(await since()).toEqual(['backup bank02.work'])
 
     await page.evaluate(() => (window as any).__releaseBackup())
     await expect.poll(async () => await log(page)).toContain('undo_write')
-    const after = (await log(page)).slice(before + 1)
+    const after = (await since()).slice(1)
     expect(after.pop()).toBe('undo_write')
     expect(after.length).toBeGreaterThan(0)
     expect(after.every(l => l === 'save_parts B')).toBe(true)

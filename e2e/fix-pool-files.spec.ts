@@ -396,8 +396,14 @@ test.describe('Audio Pool — fix incompatible files', () => {
     const listModal = page.locator('.missing-samples-list-modal')
     await expect(listModal).toBeVisible()
 
-    const heightBefore = (await listModal.boundingBox())!.height
     const handle = listModal.locator('.modal-resize-bottom')
+    // The window moves while it fills: a press where the handle was would miss it
+    await expect(async () => {
+      const before = await handle.boundingBox()
+      await page.waitForTimeout(100)
+      expect(await handle.boundingBox()).toEqual(before)
+    }).toPass()
+    const heightBefore = (await listModal.boundingBox())!.height
     const box = (await handle.boundingBox())!
     // Drag well past the max-height clamp so the pointer ends over the dark overlay
     await page.mouse.move(box.x + box.width / 2, box.y + 3)

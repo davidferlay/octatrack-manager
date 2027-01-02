@@ -73,12 +73,12 @@ Click on any step in the grid to open the **Parameter Details Panel**. This pane
 
 In **All**, the panel also lists the step's recorder trig, if it has one. In **Rec**, the recorder grid has its own panel, which reports the recorder trig state of the selected step. The selected steps are highlighted in orange on the track trigs and in red on the recorder trigs.
 
-The panel groups the step's data by page, as the device does: TRIG first (trig type, then condition, trig count, micro-timing and sample lock on every step that holds a trig, NONE, 1x, 0 and TRK DEFAULT included), then the parameter pages - SRC, AMP, LFO, FX1 and FX2 on an audio track, NOTE, ARP, LFO, CTRL1 and CTRL2 on a MIDI track. The panel is the same in View and Edit mode; in Edit mode its values can be changed where they stand (see "Editing a step").
+The panel groups the step's data by page, as the device does: TRIG first (trig type, then condition, trig count, micro-timing and sample lock on every step that holds a trig, NONE, 1x, ON GRID and TRK DEFAULT included), then the parameter pages - SRC, AMP, LFO, FX1 and FX2 on an audio track, NOTE, ARP, LFO, CTRL1 and CTRL2 on a MIDI track. The panel is the same in View and Edit mode; in Edit mode its values can be changed where they stand (see "Editing a step").
 
 - **Notes & Chords:** For MIDI tracks, the panel shows NOTE as a note name (the track's default note, marked as such, when NOTE is not locked) and NOT2 to NOT4 as offsets from it, as the device does; the notes come first, VEL last. The grid shows the notes the step plays, the track's own NOT2 to NOT4 included, and names common chords.
 - **P-Lock Values:** Lists every parameter lock and its exact value, effect, arpeggiator and MIDI CC locks included. Locks are named after the machine and the effects of the Part the pattern is linked to, which may not be the Part shown in the Parts tab.
 - **Slices:** When the track's machine has **SLIC** enabled and its sample is sliced, a **STRT** lock selects a slice - the panel shows the slice number (**STRT (Slice)**) instead of the raw start value.
-- **Micro-timing:** Shows the precise offset (+1/32 for instance).
+- **Micro-timing:** Shows the precise offset (+1/32 for instance), ON GRID for none.
 
 ![Patterns - Parameter Details](/img/screenshots/patterns-details.png)
 
@@ -181,7 +181,7 @@ A pattern's tempo is only played when the project is in PATTERN tempo mode. The 
 
 ### Placing trigs
 
-In Edit mode a palette of brushes stands at the right of the window, each with the icon of its trig: Select, Trig, Lock, Trigless, One-shot, Swing, Slide, Rec, Rec 1-shot and Clear. Select is pressed when Edit mode starts: a click then selects a step and shows its details, as in View mode. Every other brush writes trigs where you click, the way the Octatrack writes them.
+In Edit mode a palette of brushes stands at the right of the steps, each with the icon of its trig: Select, Trig, Lock, Trigless, One-shot, Swing, Slide, Rec, Rec 1-shot and Clear. Select is pressed when Edit mode starts: a click then selects a step and shows its details, as in View mode. Every other brush writes trigs where you click, the way the Octatrack writes them.
 
 The palette floats over the page. Drag it by its handle, the BRUSHES strip at its top, to put it anywhere in the window, for instance to reach the steps under it. The app remembers its place.
 
@@ -218,26 +218,28 @@ In Edit mode, the values of the step details panel can be changed where they sta
 
 #### Pickers
 
-A value with a set of choices, in the step details panel or in a pattern's settings block, opens a picker window when clicked: every choice is a card, grouped under a heading where the choices fall in groups (Condition, Add P-Lock), and the value held is lit. A click on a card sets it and closes the window; the lit card, Esc, the × or a click outside close it without writing anything. A long list (Condition, Micro-timing, Add P-Lock) takes the window's full width and has a search box on the right of its title: type to keep only the matching cards, Esc there clears the search, then closes. A short list's window is only as wide as its cards: Speed's seven on one line, Start silent's and Trig mode's three. Chain after and Trig quant show their named values first (PLEN; DIRECT and TR.LEN), then the lengths under Steps: Chain after's 15 on three lines of 5, Trig quant's 16 on four lines of 4, each line twice the one above. When the selected steps hold different values, no card is lit. Each picker has an icon by its title, as do the cards of short lists whose choices differ in kind (Start silent). The Part picker lays the four Parts out as the cross the Octatrack draws: Part 1 on top, Parts 4 and 2 on the middle line, Part 3 below.
+A value with a set of choices, in the step details panel or in a pattern's settings block, opens a picker window when clicked: every choice is a card, grouped under a heading where the choices fall in groups (Condition, Add P-Lock), and the value held is lit. A click on a card sets it and closes the window; the lit card, Esc, the × or a click outside close it without writing anything. A long list (Condition, Add P-Lock) takes the window's full width and has a search box on the right of its title: type to keep only the matching cards, Esc there clears the search, then closes. A short list's window is only as wide as its cards: Speed's seven on one line, Start silent's and Trig mode's three. Chain after and Trig quant show their named values first (PLEN; DIRECT and TR.LEN), then the lengths under Steps: Chain after's 15 on three lines of 5, Trig quant's 16 on four lines of 4, each line twice the one above. When the selected steps hold different values, no card is lit. Each picker has an icon by its title, as do the cards of short lists whose choices differ in kind (Start silent). The Part picker lays the four Parts out as the cross the Octatrack draws: Part 1 on top, Parts 4 and 2 on the middle line, Part 3 below.
 
 Under TRIG, a click on a value opens its picker:
 
-- Condition: OFF, then the 64 conditions in the Octatrack's order: Fill, NotFill, Pre, NotPre, Nei, NotNei, 1st, Not1st, the percentages from 1% to 99% (under Probability), then 1:2 to 8:8 (under A:B)
-- Trig count: 1x to 8x, on two lines of 4
-- Micro-timing: from -23/384 to +23/384 of a step, 0 in the middle
+- Condition: OFF, then the 64 conditions in the Octatrack's order: Fill, NotFill, Pre, NotPre, Nei, NotNei, 1st, Not1st, the percentages from 1% to 99% (under Probability), then 1:2 to 8:8 (under A:B). Clear goes back to OFF, in one click
+- Trig count: 1x to 8x, on two lines of 4. Clear goes back to 1x, in one click
+- Micro-timing: opens a window with the Octatrack's ruler, from the step before to the step after, the grid in the middle. Drag the trig along it or click a tick, from -23/384 to +23/384; the arrows at both ends and the arrow keys move it by 1/384, Page Up and Page Down by 1/64, and Clear or a double-click puts it back on the grid (ON GRID). Apply (or Enter) writes it as one write and one Undo step; Cancel, Esc, the × or a click outside write nothing. Steps that differ read "mixed" until one value is set for all
 - Rec Sources, without a picker: INAB (inputs A and B), INCD (inputs C and D) and SRC3 (the source chosen as SRC3 in the recorder's setup), each switched on or off with a click, as with [TRIG] and [REC1] to [REC3] on the Octatrack. A recorder trig keeps at least one, so its last one cannot be switched off. It needs no other trig on the step, and is in the Rec view's panel too. Over several steps, a source only some of them record from is drawn in between: a click switches it on for all, and leaves their other sources alone
 - Sample lock: opens the slot picker of the Parts editor on the pool the track's machine plays (Flex or Static), with its search, its player and its keys, so a sample can be heard before it is locked. The locked slot is marked Assigned; Assign or a double-click locks the slot under the cursor, TRK DEFAULT removes the lock. Thru, Neighbor and Pickup tracks and MIDI tracks have no sample lock. A sample name too long for its box is cut short; hovering it shows the whole name
 
 A parameter lock is named after the machine and effects of the Part the pattern plays. Drag its value up or down, or focus it (Tab) and use the arrow keys, Shift for steps of 10: the value writes when the drag is released, or a moment after the last key, so a whole drag is one write. A parameter the Parts editor shows as a list (an effect's type of filter, say) opens a picker instead. With slices on, STRT moves a slice at a time. A lock is removed with the × in its corner, shown under the pointer.
 
-To lock another parameter, click Add P-Lock in the panel's header: its picker offers every parameter not locked yet, under its page (SRC, AMP, LFO, FX1, FX2 on an audio track). A new lock starts from the value the pattern's Part has for that parameter on the track, as on the Octatrack. On a MIDI track NOTE is edited the same way, locked or not: dragging the default note locks NOTE.
+To lock another parameter, click Add P-Lock, next to the panel's title: its picker offers every parameter not locked yet, under its page (SRC, AMP, LFO, FX1, FX2 on an audio track). A new lock starts from the value the pattern's Part has for that parameter on the track, as on the Octatrack. On a MIDI track NOTE is edited the same way, locked or not: dragging the default note locks NOTE.
 
 The notes of a MIDI trig can be dragged as the other locks, each on its own: moving NOTE there leaves the extra notes at their pitch, so their distances from it change (to -64 or +63 at most; an extra note NOTE lands on reads 0, no extra note). The × on NOTE does the same when it gives the step the track's own note back. Each is one write and one Undo step. To move a whole chord, use the Notes window: a click on any of the notes (or Enter, once focused) opens it. The whole chord is set there at once: a keyboard, and under it a switch and a slider for each of NOTE, NOT2, NOT3 and NOT4. The buttons at the top choose how the keyboard is drawn, and the choice is kept for the next time: Piano (the default) and Pads show 3 octaves with larger keys, the pads laid out as the device's trig keys in CHROMATIC mode; LEDs and Outline show every note from C-1 to G9. The 3 octaves of Piano and Pads follow the note being set, and a click or a drag on the strip above them, which shows the whole range, moves them.
 
 - Slide a note to change it, or click a key: it sets the note last touched, the highlighted one. The arrow keys move a semitone, Page Up and Page Down an octave
 - NOT2 to NOT4 are extra notes, held as a distance from NOTE (-64 to +63 semitones), so they follow when NOTE moves, unless unlinked (see below). Their switch adds or removes the note; it starts at +4, +7 and +12, a major chord, or below NOTE when NOTE is too high for that. On NOTE itself they are off
 - The link at the end of a row says what an extra note does when NOTE moves: linked, it follows and keeps its distance; unlinked, it keeps its pitch and its distance changes, as far as -64 to +63 allows. The link on NOTE's row does it for the three at once. The links act in the window only: they write nothing and are all on when it opens
+- The Chord line under the sliders builds a chord on NOTE with one click: two notes (m3, M3, 5, oct), three (maj, min, dim, aug, sus2, sus4) or four (maj7, min7, 7, dim7, m7b5, add9). It switches NOTE on, at the note it plays, sets NOT2 to NOT4 and switches off those the chord does not use. The chord that plays is lit, however it was made; a click on it leaves NOTE alone. A chord that would go past G9 is grey. Over several steps, each gets the chord on its own NOTE; where they differ, NOTE is left as each step has it
 - NOTE's switch off gives the step the track's own note back, marked "default". An extra note the track itself plays is marked so too; switching it off silences it on the step
+- Clear takes the four notes off the step, which then plays the track's own
 - Apply (or Enter) writes the notes that changed, as one write and one Undo step; Cancel, Esc, the × or a click outside write nothing
 - Over several steps, the title says how many, and a note they do not share reads "mixed"; only the notes changed are written, the same on every step. Notes that differ from step to step cannot be unlinked
 
@@ -254,7 +256,7 @@ A MIDI track's CTRL locks can be set while their control is OFF in the Part, as 
 
 ### Copying, pasting and clearing
 
-The ⋮ button after a card's track opens a menu with three groups: the selected steps, the card's track, and its whole pattern (8 audio and 8 MIDI tracks). A right-click on the steps opens the same menu; on a step that is not selected, it selects it first. Each group has Copy, Paste and Clear, and the track's also has Shift left and Shift right. In View mode only Copy works.
+A right-click on a step opens a menu with Copy, Paste and Clear for the selected steps; on a step that is not selected, it selects it first. Below them, Condition, Trig count, Micro-timing and Sample lock (on a Flex or Static track) or Notes (on a MIDI track) open the windows of the step details, for the selected steps that hold a trig. A right-click anywhere else on the card opens Copy, Paste and Clear for the card's track and for its whole pattern (8 audio and 8 MIDI tracks), as does the ⋮ button at the right end of the card's header. In View mode only Copy works.
 
 On the selected steps, <kbd>Ctrl</kbd> + <kbd>C</kbd> copies, <kbd>Ctrl</kbd> + <kbd>V</kbd> pastes, and <kbd>Delete</kbd> or <kbd>Backspace</kbd> clears (<kbd>Cmd</kbd> on macOS). With several cards on screen, the keys act on the card whose step was clicked last.
 
@@ -271,12 +273,7 @@ Clear on steps does what the Clear brush does. Clear track and Clear pattern do 
 - Clear track: trigs, locks, conditions, trig counts and micro-timing go, and the swing trigs go back to every even step. The track's settings stay
 - Clear pattern: the same on the 16 tracks, each of which also goes back to 16 steps at 1x, and the PER TRACK master length to 64 steps at 1x. The other settings and the Part stay
 
-Shift left and Shift right move every trig of the track by one step, with its locks, slide, condition, trig count and micro-timing, as [FUNC] + [LEFT] or [RIGHT] does on the Octatrack. The menu stays open, to shift several steps in a row:
-
-- The trigs wrap around at the pattern's length, or at the track's own length in PER TRACK scale mode. Trigs past that length do not move
-- Swing trigs and recorder trigs stay in place
-
-Each paste, clear and shift is one write and one Undo step, for example "Paste T2 of A01 on T3 of pattern 5".
+Each paste and clear is one write and one Undo step, for example "Paste T2 of A01 on T3 of pattern 5".
 
 ---
 
@@ -304,7 +301,7 @@ PLEN plays the pattern to its end; the other values are sixteenth steps, as the 
 
 For MIDI tracks, everything works the same - except triggers are replced by MIDI notes! The app detects and displays:
 - The default note for the track.
-- Chord information (major, minor, 7th, etc.) if multiple notes are triggered on a single step.
+- The name of the chord (maj, min7, sus2...) if several notes are triggered on a single step.
 
 ![Patterns - MIDI Tracks](/img/screenshots/patterns-midi-tracks.png)
 

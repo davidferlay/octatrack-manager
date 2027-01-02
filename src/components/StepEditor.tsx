@@ -9,8 +9,9 @@ import {
   microLabel, microOffset, sampleLockOptions,
 } from '../utils/stepEdits'
 import { SOURCE_NAMES } from '../utils/trigBrushes'
+import { MicroTimingModal } from './MicroTimingModal'
 import { NOTE_POSITIONS, NotesModal } from './NotesModal'
-import { PickerButton, type PickerOption } from './PickerModal'
+import { PickerButton, PickerModal, type PickerOption } from './PickerModal'
 import { SlotPickerModal } from './SlotPickerModal'
 
 // The step details panel: the selected trigs' data grouped by page, the same in View and
@@ -22,6 +23,9 @@ const CONTROLLED = new Set(['Condition', 'Repeats', 'Micro-timing', 'Sample Slot
 const MIXED = 'mixed'
 
 type Option = PickerOption<string>
+
+/** The windows of a trig's own values, which the step menu opens too */
+export type StepWindow = 'condition' | 'count' | 'micro' | 'slot' | 'notes'
 
 interface StepProps {
   /** The track's selected steps */
@@ -42,14 +46,12 @@ const stepsText = (targets: TrigStep[]) =>
  * A list's value over the targets: its option's label (a stored value with no option as
  * itself), or "mixed" with the values it holds. In Edit mode it opens its picker.
  */
-function ListValue({ label, title, icon, columns, subtitle, values, options, mixedText, editable, disabled, onPick, onOpen }: {
+function ListValue({ label, title, icon, subtitle, values, options, mixedText, editable, disabled, onPick, onOpen }: {
   label: string
   /** The picker's title, when not the label */
   title?: string
   /** The picker's title icon */
-  icon: string
-  /** The picker's cards a line */
-  columns?: number
+  icon?: string
   subtitle: string
   values: string[]
   options: Option[]
@@ -58,7 +60,7 @@ function ListValue({ label, title, icon, columns, subtitle, values, options, mix
   editable: boolean
   disabled: boolean
   onPick: (value: string) => void
-  /** Opens a picker of the caller's own instead (the sample lock's slot picker) */
+  /** Opens a window of the caller's own instead */
   onOpen?: () => void
 }) {
   const name = (v: string) => options.find((o) => o.value === v)?.label ?? v
@@ -76,7 +78,7 @@ function ListValue({ label, title, icon, columns, subtitle, values, options, mix
   }
   return (
     <PickerButton
-      label={label} title={title} icon={icon} columns={columns} tooltip={text} subtitle={subtitle}
+      label={label} title={title} icon={icon} tooltip={text} subtitle={subtitle}
       className="step-edit-text step-edit-list setting-editable"
       options={options} value={same ? values[0] : null} disabled={disabled} onPick={onPick}
     >{text}</PickerButton>
@@ -146,7 +148,7 @@ function DragValue({ label, text, value, min, max, format, busy, onCommit, onOpe
   return (
     <span
       className="step-edit-text step-edit-drag setting-editable" role="slider" tabIndex={busy ? -1 : 0} aria-label={label}
-      aria-haspopup={onOpen && 'dialog'} title={onOpen && 'Click to set the notes, or drag up and down'}
+      aria-haspopup={onOpen && 'dialog'} title={onOpen && 'Drag to move this note alone, click for the notes and chords'}
       aria-valuemin={min} aria-valuemax={max} aria-valuenow={drag ?? value} aria-valuetext={drag === null ? text : format(drag)}
       aria-disabled={busy}
       onPointerDown={(e) => {
@@ -245,15 +247,17 @@ export function StepAddLock({ steps, track, length, busy, onEdit }: StepProps) {
   )
 }
 
-export function StepEditor({ steps, track, length, showRec, sampleSlots, projectPath, editable, busy, onEdit }: StepProps & {
+export function StepEditor({ steps, track, length, showRec, sampleSlots, projectPath, editable, busy, open, onOpen, onEdit }: StepProps & {
   sampleSlots: SampleSlots
   /** Where the slots' samples are played from in the slot picker */
   projectPath: string
   editable: boolean
+  /** Which of the trig's windows is open: the step menu opens them too */
+  open: StepWindow | null
+  onOpen: (window: StepWindow | null) => void
 }) {
-  const [slotPicker, setSlotPicker] = useState(false)
   /** The note the notes window opens on, by position */
-  const [notesFrom, setNotesFrom] = useState<number | null>(null)
+  const [notesFrom, setNotesFrom] = useState(0)
   const targets = editTargets(steps, length)
   const groups = stepDetailGroups(steps, track, { showRec, length })
   const recs = recTargets(steps, length)
@@ -313,7 +317,7 @@ export function StepEditor({ steps, track, length, showRec, sampleSlots, project
         <DragValue
           label={item.label} text={item.text} value={start} min={spec.min} max={spec.max}
           format={(v) => formatSpecValue(v, spec)} busy={busy} onCommit={(v) => write(clampToSpec(v, spec))}
-          onOpen={midi && NOTE_POSITIONS.includes(position) ? () => setNotesFrom(position) : undefined}
+          onOpen={midi && NOTE_POSITIONS.includes(position) ? () => { setNotesFrom(position); onOpen('notes') } : undefined}
         />
       )
     }
@@ -330,31 +334,34 @@ export function StepEditor({ steps, track, length, showRec, sampleSlots, project
     )
   }
 
-  const choice = (label: string, icon: string, values: string[], options: Option[], onPick: (v: string) => void,
-    more?: { onOpen?: () => void; columns?: number }) => (
+  const choice = (label: string, opens: StepWindow, values: string[], options: Option[]) => (
     <Item key={keyOf(label)} label={label}>
       <ListValue
-        label={label} icon={icon} subtitle={subtitle} values={values} options={options} editable={editable} disabled={busy}
-        onPick={onPick} {...more}
+        label={label} subtitle={subtitle} values={values} options={options} editable={editable} disabled={busy}
+        onPick={() => {}} onOpen={() => onOpen(opens)}
       />
     </Item>
   )
+  const conditions = targets.map((s) => String(conditionCode(s.trig_condition)))
+  const counts = targets.map((s) => String(s.trig_repeats + 1))
   const locked = targets.map((s) => s.sample_slot)
   const sameLock = locked.every((v) => v === locked[0]) ? locked[0] : undefined
 
   const trigControls = targets.length > 0 && [
-    choice('Condition', 'fa-code-branch', targets.map((s) => String(conditionCode(s.trig_condition))), CONDITION_OPTIONS,
-      (v) => onEdit({ kind: 'condition', ...on, condition: Number(v) })),
-    // 8 counts: two even lines
-    choice('Trig count', 'fa-repeat', targets.map((s) => String(s.trig_repeats + 1)), COUNT_OPTIONS,
-      (v) => onEdit({ kind: 'trig_count', ...on, count: Number(v) }), { columns: 4 }),
-    choice('Micro-timing', 'fa-stopwatch', targets.map((s) => String(microOffset(s.micro_timing))), MICRO_OPTIONS,
-      (v) => onEdit({ kind: 'micro_timing', ...on, offset: Number(v) })),
-    slots && choice('Sample lock', 'fa-list',
+    choice('Condition', 'condition', conditions, CONDITION_OPTIONS),
+    choice('Trig count', 'count', counts, COUNT_OPTIONS),
+    choice('Micro-timing', 'micro', targets.map((s) => String(microOffset(s.micro_timing))), MICRO_OPTIONS),
+    slots && choice('Sample lock', 'slot',
       targets.map((s) => (s.sample_slot === null ? DEFAULT_SLOT : String(s.sample_slot))),
-      slots.map((o) => ({ value: o.value === null ? DEFAULT_SLOT : String(o.value), label: o.label })),
-      () => {}, { onOpen: () => setSlotPicker(true) }),
+      slots.map((o) => ({ value: o.value === null ? DEFAULT_SLOT : String(o.value), label: o.label }))),
   ]
+  const shown = editable && targets.length > 0 ? open : null
+  const close = () => {
+    onOpen(null)
+    setNotesFrom(0)
+  }
+  /** The value a picker lights: none when the steps differ */
+  const heldBy = (values: string[]) => (values.every((v) => v === values[0]) ? values[0] : null)
 
   if (!groups.length) {
     const one = steps.filter((s) => s.step < length).length === 1
@@ -377,15 +384,34 @@ export function StepEditor({ steps, track, length, showRec, sampleSlots, project
           </div>
         </div>
       ))}
-      {notesFrom !== null && targets.length > 0 && (
+      {shown === 'condition' && (
+        <PickerModal
+          title="Condition" icon="fa-code-branch" subtitle={subtitle} options={CONDITION_OPTIONS} value={heldBy(conditions)} clear="0"
+          onPick={(v) => onEdit({ kind: 'condition', ...on, condition: Number(v) })} onClose={close}
+        />
+      )}
+      {shown === 'count' && (
+        // 8 counts: two even lines
+        <PickerModal
+          title="Trig count" icon="fa-repeat" subtitle={subtitle} options={COUNT_OPTIONS} value={heldBy(counts)} clear="1" columns={4}
+          onPick={(v) => onEdit({ kind: 'trig_count', ...on, count: Number(v) })} onClose={close}
+        />
+      )}
+      {shown === 'micro' && (
+        <MicroTimingModal
+          steps={targets} length={length} subtitle={subtitle}
+          onApply={(offset) => onEdit({ kind: 'micro_timing', ...on, offset })} onClose={close}
+        />
+      )}
+      {shown === 'notes' && midi && (
         <NotesModal
           steps={targets} track={track} focus={notesFrom}
-          onApply={(locks) => onEdit({ kind: 'notes', ...on, locks })} onClose={() => setNotesFrom(null)}
+          onApply={(locks) => onEdit({ kind: 'notes', ...on, locks })} onClose={close}
         />
       )}
       {/* The Parts editor's slot picker, so a sample is heard before it is locked; in the
           page's body, clear of the panel's clipping */}
-      {slotPicker && slots && targets.length > 0 && createPortal(
+      {shown === 'slot' && slots && createPortal(
         <SlotPickerModal
           pool={track.machine_type === 'Static' ? 'Static' : 'Flex'}
           slots={track.machine_type === 'Static' ? sampleSlots.static_slots : sampleSlots.flex_slots}
@@ -394,7 +420,7 @@ export function StepEditor({ steps, track, length, showRec, sampleSlots, project
           onPick={(id) => onEdit({ kind: 'sample_lock', ...on, slot: id + 1 })}
           // Already TRK DEFAULT on every step: no change, nothing written
           onDefault={() => { if (sameLock !== null) onEdit({ kind: 'sample_lock', ...on, slot: null }) }}
-          onClose={() => setSlotPicker(false)}
+          onClose={close}
         />,
         document.body,
       )}

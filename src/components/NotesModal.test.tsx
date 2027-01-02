@@ -294,6 +294,161 @@ describe('NotesModal', () => {
     expect(onApply).toHaveBeenCalledExactlyOnceWith([[0, 62]])
   })
 
+  describe('Clear', () => {
+    const clear = () => screen.getByRole('button', { name: 'Clear' })
+
+    it('takes every note off the trig, for Apply to write', async () => {
+      const { onApply, onClose, user } = setup()
+      expect([...document.querySelectorAll('.modal-footer button')].map((b) => b.innerHTML)).toEqual(['Cancel', 'Clear', 'Apply'])
+      await user.click(clear())
+      expect(read()).toEqual(['off C3default', 'off off', 'off off', 'off off'])
+      expect(clear()).toBeDisabled()
+      expect(onApply).not.toHaveBeenCalled()
+      expect(onClose).not.toHaveBeenCalled()
+      // The slider keeps the keyboard
+      expect(slider('NOTE')).toHaveFocus()
+      await user.keyboard('{Enter}')
+      expect(onApply).toHaveBeenCalledExactlyOnceWith([[0, null], [3, null], [4, null]])
+    })
+
+    it("gives the track's own extra notes back", async () => {
+      const { user } = setup([trig(0, { note: 60, not2: 64, not3: 71 })], part({ 3: 67 }))
+      await user.click(clear())
+      expect(read()).toEqual(['off C3default', 'on D#3+3default', 'off off', 'off off'])
+    })
+
+    it('waits when the trig holds no note of its own', () => {
+      setup([trig(0)], part({ 3: 67 }))
+      expect(clear()).toBeDisabled()
+    })
+
+    it('over several steps, takes the notes of each', async () => {
+      const { onApply, user } = setup([trig(0, { note: 60 }), trig(2, { not2: 68 })])
+      await user.click(clear())
+      await user.click(apply())
+      expect(onApply).toHaveBeenCalledExactlyOnceWith([[0, null], [3, null]])
+    })
+
+    it('an unlinked note it took off does not come back when NOTE moves', async () => {
+      const { user } = setup()
+      await user.click(link('NOT2'))
+      await user.click(clear())
+      slide('NOTE', 62)
+      expect(read()).toEqual(['on D4', 'off off', 'off off', 'off off'])
+    })
+
+    it("an unlinked note of the track's own keeps the pitch it has there", async () => {
+      const { user } = setup([trig(0, { note: 60, not2: 68 })], part({ 3: 67 }))
+      await user.click(link('NOT2'))
+      await user.click(clear())
+      // D#3, 3 above the track's C3
+      slide('NOTE', 50)
+      expect(read()[1]).toBe('on D#3+1')
+    })
+  })
+
+  describe('chords', () => {
+    const chord = (name: string) => within(screen.getByRole('group', { name: 'Chord' })).getByRole('button', { name })
+    const playing = () => within(screen.getByRole('group', { name: 'Chord' })).queryAllByRole('button', { pressed: true }).map((b) => b.textContent)
+
+    it('a click builds one on NOTE: a single edit, the notes it does not use off', async () => {
+      const { onApply, user } = setup([trig(0, { note: 60, not2: 68, not3: 71, not4: 76 })])
+      await user.click(chord('min7'))
+      expect(read()).toEqual(['on C4', 'on D#4+3', 'on G4+7', 'on A#4+10'])
+      expect(lit()).toEqual(['C4', 'D#4', 'G4', 'A#4'])
+      await user.click(chord('5'))
+      expect(read()).toEqual(['on C4', 'on G4+7', 'off off', 'off off'])
+      expect(onApply).not.toHaveBeenCalled()
+      await user.click(apply())
+      expect(onApply).toHaveBeenCalledExactlyOnceWith([[3, 71], [4, null], [5, null]])
+    })
+
+    it('the chord that plays is lit, set with the sliders too; a click on it leaves NOTE alone', async () => {
+      const { user } = setup()
+      expect(playing()).toEqual(['maj'])
+      slide('NOT4', 71)
+      expect(playing()).toEqual(['maj7'])
+      slide('NOT4', 69)
+      expect(playing()).toEqual([])
+      await user.click(chord('sus4'))
+      expect(playing()).toEqual(['sus4'])
+      // It follows NOTE, and stays the same chord
+      slide('NOTE', 62)
+      expect(playing()).toEqual(['sus4'])
+      await user.click(chord('sus4'))
+      expect(read()).toEqual(['on D4', 'off off', 'off off', 'off off'])
+      expect(playing()).toEqual([])
+    })
+
+    it("a chord switches NOTE on, at the track's own note", async () => {
+      const { onApply, user } = setup([trig(0)])
+      await user.click(chord('min7'))
+      expect(read()).toEqual(['on C3', 'on D#3+3', 'on G3+7', 'on A#3+10'])
+      // Taken off again, the chord leaves NOTE as it is
+      await user.click(chord('min7'))
+      expect(read()).toEqual(['on C3', 'off off', 'off off', 'off off'])
+      await user.click(chord('5'))
+      await user.click(apply())
+      expect(onApply).toHaveBeenCalledExactlyOnceWith([[0, 48], [3, 71]])
+    })
+
+    it('over several steps a chord switches NOTE on when they all play the same one', async () => {
+      // One holds the track's own note as a lock, the other plays it by default
+      const { onApply, user } = setup([trig(0, { note: 48 }), trig(2)])
+      await user.click(chord('5'))
+      expect(read()[0]).toBe('on C3')
+      await user.click(apply())
+      expect(onApply).toHaveBeenCalledExactlyOnceWith([[0, 48], [3, 71]])
+    })
+
+    it('a chord under NOTE is none of the list: NOTE is not its root', () => {
+      setup([trig(0, { note: 67, not2: 61, not3: 57 })])
+      expect(playing()).toEqual([])
+    })
+
+    it('steps with different notes each get the chord on their own', async () => {
+      const { onApply, user } = setup([trig(0, { note: 60 }), trig(2, { note: 65, not2: 68 })])
+      await user.click(chord('min'))
+      expect(read()).toEqual(['on mixed', 'on +3', 'on +7', 'off off'])
+      await user.click(apply())
+      expect(onApply).toHaveBeenCalledExactlyOnceWith([[3, 67], [4, 71]])
+    })
+
+    it('a chord that goes past G9 from one of the steps waits for a lower NOTE', () => {
+      setup([trig(0, { note: 60 }), trig(2, { note: 117 })])
+      expect(chord('min7')).toBeEnabled()
+      expect(chord('maj7')).toBeDisabled()
+      expect(chord('maj7').title).toBe('NOTE is too high for this chord')
+      slide('NOTE', 116)
+      expect(chord('maj7')).toBeEnabled()
+      expect(chord('maj7').title).toBe('G#8 C9 D#9 G9')
+    })
+
+    it("silences the track's own extra notes it does not use", async () => {
+      const { onApply, user } = setup([trig(0, { note: 60 })], part({ 5: 76 }))
+      await user.click(chord('maj'))
+      expect(read()).toEqual(['on C4', 'on E4+4', 'on G4+7', 'off off'])
+      await user.click(apply())
+      expect(onApply).toHaveBeenCalledExactlyOnceWith([[3, 68], [4, 71], [5, 64]])
+    })
+
+    it('an unlinked note keeps the pitch the chord gave it', async () => {
+      const { user } = setup()
+      await user.click(link('NOT3'))
+      await user.click(chord('dim'))
+      slide('NOTE', 62)
+      expect(read()).toEqual(['on D4', 'on F4+3', 'on F#4+4', 'off off'])
+    })
+
+    it('a click on a chord leaves the keyboard to the slider', async () => {
+      const { onApply, user } = setup()
+      await user.click(chord('min'))
+      expect(slider('NOTE')).toHaveFocus()
+      await user.keyboard('{Enter}')
+      expect(onApply).toHaveBeenCalledExactlyOnceWith([[3, 67]])
+    })
+  })
+
   it('steps that differ read mixed, and only the notes touched are written on all', async () => {
     const steps = [trig(0, { note: 60, not2: 68 }), trig(1, { note: 64, not2: 68 }), trig(2, { not2: 68, not3: 71 })]
     const { onApply, user } = setup(steps)

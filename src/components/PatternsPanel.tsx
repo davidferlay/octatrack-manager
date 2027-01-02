@@ -1,12 +1,13 @@
-import { Fragment, useCallback, useState, useEffect, useMemo, type ReactNode, type TransitionStartFunction } from "react";
+import { Fragment, useCallback, useState, useEffect, useMemo, useRef, type ReactNode, type TransitionStartFunction } from "react";
 import type { Bank, ProjectMetadata, TrigStep } from "../context/ProjectsContext";
 import { BankSelector, ALL_BANKS, formatBankName } from "./BankSelector";
 import { TrackSelector, ALL_AUDIO_TRACKS, ALL_MIDI_TRACKS } from "./TrackSelector";
 import { PatternSelector, ALL_PATTERNS } from "./PatternSelector";
 import { TrackBadge } from "./TrackBadge";
 import { PatternSettingsBlock, TrackSettings } from "./PatternSettingsBlock";
+import { chordName } from "../utils/chords";
 import { REC_SOURCES, detailsHeader, getStepNotes, recDetailItems } from "../utils/stepDetails";
-import { RecSources, StepAddLock, StepEditor } from "./StepEditor";
+import { RecSources, StepAddLock, StepEditor, type StepWindow } from "./StepEditor";
 import { isPatternEmpty, type PatternEdit } from "../utils/patternSettings";
 import { BRUSH_INDICATOR, MAIN_BRUSHES, SOURCE_NAMES, brushNote, type Brush } from "../utils/trigBrushes";
 import { hoverStep, useTrigBrush, type BrushGrid } from "../hooks/useTrigBrush";
@@ -249,13 +250,16 @@ export function PatternsPanel({
   };
   // The card whose step was clicked last: where the copy, paste and clear keys act
   const [lastPlace, setLastPlace] = useState<Place | null>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number; place: Place } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; onStep: boolean; place: Place } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
+  /** The open window of the selected trigs' values, and the card it acts on */
+  const [stepWindow, setStepWindow] = useState<{ cardKey: string; open: StepWindow } | null>(null);
 
   // Steps a brush write is still landing on: their cells show the old trigs until the
   // write's bank reload, so they take no click meanwhile; other steps do
   const [writingSteps, setWritingSteps] = useState<ReadonlySet<string>>(new Set());
   const stepKey = (g: Place, step: number) => `${g.bank}:${g.pattern}:${g.track}:${step}`;
+  const cardOf = ({ bank, pattern, track }: Place) => `${bank}-${pattern}-${track}`;
   const onBrushEdit = useCallback((grid: Place, edit: PatternEdit) => {
     const keys = 'steps' in edit && Array.isArray(edit.steps) ? edit.steps.map((s) => stepKey(grid, typeof s === 'number' ? s : s.step)) : [];
     const mark = (on: boolean) => setWritingSteps((prev) => {
@@ -339,13 +343,22 @@ export function PatternsPanel({
       : edit.kind === 'clear_track' ? own : pattern.tracks.flatMap((t) => t.steps)));
     void onBrushEdit(place, edit);
   };
-  // Right-click on a step outside the selection selects it first, as file managers do
+  /** Text was selected when the mouse was pressed: macOS selects the word under a right-click before it tells of the click */
+  const textMarked = useRef(false);
+  // A right-click on a card: on a step, the menu of the selected steps (it selects the step first
+  // when it is not one of them, as file managers do); elsewhere, that of the track and the pattern
   const openMenu = (e: React.MouseEvent, place: Place) => {
+    const target = e.target as Element;
+    // React hands the card the clicks of the windows opened from it too
+    if (!e.currentTarget.contains(target)) return;
+    const at = target.closest('[data-step]')?.getAttribute('data-step');
+    // A field and selected text have the system's own menu
+    if (at == null && (target.closest('input, textarea') || textMarked.current)) return;
     e.preventDefault();
-    const at = (e.target as Element).closest('[data-step]')?.getAttribute('data-step');
+    if (!textMarked.current) window.getSelection()?.removeAllRanges();
     if (at != null && !selectedSteps.includes(Number(at))) setSelection(singleSelection(Number(at)));
     setLastPlace(place);
-    setMenu({ x: e.clientX, y: e.clientY, place });
+    setMenu({ x: e.clientX, y: e.clientY, onStep: at != null, place });
   };
 
   // Ctrl+C, Ctrl+V and Delete on the selected steps. On every render: it reads most of the view
@@ -680,28 +693,32 @@ export function PatternsPanel({
                           return null;
                         }
 
+                        const place = { bank: bankIndex, pattern: patternIndex, track: trackIndex };
+                        const cardKey = cardOf(place);
                         return (
-                      <div key={`pattern-${patternIndex}-track-${trackIndex}`} className="pattern-card">
+                      <div key={`pattern-${patternIndex}-track-${trackIndex}`} className="pattern-card"
+                        onMouseDownCapture={() => { textMarked.current = !!window.getSelection()?.toString(); }}
+                        onContextMenu={(e) => openMenu(e, place)}
+                      >
                   <div className="pattern-header">
                     <span className="pattern-name">{pattern.name}</span>
                     <TrackBadge trackId={trackData.track_id} />
-                    <button
-                      type="button" className="pattern-menu-button" title="Copy, paste and clear" aria-haspopup="menu"
-                      aria-label={`Copy, paste and clear ${trackName(trackIndex)} of ${pattern.name}`}
-                      onClick={(e) => {
-                        const { left, bottom } = e.currentTarget.getBoundingClientRect();
-                        const place = { bank: bankIndex, pattern: patternIndex, track: trackIndex };
-                        setLastPlace(place);
-                        setMenu({ x: left, y: bottom + 4, place });
-                      }}
-                    >
-                      <i className="fas fa-ellipsis-v" />
-                    </button>
                     {/* The track's own settings; the pattern-wide ones are in the block above the cards */}
                     <TrackSettings
                       pattern={pattern} track={trackIndex} isEditMode={isEditMode}
                       onEdit={(edit) => { void editPattern(bankIndex, patternIndex, edit); }}
                     />
+                    <button
+                      type="button" className="pattern-menu-button" title={"Copy, paste and clear the track or the pattern\nA right-click on the card does the same"} aria-haspopup="menu"
+                      aria-label={`Copy, paste and clear ${trackName(trackIndex)} or ${pattern.name}`}
+                      onClick={(e) => {
+                        const { left, bottom } = e.currentTarget.getBoundingClientRect();
+                        setLastPlace(place);
+                        setMenu({ x: left, y: bottom + 4, onStep: false, place });
+                      }}
+                    >
+                      <i className="fas fa-ellipsis-v" />
+                    </button>
                   </div>
                   {/* Pattern Grid Visualization */}
                   <div className="pattern-grid-section">
@@ -714,40 +731,12 @@ export function PatternsPanel({
                           return names[note % 12] + octave;
                         };
 
-                        // Helper to detect chord type
+                        /** The chord the notes make on the lowest; two notes read as notes, a power chord apart */
                         const detectChord = (notes: number[]) => {
-                          if (notes.length < 2) return null;
-
-                            // Sort notes and get intervals from root
-                            const sortedNotes = [...notes].sort((a, b) => a - b);
-                            const intervals = sortedNotes.slice(1).map(n => n - sortedNotes[0]);
-
-                            // Common chord patterns (intervals in semitones from root)
-                            const chordPatterns: { [key: string]: number[][] } = {
-                              'maj': [[4, 7], [4, 7, 11], [4, 7, 12]],           // Major, maj7, maj octave
-                              'min': [[3, 7], [3, 7, 10], [3, 7, 12]],           // Minor, min7, min octave
-                              'dim': [[3, 6], [3, 6, 9]],                         // Diminished, dim7
-                              'aug': [[4, 8]],                                     // Augmented
-                              'sus2': [[2, 7]],                                    // Suspended 2
-                              'sus4': [[5, 7]],                                    // Suspended 4
-                              '7': [[4, 7, 10]],                                   // Dominant 7
-                              'maj7': [[4, 7, 11]],                                // Major 7
-                              'min7': [[3, 7, 10]],                                // Minor 7
-                              '5': [[7], [7, 12]],                                 // Power chord
-                            };
-
-                            // Check each pattern
-                            for (const [chordName, patterns] of Object.entries(chordPatterns)) {
-                              for (const pattern of patterns) {
-                                if (intervals.length === pattern.length &&
-                                    intervals.every((iv, idx) => iv === pattern[idx])) {
-                                  return `${noteName(sortedNotes[0])}${chordName}`;
-                                }
-                              }
-                            }
-
-                            return null; // Unknown chord
-                          };
+                          const [lowest, ...others] = [...notes].sort((a, b) => a - b);
+                          const name = chordName(others.map((n) => n - lowest));
+                          return name && (others.length > 1 || name === '5') ? `${noteName(lowest)}${name}` : null;
+                        };
 
                         // Track which indicators are actually used in this pattern
                         const usedIndicators = new Set<string>();
@@ -756,7 +745,6 @@ export function PatternsPanel({
 
                         // Effective indicator visibility for this pattern card:
                         // hidden globally (filter chips) or via this card's legend.
-                        const cardKey = `${bankIndex}-${patternIndex}-${trackIndex}`;
                         const cardHidden = cardHiddenIndicators[cardKey] ?? [];
                         const show = (key: string) => !hiddenIndicators.includes(key) && !cardHidden.includes(key);
 
@@ -809,7 +797,7 @@ export function PatternsPanel({
                             {showTrackGrid && (
                             <>
                             {/* Grid */}
-                            <div className={`pattern-grid track-grid${recRows ? ' with-rec' : ''}`} {...stepHover} onContextMenu={(e) => openMenu(e, brushGrid('track'))}>
+                            <div className={`pattern-grid track-grid${recRows ? ' with-rec' : ''}`} {...stepHover}>
                               {steps.flatMap((step, i) => {
                                 const hasTrig = step.trigger || step.trigless || step.oneshot || step.plock;
                                 const trigTypes = [];
@@ -821,7 +809,7 @@ export function PatternsPanel({
                                 if (step.slide) trigTypes.push('slide');
 
                           const allNotes = getStepNotes(step, trackData);
-                          const chordName = detectChord(allNotes);
+                          const chord = detectChord(allNotes);
 
                           // Build comprehensive tooltip
                           const tooltipParts = [`Step ${step.step + 1}`];
@@ -831,7 +819,7 @@ export function PatternsPanel({
                           if (step.micro_timing) tooltipParts.push(`Timing: ${step.micro_timing}`);
                           if (allNotes.length > 0) {
                             const notesStr = allNotes.map(noteName).join(', ');
-                            tooltipParts.push(chordName ? `Chord: ${chordName} (${notesStr})` : `Notes: ${notesStr}`);
+                            tooltipParts.push(chord ? `Chord: ${chord} (${notesStr})` : `Notes: ${notesStr}`);
                           }
                           if (step.velocity !== null) tooltipParts.push(`${trackData.track_type === "MIDI" ? "Velocity" : "Volume"}: ${step.velocity}`);
                           if (step.plock_count > 0) tooltipParts.push(`P-Locks: ${step.plock_count}`);
@@ -880,7 +868,7 @@ export function PatternsPanel({
                                   {show('note') && allNotes.length > 0 && (hasTrig || trackData.track_type !== "MIDI") && (
                                     <div className="note-indicator-wrapper">
                                       {allNotes.map((note, idx) => (
-                                        <span key={idx} className={`indicator-note ${chordName ? 'indicator-chord' : ''}`}>
+                                        <span key={idx} className={`indicator-note ${chord ? 'indicator-chord' : ''}`}>
                                           {noteName(note)}
                                         </span>
                                       ))}
@@ -951,7 +939,10 @@ export function PatternsPanel({
                             <button onClick={clearSelection} className="close-button">×</button>
                           </div>
                           <div className="parameter-panel-content">
-                            <StepEditor {...stepProps} sampleSlots={metadata.sample_slots} projectPath={projectPath} editable={isEditMode} />
+                            <StepEditor
+                              {...stepProps} sampleSlots={metadata.sample_slots} projectPath={projectPath} editable={isEditMode}
+                              open={stepWindow?.cardKey === cardKey ? stepWindow.open : null} onOpen={(open) => setStepWindow(open && { cardKey, open })}
+                            />
                           </div>
                         </div>
                         );
@@ -962,7 +953,7 @@ export function PatternsPanel({
                       {/* Rec view: recorder trigs on their own grid, as on the hardware */}
                       {trigView === 'rec' && showRecGrid && (
                         <>
-                          <div className="pattern-grid rec-grid" {...stepHover} onContextMenu={(e) => openMenu(e, brushGrid('rec'))}>
+                          <div className="pattern-grid rec-grid" {...stepHover}>
                             {steps.map((step) => recCell(step))}
                           </div>
                           {INDICATOR_DEFS.some((def) => usedIndicators.has(def.key) && REC_INDICATOR_KEYS.includes(def.key)) && (
@@ -1058,7 +1049,11 @@ export function PatternsPanel({
           onCopy={(level) => copyAt(menu.place, level)}
           onPaste={() => pasteAt(menu.place)}
           onClear={(edit) => clearAt(menu.place, edit)}
-          onShift={(right) => void onBrushEdit(menu.place, { kind: 'shift', track: menu.place.track, right })}
+          onOpen={(open) => {
+            // In the Rec view the trig is out of sight, and the details that hold its windows
+            showKinds({ main: true, rec: false });
+            setStepWindow({ cardKey: cardOf(menu.place), open });
+          }}
           onClose={closeMenu}
         />
       )}

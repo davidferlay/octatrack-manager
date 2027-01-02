@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { TrackInfo, TrigStep } from '../context/ProjectsContext'
 import { useEscapeClose } from '../hooks/useEscapeClose'
+import { CHORDS, chordName } from '../utils/chords'
 import { noteName } from '../utils/partFieldSpecs'
 import { NO_NOTE, lockByte } from '../utils/stepDetails'
 import { KeyboardSwitch, NotesKeyboard, along, keptKeyboard } from './NotesKeyboard'
@@ -103,6 +104,31 @@ export function NotesModal({ steps, track, focus, onApply, onClose }: {
     const [above, below] = CHORD[r.position] ?? [0, 0]
     const fresh = r === root || r.part !== NO_NOTE ? r.part : NO_NOTE + (root.byte + 12 > 127 ? below : above)
     setByte(r, kept.current[r.position] ?? fresh)
+  }
+  /** NOTE as it plays on each step, a chord's root */
+  const roots = root.mixed ? steps.map((s) => lockByte(s, 0, true) ?? root.part) : [root.byte]
+  const highest = Math.max(...roots)
+  /** The chord the notes make on NOTE, if it is one of the list */
+  const playing = extras.some((x) => x.mixed) ? null
+    : chordName(extras.filter((x) => x.on).map((x) => x.byte - NO_NOTE).sort((a, b) => a - b))
+  /** Sets the extra notes, those the chord does not use off, and switches NOTE on, unless the steps play different ones */
+  const setChord = (intervals: number[]) => {
+    const next = { ...draft }
+    if (intervals.length && roots.every((n) => n === roots[0])) next[root.position] = roots[0]
+    const keep = { ...pitches }
+    extras.forEach((x, i) => {
+      const byte = NO_NOTE + (intervals[i] ?? 0)
+      next[x.position] = lockOf(x, byte)
+      if (x.position in keep) keep[x.position] = pitchOf(byte)
+    })
+    setPitches(keep)
+    setDraft(next)
+  }
+  /** Takes the four locks away: the track's own notes play */
+  const clear = () => {
+    setDraft(Object.fromEntries(rows.map((r) => [r.position, null])))
+    setPitches(Object.fromEntries(extras.filter((x) => x.position in pitches)
+      .map((x) => [x.position, x.part === NO_NOTE ? null : root.part + x.part - NO_NOTE])))
   }
   const apply = () => {
     if (!changes.length) return
@@ -206,10 +232,36 @@ export function NotesModal({ steps, track, focus, onApply, onClose }: {
               </div>
             )
           })}
+          {/* The slider that has the focus keeps it */}
+          <div className="notes-chords" role="group" aria-label="Chord" onMouseDown={(e) => e.preventDefault()}>
+            <span className="notes-chords-label" aria-hidden="true">CHORD</span>
+            {CHORDS.map((group) => (
+              <span key={group[0].name} className="notes-chord-group">
+                {group.map(({ name, intervals }) => {
+                  const fits = highest + Math.max(...intervals) <= 127
+                  const held = name === playing
+                  return (
+                    <button
+                      key={name} type="button" className="notes-chord" aria-pressed={held} disabled={!fits && !held}
+                      title={held ? 'Click to leave NOTE alone' : !fits ? 'NOTE is too high for this chord'
+                        : root.mixed ? `NOTE ${intervals.map((n) => `+${n}`).join(' ')}` : [0, ...intervals].map((n) => noteName(root.byte + n)).join(' ')}
+                      onClick={() => setChord(held ? [] : intervals)}
+                    >{name}</button>
+                  )
+                })}
+              </span>
+            ))}
+          </div>
         </div>
         <div className="modal-footer">
           <div className="modal-buttons-row">
             <button type="button" className="modal-button" onClick={onClose}>Cancel</button>
+            <button
+              type="button" className="modal-button modal-clear" title="Back to the track's own notes"
+              disabled={rows.every((r) => !r.mixed && r.byDefault)}
+              // The slider that has the focus keeps it
+              onMouseDown={(e) => e.preventDefault()} onClick={clear}
+            >Clear</button>
             <button type="button" className="modal-button notes-apply" disabled={!changes.length} onClick={apply}>Apply</button>
           </div>
         </div>

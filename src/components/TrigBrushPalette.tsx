@@ -21,19 +21,19 @@ const GROUPS: [Brush, string, string][][] = [
 ]
 
 /**
- * Where the palette floats, as shares (0 to 1) of the room it leaves in the window: it
- * stays inside whatever the window's size
+ * Where the palette was dragged to, as shares (0 to 1) of the room it leaves in the window:
+ * it stays inside whatever the window's size. Until then it has its first place, just above
+ * the grid's last steps (`first-place` in App.css)
  */
 type Place = { x: number; y: number }
-const AT_RIGHT: Place = { x: 1, y: 0.5 }
 const PLACE_KEY = 'otm.patterns.brushPlace'
 
-function keptPlace(): Place {
+function keptPlace(): Place | null {
   try {
     const { x, y } = JSON.parse(localStorage.getItem(PLACE_KEY) ?? 'null')
     if ([x, y].every((v) => typeof v === 'number' && v >= 0 && v <= 1)) return { x, y }
   } catch { /* none kept, or not readable */ }
-  return AT_RIGHT
+  return null
 }
 
 const share = (px: number, room: number) => (room > 0 ? Math.min(1, Math.max(0, px / room)) : 0)
@@ -50,7 +50,7 @@ export function TrigBrushPalette({ brush, onBrush, hiddenIndicators, glyph, pinn
 }) {
   const [place, setPlace] = useState(keptPlace)
   /** During a drag: where the pointer holds the palette, and the last place it took */
-  const held = useRef<{ dx: number; dy: number; place: Place } | null>(null)
+  const held = useRef<{ dx: number; dy: number; place: Place | null } | null>(null)
   const grab = (e: PointerEvent<HTMLElement>) => {
     if (e.button !== 0) return
     const box = e.currentTarget.parentElement!.getBoundingClientRect()
@@ -70,7 +70,7 @@ export function TrigBrushPalette({ brush, onBrush, hiddenIndicators, glyph, pinn
     setPlace(held.current.place)
   }
   const drop = () => {
-    if (held.current) localStorage.setItem(PLACE_KEY, JSON.stringify(held.current.place))
+    if (held.current?.place) localStorage.setItem(PLACE_KEY, JSON.stringify(held.current.place))
     held.current = null
   }
   const brushButton = ([b, label, help]: [Brush, string, string]) => {
@@ -96,15 +96,15 @@ export function TrigBrushPalette({ brush, onBrush, hiddenIndicators, glyph, pinn
   return (
     <div className="trig-brush-area">
       <div
-        className="trig-brush-palette"
+        className={`trig-brush-palette${place ? '' : ' first-place'}`}
         role="toolbar"
         aria-label="Trig brushes"
         aria-orientation="vertical"
-        style={{
+        style={place ? {
           left: `${place.x * 100}%`,
           top: `${place.y * 100}%`,
           transform: `translate(${place.x * -100}%, ${place.y * -100}%)`,
-        }}
+        } : undefined}
       >
         <div
           className="trig-brush-handle"

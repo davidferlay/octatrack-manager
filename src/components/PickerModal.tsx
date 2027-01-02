@@ -22,6 +22,8 @@ interface PickerProps<T> {
   /** The value held, lit in the list: none when the steps differ */
   value: T | null
   onPick: (value: T) => void
+  /** The value Clear goes back to: with one, the window has that button */
+  clear?: T
   /** Cards a line, where the list reads better so; otherwise as many as its largest group holds, up to 6 */
   columns?: number
   /** The four Parts, in the cross the device draws: 1 on top, 4 and 2 in the middle, 3 below */
@@ -39,7 +41,7 @@ const SEARCH_FROM = 24
  * name, the held one lit. A click picks and closes; the held value is no change, so it writes
  * nothing. Drawn in the page's body, clear of the clipping and the titles around its button.
  */
-export function PickerModal<T>({ title, icon, subtitle, options, value, onPick, columns, cross, onClose }: PickerProps<T> & { onClose: () => void }) {
+export function PickerModal<T>({ title, icon, subtitle, options, value, onPick, clear, columns, cross, onClose }: PickerProps<T> & { onClose: () => void }) {
   const [search, setSearch] = useState('')
   useEscapeClose(onClose)
   const needle = search.trim().toLowerCase()
@@ -90,6 +92,17 @@ export function PickerModal<T>({ title, icon, subtitle, options, value, onPick, 
           ))}
           {!shown.length && <p className="picker-empty">Nothing matches that search</p>}
         </div>
+        {clear !== undefined && (
+          <div className="modal-footer">
+            <div className="modal-buttons-row">
+              <button type="button" className="modal-button" onClick={onClose}>Cancel</button>
+              <button
+                type="button" className="modal-button modal-clear" title={`Back to ${options.find((o) => o.value === clear)?.label}`}
+                disabled={value === clear} onClick={() => pick(clear)}
+              >Clear</button>
+            </div>
+          </div>
+        )}
       </div>
     </div>,
     document.body,

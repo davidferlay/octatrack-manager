@@ -49,11 +49,12 @@ describe('TrigBrushPalette', () => {
     expect(screen.getByRole('button', { name: 'Rec 1-shot' }).querySelector('.glyph-rec_oneshot')).toBeInTheDocument()
   })
 
-  it('a place kept wrong leaves the palette at the right', () => {
+  it('a place kept wrong leaves the palette at its first place', () => {
     for (const kept of ['{', '{"x":1.5,"y":0}', '{"x":0,"y":-0.1}', 'null', '{"x":null,"y":0.5}']) {
       localStorage.setItem('otm.patterns.brushPlace', kept)
       const { unmount } = setup()
-      expect(screen.getByRole('toolbar').style.left, kept).toBe('100%')
+      expect(screen.getByRole('toolbar'), kept).toHaveClass('first-place')
+      expect(screen.getByRole('toolbar').style.left, kept).toBe('')
       unmount()
     }
     localStorage.clear()
@@ -62,6 +63,7 @@ describe('TrigBrushPalette', () => {
   it('a place kept at the very edge is taken back', () => {
     localStorage.setItem('otm.patterns.brushPlace', '{"x":0,"y":1}')
     setup()
+    expect(screen.getByRole('toolbar')).not.toHaveClass('first-place')
     const { left, top } = screen.getByRole('toolbar').style
     expect([left, top]).toEqual(['0%', '100%'])
     localStorage.clear()
@@ -93,7 +95,7 @@ describe('TrigBrushPalette', () => {
 
     /**
      * A 100 x 200 palette in a 1100 x 1200 area that starts 40 px in and 30 px down: 1000 px of
-     * room each way, at the right and halfway down
+     * room each way, its first place at the right and halfway down
      */
     function floating() {
       vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100)
@@ -110,7 +112,7 @@ describe('TrigBrushPalette', () => {
 
     it('follows the pointer from where it was grabbed, and is kept for the next visit', () => {
       const { unmount, handle, at } = floating()
-      expect(at()).toEqual(['100%', '50%'])
+      expect(at()).toEqual(['', ''])
       // Grabbed 10 px in and 5 px down
       fireEvent.pointerDown(handle, { button: 0, clientX: 1050, clientY: 535 })
       fireEvent.pointerMove(handle, { clientX: 300, clientY: 135 })
@@ -148,7 +150,15 @@ describe('TrigBrushPalette', () => {
       fireEvent.pointerDown(handle, { button: 2, clientX: 1000, clientY: 500 })
       fireEvent.pointerMove(handle, { clientX: 100, clientY: 100 })
       fireEvent.lostPointerCapture(handle)
-      expect(at()).toEqual(['100%', '50%'])
+      expect(at()).toEqual(['', ''])
+      expect(localStorage.getItem(PLACE)).toBeNull()
+    })
+
+    it('a click on the handle that moves nothing leaves it at its first place', () => {
+      const { handle, at } = floating()
+      fireEvent.pointerDown(handle, { button: 0, clientX: 1050, clientY: 535 })
+      fireEvent.lostPointerCapture(handle)
+      expect(at()).toEqual(['', ''])
       expect(localStorage.getItem(PLACE)).toBeNull()
     })
   })

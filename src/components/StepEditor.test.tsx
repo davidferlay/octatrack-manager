@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { StepAddLock, StepEditor } from './StepEditor'
+import { useState } from 'react'
+import { StepAddLock, StepEditor, type StepWindow } from './StepEditor'
 import { audioLocks, midiLocks, midiTrack, step, track } from '../utils/stepFixtures'
 import type { SampleSlots, TrackInfo, TrigStep } from '../context/ProjectsContext'
 
@@ -23,13 +24,19 @@ const sampleSlots = {
   flex_slots: [slot(1, '../AUDIO/kick.wav'), slot(2, null)], static_slots: [slot(1, '../AUDIO/pad.wav')],
 } as unknown as SampleSlots
 
-interface Opts { on?: TrackInfo; edit?: boolean; busy?: boolean; showRec?: boolean; length?: number }
+interface Opts { on?: TrackInfo; edit?: boolean; busy?: boolean; showRec?: boolean; length?: number; opened?: StepWindow }
 
-function setup(steps: TrigStep[], { on = track(), edit = true, busy = false, showRec = false, length = 16 }: Opts = {}) {
+/** Holds which window is open, as the Patterns tab does for its menu */
+function Panel({ opened, ...props }: Omit<Parameters<typeof StepEditor>[0], 'open' | 'onOpen'> & { opened?: StepWindow }) {
+  const [open, setOpen] = useState<StepWindow | null>(opened ?? null)
+  return <StepEditor {...props} open={open} onOpen={setOpen} />
+}
+
+function setup(steps: TrigStep[], { on = track(), edit = true, busy = false, showRec = false, length = 16, opened }: Opts = {}) {
   const onEdit = vi.fn()
   const ui = (busy: boolean, steps_ = steps) => (
-    <StepEditor steps={steps_} track={on} length={length} showRec={showRec} sampleSlots={sampleSlots} projectPath="/set/project"
-      editable={edit} busy={busy} onEdit={onEdit} />
+    <Panel steps={steps_} track={on} length={length} showRec={showRec} sampleSlots={sampleSlots} projectPath="/set/project"
+      editable={edit} busy={busy} onEdit={onEdit} opened={opened} />
   )
   const view = render(ui(busy))
   return { onEdit, view, user: userEvent.setup(), rerender: (busy: boolean, steps_?: TrigStep[]) => view.rerender(ui(busy, steps_)) }
@@ -58,7 +65,7 @@ describe('StepEditor: the four trig values', () => {
   it('a trig with none of them reads their defaults, the same in Edit mode', () => {
     const { view } = setup([trig(0)], { edit: false })
     const viewed = read()
-    expect(viewed.TRIG).toEqual(['Trig Type: Trigger', 'Condition: OFF', 'Trig count: 1x', 'Micro-timing: 0', 'Sample lock: TRK DEFAULT'])
+    expect(viewed.TRIG).toEqual(['Trig Type: Trigger', 'Condition: OFF', 'Trig count: 1x', 'Micro-timing: ON GRID', 'Sample lock: TRK DEFAULT'])
     view.unmount()
     setup([trig(0)])
     expect(read()).toEqual(viewed)
@@ -73,9 +80,46 @@ describe('StepEditor: the four trig values', () => {
     expect(onEdit).toHaveBeenLastCalledWith({ kind: 'condition', ...on, condition: 1 })
     await pick(user, 'Trig count', '3x')
     expect(onEdit).toHaveBeenLastCalledWith({ kind: 'trig_count', ...on, count: 3 })
-    await pick(user, 'Micro-timing', '-23/384')
+    await user.click(button('Micro-timing'))
+    expect(screen.getByRole('dialog', { name: 'Micro-timing' })).toHaveTextContent('Steps 1, 2')
+    fireEvent.change(screen.getByRole('slider', { name: 'Micro-timing' }), { target: { value: '-23' } })
+    await user.click(screen.getByRole('button', { name: 'Apply' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(onEdit).toHaveBeenLastCalledWith({ kind: 'micro_timing', ...on, offset: -23 })
     expect(onEdit).toHaveBeenCalledTimes(3)
+  })
+
+  it.each([['condition', 'Condition'], ['count', 'Trig count'], ['micro', 'Micro-timing'], ['slot', 'slots']] as const)(
+    'asked from outside for %s, it opens that window, and no other', async (opened, name) => {
+      const { user } = setup([trig(0), step(1)], { opened })
+      expect(screen.getAllByRole('dialog').map((d) => d.getAttribute('aria-label'))).toEqual([name])
+      expect(screen.getByRole('dialog')).toHaveTextContent('Step 1')
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^close$/i }))
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+  it('asked from outside for the notes, it opens them on NOTE, whichever was open last', async () => {
+    const { user } = setup([trig(0, { midi_plocks: midiLocks({ midi: { note: 60, not2: 68 } }) })], { on: midiTrack(), opened: 'notes' })
+    expect(within(screen.getByRole('dialog', { name: 'Notes' })).getByRole('slider', { name: 'NOTE' })).toHaveFocus()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it.each([
+    ['Condition', { trig_condition: 'Fill' }, { kind: 'condition', condition: 0 }],
+    ['Trig count', { trig_repeats: 2 }, { kind: 'trig_count', count: 1 }],
+  ])('Clear in the %s window takes it off every step, in one edit', async (label, over, edit) => {
+    const { onEdit, user } = setup([trig(0, over), trig(1)])
+    await user.click(button(label))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Clear' }))
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith({ track: 0, steps: [0, 1], ...edit })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it.each(['Condition', 'Trig count'])('Clear in the %s window waits when there is none', async (label) => {
+    const { user } = setup([trig(0)])
+    await user.click(button(label))
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Clear' })).toBeDisabled()
   })
 
   it('the condition picker names the steps and sets probabilities and A:B apart', async () => {
@@ -413,7 +457,7 @@ describe('StepEditor: the notes of a MIDI trig', () => {
 
   it('a value with a window says so on hover, one without does not', () => {
     setup([note(0, { note: 72, not4: 76, vel: 90 })], { on })
-    for (const name of ['NOTE', 'NOT4']) expect(value(name)).toHaveAttribute('title', 'Click to set the notes, or drag up and down')
+    for (const name of ['NOTE', 'NOT4']) expect(value(name)).toHaveAttribute('title', 'Drag to move this note alone, click for the notes and chords')
     expect(value('VEL (Velocity)')).not.toHaveAttribute('title')
   })
 
