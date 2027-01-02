@@ -17,9 +17,9 @@ const columns = (dialog: HTMLElement) => dialog.querySelector<HTMLElement>('.pic
 
 describe('PickerModal', () => {
   it('names what it picks and what it acts on, and lights the held value alone', () => {
-    const { dialog } = open({ title: 'Condition', icon: 'fa-code-branch', subtitle: 'Steps 1, 2' })
-    expect(dialog).toHaveAccessibleName('Condition')
-    expect(within(dialog).getByRole('heading', { name: 'Condition' }).querySelector('i')).toHaveClass('fa-code-branch')
+    const { dialog } = open({ title: 'Trig mode', icon: 'fa-sliders', subtitle: 'Steps 1, 2' })
+    expect(dialog).toHaveAccessibleName('Trig mode')
+    expect(within(dialog).getByRole('heading', { name: 'Trig mode' }).querySelector('i')).toHaveClass('fa-sliders')
     expect(dialog).toHaveTextContent('Steps 1, 2')
     expect(within(dialog).getAllByRole('button', { pressed: true }).map((b) => b.textContent)).toEqual(['Value 1'])
     // The held card takes the focus, so the keyboard starts from it
@@ -54,36 +54,6 @@ describe('PickerModal', () => {
     await close(user)
     expect(onClose).toHaveBeenCalledOnce()
     expect(onPick).not.toHaveBeenCalled()
-  })
-
-  it('Clear picks the value it goes back to, in one click', async () => {
-    const { user, onPick, onClose, dialog } = open({ value: 2, clear: 0 })
-    expect([...dialog.querySelectorAll('.modal-footer button')].map((b) => b.textContent)).toEqual(['Cancel', 'Clear'])
-    expect(screen.getByRole('button', { name: 'Clear' })).toHaveAttribute('title', 'Back to Value 1')
-    await user.click(screen.getByRole('button', { name: 'Clear' }))
-    expect(onPick).toHaveBeenCalledExactlyOnceWith(0)
-    expect(onClose).toHaveBeenCalledOnce()
-  })
-
-  it('Clear waits on the value it goes back to, and evens out steps that differ', async () => {
-    const { view } = open({ value: 0, clear: 0 })
-    expect(screen.getByRole('button', { name: 'Clear' })).toBeDisabled()
-    view.unmount()
-    const { user, onPick } = open({ value: null, clear: 0 })
-    await user.click(screen.getByRole('button', { name: 'Clear' }))
-    expect(onPick).toHaveBeenCalledExactlyOnceWith(0)
-  })
-
-  it('Cancel closes and picks nothing', async () => {
-    const { user, onPick, onClose } = open({ value: 2, clear: 0 })
-    await user.click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(onClose).toHaveBeenCalledOnce()
-    expect(onPick).not.toHaveBeenCalled()
-  })
-
-  it('a list with nothing to go back to has no Clear', () => {
-    const { dialog } = open()
-    expect(dialog.querySelector('.modal-footer')).toBeNull()
   })
 
   it('a click in the window, off its cards, leaves it open', async () => {

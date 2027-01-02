@@ -9,6 +9,7 @@ import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { useModalResize } from './FixPoolFilesModal';
 import { useSearchShortcut } from '../hooks/useSearchShortcut';
 import type { SlotChoice } from './PartsPanel';
+import { TrigMark } from './TrigMark';
 
 interface Props {
   /** "Static" or "Flex" - decides the slot prefix and which pool is listed. */
@@ -280,7 +281,7 @@ export function SlotPickerModal({
       >
         {handles}
         <div className="modal-header missing-samples-header slot-picker-header">
-          <h3><i className="fas fa-list"></i> {pool} Sample Slot</h3>
+          <h3>{onDefault ? <TrigMark of="sample" /> : <i className="fas fa-list"></i>} {pool} Sample Slot</h3>
           <div className="missing-samples-header-info">
             <span className="missing-samples-header-count">
               {trackLabel} - {partLabel} - showing {visible.length} of {rows.length} slots

@@ -78,11 +78,17 @@ describe('PatternMenu', () => {
     expect(lines('Step 1')).toEqual(['Copy', 'Paste', 'Clear', ...windows])
   })
 
-  it('each opens its window, with the icon of that window', async () => {
-    const asked = [['Condition', 'condition'], ['Trig count', 'count'], ['Micro-timing', 'micro'], ['Sample lock', 'slot']]
-    for (const [name, opened] of asked) {
+  it('each opens its window, and carries its mark of the grid', async () => {
+    const asked = [
+      ['Condition', 'condition', 'condition', '%'], ['Trig count', 'count', 'repeats', ''],
+      ['Micro-timing', 'micro', 'timing', 'µ'], ['Sample lock', 'slot', 'sample', 'S'],
+    ]
+    for (const [name, opened, mark, text] of asked) {
       const { onOpen, onClose } = open({ onStep: true })
-      if (name === 'Micro-timing') expect(item(name).querySelector('.indicator-timing')).toHaveTextContent('µ')
+      expect(item(name).querySelector(`.indicator-${mark}`)).toHaveTextContent(text)
+      expect(!!item(name).querySelector('.indicator-repeats .fa-repeat')).toBe(mark === 'repeats')
+      // The mark is not part of the line's name
+      expect(item(name)).toHaveAccessibleName(name)
       await userEvent.click(item(name))
       expect(onOpen).toHaveBeenCalledExactlyOnceWith(opened)
       expect(onClose).toHaveBeenCalledOnce()

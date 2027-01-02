@@ -262,6 +262,13 @@ async function pick(page: Page, control: Locator, option: string | RegExp) {
   await page.getByRole('dialog').getByRole('button', { name: option, exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
 }
+/** The window of a step's condition: picks one, and writes it */
+async function applyCondition(page: Page, name: string) {
+  const dialog = page.getByRole('dialog', { name: 'Condition' })
+  await dialog.getByRole('radio', { name, exact: true }).click()
+  await dialog.getByRole('button', { name: 'Apply' }).click()
+  await expect(dialog).toHaveCount(0)
+}
 const pickPart = (page: Page, n: number) => pick(page, partSelect(page), partText(n))
 const invokes = (page: Page) => page.evaluate(() => (window as any).__invokes as { cmd: string; args: any }[])
 const clearInvokes = (page: Page) => page.evaluate(() => { (window as any).__invokes = [] })
@@ -1679,18 +1686,23 @@ test.describe('Patterns tab - step editing', () => {
     await expect.poll(() => edits(page)).toEqual([{ kind: 'notes', track: 8, steps: [0], locks: [[0, 73], [3, 42]] }])
   })
 
-  test('the condition list writes one edit with every selected trig step', async ({ page }) => {
+  test('the condition window writes one edit with every selected trig step', async ({ page }) => {
     await openEditor(page)
     await stepCell(page, 0).click()
     await stepCell(page, 3).click({ modifiers: ['Shift'] })
-    await pick(page, panel(page).getByLabel('Condition', { exact: true }), 'NotFill')
+    await panel(page).getByLabel('Condition', { exact: true }).click()
+    await applyCondition(page, 'NotFill')
     await expect.poll(() => edits(page)).toEqual([{ kind: 'condition', track: 0, steps: [0, 1, 3], condition: 2 }])
   })
 
-  test('count and micro-timing lists write their edits', async ({ page }) => {
+  test('the count and micro-timing windows write their edits', async ({ page }) => {
     await openEditor(page)
     await stepCell(page, 1).click()
-    await pick(page, panel(page).getByLabel('Trig count', { exact: true }), '3x')
+    await panel(page).getByLabel('Trig count', { exact: true }).click()
+    await page.keyboard.press('3')
+    expect(await edits(page)).toEqual([])
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect.poll(() => edits(page)).toEqual([{ kind: 'trig_count', track: 0, steps: [1], count: 3 }])
     await expect(panel(page).getByLabel('Micro-timing', { exact: true })).toBeEnabled()
     await panel(page).getByLabel('Micro-timing', { exact: true }).click()
@@ -1815,12 +1827,10 @@ test.describe('Patterns tab - step editing', () => {
     await openEditor(page)
     await stepCell(page, 0).click()
     const dialog = page.getByRole('dialog')
-    for (const [label, names] of [
-      ['Condition', ['Cancel', 'Clear']], ['Trig count', ['Cancel', 'Clear']], ['Micro-timing', ['Cancel', 'Clear', 'Apply']],
-    ] as const) {
+    for (const label of ['Condition', 'Trig count', 'Micro-timing']) {
       await panel(page).getByLabel(label, { exact: true }).click()
       const buttons = dialog.locator('.modal-footer button')
-      await expect(buttons, label).toHaveText([...names])
+      await expect(buttons, label).toHaveText(['Cancel', 'Clear', 'Apply'])
       const boxes = await buttons.evaluateAll((all) => all.map((b) => b.getBoundingClientRect()).map(({ left, width, top }) => ({ left, width, top })))
       // One line, left to right, all as wide
       for (const [i, b] of boxes.entries()) {
@@ -1832,18 +1842,99 @@ test.describe('Patterns tab - step editing', () => {
     }
     await panel(page).getByLabel('Condition', { exact: true }).click()
     await dialog.getByRole('button', { name: 'Clear' }).click()
+    expect(await edits(page)).toEqual([])
+    await dialog.getByRole('button', { name: 'Apply' }).click()
     await expect(dialog).toHaveCount(0)
     await expect.poll(() => edits(page)).toEqual([{ kind: 'condition', track: 0, steps: [0], condition: 0 }])
   })
 
-  test('the Trig count picker shows its 8 counts 4 a line', async ({ page }) => {
+  test('Trig count: a click on a pad, a drag along them and the wheel set the count drawn above', async ({ page }) => {
     await openEditor(page)
     await stepCell(page, 1).click()
     await panel(page).getByLabel('Trig count', { exact: true }).click()
-    const tops = await page.getByRole('dialog').locator('.picker-option')
-      .evaluateAll((es) => es.map((e) => Math.round(e.getBoundingClientRect().top)))
-    expect(tops).toEqual([...Array(4).fill(tops[0]), ...Array(4).fill(tops[4])])
-    expect(tops[4]).toBeGreaterThan(tops[0])
+    const dialog = page.getByRole('dialog', { name: 'Trig count' })
+    await dialog.evaluate((d) => Promise.all(d.getAnimations().map((a) => a.finished)))
+    const pads = dialog.locator('.count-pad')
+    const lit = dialog.locator('.count-pad.last')
+    const middle = async (n: number) => {
+      const { x, y, width, height } = (await pads.nth(n - 1).boundingBox())!
+      return [x + width / 2, y + height / 2] as const
+    }
+    // Every pad answers where it is drawn
+    for (const n of [8, 1, 2, 3, 4, 5, 6, 7]) {
+      await page.mouse.click(...await middle(n))
+      await expect(lit).toHaveText(String(n))
+      await expect(dialog.locator('.count-hit:not(.gone)')).toHaveCount(n)
+    }
+    await page.mouse.move(...await middle(7))
+    await page.mouse.down()
+    await page.mouse.move(...await middle(4), { steps: 5 })
+    await expect(lit).toHaveText('4')
+    await page.mouse.up()
+    await page.mouse.wheel(0, -100)
+    await expect(lit).toHaveText('5')
+    await page.mouse.wheel(0, 100)
+    await expect(lit).toHaveText('4')
+    await page.keyboard.press('ArrowRight')
+    await expect(lit).toHaveText('5')
+    // The hits it adds stand as tall as the trig, in another colour, a fifth of the way apart
+    await expect.poll(() => dialog.locator('.count-hit:not(.gone)').evaluateAll((hits) => hits.map((h) => h.getAnimations().length))).toEqual(Array(5).fill(0))
+    const hits = await dialog.locator('.count-hit:not(.gone)').evaluateAll((all) => all.map((h) => {
+      const { left, top, height } = h.getBoundingClientRect()
+      return { left, top, height, colour: getComputedStyle(h).backgroundColor }
+    }))
+    const lane = (await dialog.locator('.count-lane').boundingBox())!
+    for (const [i, hit] of hits.entries()) {
+      expect([hit.top, hit.height]).toEqual([hits[0].top, hits[0].height])
+      expect(Math.abs(hit.left - hits[0].left - (lane.width * i) / 5)).toBeLessThan(1)
+      if (i) expect(hit.colour).not.toBe(hits[0].colour)
+    }
+    await dialog.getByRole('button', { name: 'Apply' }).click()
+    await expect.poll(() => edits(page)).toEqual([{ kind: 'trig_count', track: 0, steps: [1], count: 5 }])
+  })
+
+  test('Condition: all 64 stand in the window without scrolling, and each bar answers where it is drawn', async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 620 })
+    await openEditor(page)
+    await stepCell(page, 1).click()
+    await panel(page).getByLabel('Condition', { exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Condition' })
+    await dialog.evaluate((d) => Promise.all(d.getAnimations().map((a) => a.finished)))
+    await expect(dialog.getByRole('radio')).toHaveCount(43)
+    expect(await dialog.evaluate((d) => [d, d.querySelector('.modal-body')!].map((e) => e.scrollHeight - e.clientHeight))).toEqual([0, 0])
+    const bars = dialog.locator('.cond-bar')
+    await expect(bars).toHaveCount(21)
+    const value = dialog.locator('.cond-value')
+    const at = async (i: number) => {
+      const bar = (await bars.nth(i).boundingBox())!
+      const box = (await dialog.locator('.cond-prob').boundingBox())!
+      return [bar.x + bar.width / 2, box.y + box.height / 2] as const
+    }
+    const chances = ['1%', '2%', '4%', '6%', '9%', '13%', '19%', '25%', '33%', '41%', '50%', '59%', '67%', '75%', '81%', '87%', '91%', '94%', '96%', '98%', '99%']
+    for (const [i, chance] of chances.entries()) {
+      await page.mouse.click(...await at(i))
+      await expect(value).toHaveText(chance)
+      await expect(dialog.locator('.cond-tip')).toHaveText(chance)
+    }
+    await page.mouse.wheel(0, 100)
+    await expect(value).toHaveText('98%')
+    await page.keyboard.press('ArrowLeft')
+    await expect(value).toHaveText('96%')
+    // Another kind takes over, and the arrows go on from it
+    await dialog.getByRole('radio', { name: '2:4', exact: true }).click()
+    await expect(value).toHaveText('2:4')
+    await expect(dialog.locator('.cond-bar.on')).toHaveCount(0)
+    await page.keyboard.press('ArrowRight')
+    await expect(value).toHaveText('3:4')
+    // A second click takes it off
+    await dialog.getByRole('radio', { name: '3:4', exact: true }).click()
+    await expect(value).toHaveText('OFF')
+    await dialog.getByRole('radio', { name: '3:4', exact: true }).click()
+    await page.keyboard.press('Enter')
+    await expect(dialog).toHaveCount(0)
+    await expect.poll(() => edits(page)).toEqual([{ kind: 'condition', track: 0, steps: [1], condition: 37 }])
+    // The step behind it stayed the one selected
+    await expect(panel(page).locator('h4')).toHaveText('Step 2 details')
   })
 
   test('a long sample name stays on one line, cut short, the whole of it in the tooltip', async ({ page }) => {
@@ -1913,7 +2004,8 @@ test.describe('Patterns tab - step editing', () => {
     await openEditor(page, { firstEditDelayMs: 1500 })
     await stepCell(page, 1).click()
     const condition = panel(page).getByLabel('Condition', { exact: true })
-    await pick(page, condition, 'Fill')
+    await condition.click()
+    await applyCondition(page, 'Fill')
     await expect(condition).toBeDisabled()
     await expect(condition).toBeEnabled({ timeout: 5000 })
     expect(await edits(page)).toHaveLength(1)
@@ -1991,18 +2083,18 @@ test.describe('Patterns tab - step editing', () => {
   test("a long list's search box sits on the right, by the close button", async ({ page }) => {
     await openEditor(page)
     await stepCell(page, 0).click()
-    await panel(page).getByLabel('Condition', { exact: true }).click()
+    await panel(page).getByRole('button', { name: 'Add P-Lock' }).click()
     const dialog = page.getByRole('dialog')
     const search = (await dialog.getByLabel('Search').boundingBox())!
     const close = (await dialog.getByRole('button', { name: 'Close' }).boundingBox())!
     expect(close.x - (search.x + search.width)).toBeLessThan(32)
   })
 
-  test('a picker closes on Escape and writes nothing', async ({ page }) => {
+  test('the window of a trig value closes on Escape and writes nothing', async ({ page }) => {
     await openEditor(page)
     await stepCell(page, 1).click()
     await panel(page).getByLabel('Condition', { exact: true }).click()
-    await expect(page.getByRole('dialog', { name: 'Condition' })).toBeVisible()
+    await page.getByRole('dialog', { name: 'Condition' }).getByRole('radio', { name: 'Fill', exact: true }).click()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
     // The step stays selected: Escape closed the window only
@@ -2013,13 +2105,14 @@ test.describe('Patterns tab - step editing', () => {
   test('Escape in a picker clears its search, then closes it, and only then reaches the step', async ({ page }) => {
     await openEditor(page)
     await stepCell(page, 1).click()
-    await panel(page).getByLabel('Condition', { exact: true }).click()
-    const dialog = page.getByRole('dialog', { name: 'Condition' })
-    await dialog.getByLabel('Search').fill('2:')
-    await expect(dialog.locator('.picker-option')).toHaveText(['2:2', '2:3', '2:4', '2:5', '2:6', '2:7', '2:8'])
+    await panel(page).getByRole('button', { name: 'Add P-Lock' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Add P-Lock' })
+    const all = await dialog.locator('.picker-option').count()
+    await dialog.getByLabel('Search').fill('lfo1 d')
+    await expect(dialog.locator('.picker-option')).toHaveText(['LFO1 Depth'])
     await page.keyboard.press('Escape')
     await expect(dialog.getByLabel('Search')).toHaveValue('')
-    await expect(dialog.locator('.picker-option')).toHaveCount(65)
+    await expect(dialog.locator('.picker-option')).toHaveCount(all)
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
     await expect(panel(page).locator('h4')).toHaveText('Step 2 details')
@@ -2361,6 +2454,7 @@ test.describe('Patterns tab - copy, paste and clear', () => {
     await showPattern(page, 6)
     await menuButton(page).click()
     await line(page, 'Pattern 7', 'Paste pattern A01').click()
+    await page.getByRole('dialog', { name: 'Paste pattern' }).getByRole('button', { name: 'Paste pattern' }).click()
     await expect.poll(() => edits(page)).toEqual([{
       path: '/test/project', bankId: 'A', pattern: 6, edit: { kind: 'paste_pattern', data: 'A1', from: 'A01' },
     }])
@@ -2412,6 +2506,44 @@ test.describe('Patterns tab - copy, paste and clear', () => {
     await dialog.getByRole('button', { name: 'Clear pattern' }).click()
     await expect(dialog).toHaveCount(0)
     await expect.poll(async () => (await edits(page)).map(({ pattern, edit }) => ({ pattern, edit }))).toEqual([{ pattern: 0, edit: { kind: 'clear_pattern' } }])
+  })
+
+  test('Paste pattern asks first when the pattern it lands on holds trigs', async ({ page }) => {
+    await openEditor(page, { emptyTrack: 2 })
+    await menuButton(page).click()
+    await line(page, 'Pattern 1', 'Copy pattern').click()
+    await showPattern(page, 6)
+    const dialog = page.getByRole('dialog', { name: 'Paste pattern' })
+    const open = async () => {
+      await menuButton(page).click()
+      await line(page, 'Pattern 7', 'Paste pattern A01').click()
+      await expect(dialog).toBeVisible()
+    }
+    await open()
+    await expect(dialog.locator('.modal-header-subtitle')).toHaveText('A01 on A07')
+    await expect(dialog).toContainText('all 16 tracks')
+    await expect(dialog).toContainText('audio (T1-T8) and MIDI (M1-M8)')
+    await expect(dialog).toContainText('T1, T2, T4, T5, T6, T7, T8, M1, M2, M3, M4, M5, M6, M7, M8')
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(dialog).toHaveCount(0)
+    await open()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    expect(await edits(page)).toEqual([])
+    await open()
+    await dialog.getByRole('button', { name: 'Paste pattern' }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect.poll(async () => (await edits(page)).map(({ pattern, edit }) => ({ pattern, edit }))).toEqual([
+      { pattern: 6, edit: { kind: 'paste_pattern', data: 'A1', from: 'A01' } },
+    ])
+    // A track asks nothing: it is the one on the card
+    await menuButton(page).click()
+    await line(page, 'T1', 'Copy track').click()
+    await menuButton(page).click()
+    await line(page, 'T1', 'Paste track T1 of A07').click()
+    await expect.poll(async () => (await edits(page)).length).toBe(2)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
   })
 
   test('with several cards shown, a click selects the step of its own card alone', async ({ page }) => {
@@ -2575,9 +2707,10 @@ test.describe('Patterns tab - copy, paste and clear', () => {
       await expect(menu(page)).toHaveCount(0)
       return page.getByRole('dialog')
     }
-    await (await open('Condition')).getByRole('button', { name: '1:2', exact: true }).click()
-    await expect(page.getByRole('dialog')).toHaveCount(0)
-    await (await open('Trig count')).getByRole('button', { name: '3x', exact: true }).click()
+    await open('Condition')
+    await applyCondition(page, '1:2')
+    await (await open('Trig count')).getByRole('slider', { name: 'Trig count' }).fill('3')
+    await page.keyboard.press('Enter')
     await (await open('Micro-timing')).getByRole('slider', { name: 'Micro-timing' }).fill('12')
     await page.keyboard.press('Enter')
     await open('Sample lock')
@@ -2610,7 +2743,8 @@ test.describe('Patterns tab - copy, paste and clear', () => {
     await stepCell(page, 0, 3).click({ button: 'right' })
     await line(page, 'Step 1', 'Trig count').click()
     await expect(page.getByRole('dialog')).toHaveCount(1)
-    await page.getByRole('dialog').getByRole('button', { name: '2x', exact: true }).click()
+    await page.keyboard.press('2')
+    await page.keyboard.press('Enter')
     await expect.poll(async () => (await edits(page)).map((e) => e.edit)).toEqual([{ kind: 'trig_count', track: 3, steps: [0], count: 2 }])
   })
 
@@ -2627,6 +2761,37 @@ test.describe('Patterns tab - copy, paste and clear', () => {
       return range.getBoundingClientRect().left
     }))
     expect(Math.max(...starts) - Math.min(...starts)).toBeLessThanOrEqual(0.5)
+  })
+
+  test('the grid, the step menu and the windows mark a value the same way', async ({ page }) => {
+    await openEditor(page)
+    const look = (mark: Locator) => mark.evaluate((m) => {
+      const icon = m.querySelector('i')
+      const { color, opacity } = getComputedStyle(icon ?? m)
+      return { mark: m.textContent || icon!.className, color, opacity, of: m.className.match(/indicator-\w+/)![0] }
+    })
+    // The menu's lines are buttons, which take another font than a title unless told
+    const drawn = (mark: Locator) => mark.evaluate((m) => {
+      const { fontFamily, fontSize, fontWeight } = getComputedStyle(m.querySelector('i') ?? m)
+      return { fontFamily, fontSize, fontWeight }
+    })
+    const headers: number[] = []
+    for (const [name, chip, mark] of [['Condition', 'Condition', '%'], ['Trig count', 'Repeats', 'fas fa-repeat'], ['Micro-timing', 'Micro-timing', 'µ'], ['Sample lock', 'Sample', 'S']]) {
+      const inGrid = await look(page.locator('.indicator-filter-chip', { hasText: chip }).locator('[class*="indicator-"]').first())
+      expect(inGrid.mark).toBe(mark)
+      await stepCell(page, 0).click({ button: 'right' })
+      expect(await look(line(page, 'Step 1', name).locator('[class*="indicator-"]')), name).toEqual(inGrid)
+      const inMenu = await drawn(line(page, 'Step 1', name).locator('.trig-mark'))
+      await line(page, 'Step 1', name).click()
+      const title = page.getByRole('dialog').or(page.locator('.slot-picker-modal')).first().locator('h3')
+      expect(await look(title.locator('[class*="indicator-"]')), name).toEqual(inGrid)
+      expect(await drawn(title.locator('.trig-mark')), name).toEqual(inMenu)
+      if (name !== 'Sample lock') headers.push((await page.getByRole('dialog').locator('.modal-header').boundingBox())!.height)
+      await page.keyboard.press('Escape')
+      await expect(title).toHaveCount(0)
+    }
+    // Whatever the mark, the title stands as tall
+    expect(Math.max(...headers) - Math.min(...headers)).toBeLessThanOrEqual(0.5)
   })
 
   test('from the Rec view, a window of the trig brings that trig in sight', async ({ page }) => {

@@ -11,8 +11,10 @@ import {
 import { SOURCE_NAMES } from '../utils/trigBrushes'
 import { MicroTimingModal } from './MicroTimingModal'
 import { NOTE_POSITIONS, NotesModal } from './NotesModal'
-import { PickerButton, PickerModal, type PickerOption } from './PickerModal'
+import { PickerButton, type PickerOption } from './PickerModal'
 import { SlotPickerModal } from './SlotPickerModal'
+import { TrigMark } from './TrigMark'
+import { ConditionModal, TrigCountModal } from './TrigValueModals'
 
 // The step details panel: the selected trigs' data grouped by page, the same in View and
 // Edit mode. In Edit mode a value that can be written is edited where it stands: its text
@@ -220,9 +222,7 @@ export function RecSources({ steps, track, length, busy, onEdit }: Omit<StepProp
   )
 }
 
-const CONDITION_OPTIONS = CONDITIONS.map((label, code) => ({
-  value: String(code), label, group: label.endsWith('%') ? 'Probability' : label.includes(':') ? 'A:B' : undefined,
-}))
+const CONDITION_OPTIONS = CONDITIONS.map((label, code) => ({ value: String(code), label }))
 const COUNT_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ value: String(n), label: `${n}x` }))
 const MICRO_OPTIONS = MICRO_OFFSETS.map((m) => ({ value: String(m), label: microLabel(m) }))
 const DEFAULT_SLOT = 'default'
@@ -237,7 +237,7 @@ export function StepAddLock({ steps, track, length, busy, onEdit }: StepProps) {
   if (!targets.length || !locks.length) return null
   return (
     <PickerButton
-      label="Add P-Lock" icon="fa-lock" subtitle={stepsText(targets)} className="step-add-plock" disabled={busy}
+      label="Add P-Lock" icon={<TrigMark of="plock" />} subtitle={stepsText(targets)} className="step-add-plock" disabled={busy}
       options={locks.map((l) => ({ value: String(l.position), label: l.label, group: l.page }))} value={null}
       onPick={(v) => {
         const l = locks.find((l) => String(l.position) === v)!
@@ -360,8 +360,6 @@ export function StepEditor({ steps, track, length, showRec, sampleSlots, project
     onOpen(null)
     setNotesFrom(0)
   }
-  /** The value a picker lights: none when the steps differ */
-  const heldBy = (values: string[]) => (values.every((v) => v === values[0]) ? values[0] : null)
 
   if (!groups.length) {
     const one = steps.filter((s) => s.step < length).length === 1
@@ -385,16 +383,15 @@ export function StepEditor({ steps, track, length, showRec, sampleSlots, project
         </div>
       ))}
       {shown === 'condition' && (
-        <PickerModal
-          title="Condition" icon="fa-code-branch" subtitle={subtitle} options={CONDITION_OPTIONS} value={heldBy(conditions)} clear="0"
-          onPick={(v) => onEdit({ kind: 'condition', ...on, condition: Number(v) })} onClose={close}
+        <ConditionModal
+          steps={targets} subtitle={subtitle}
+          onApply={(condition) => onEdit({ kind: 'condition', ...on, condition })} onClose={close}
         />
       )}
       {shown === 'count' && (
-        // 8 counts: two even lines
-        <PickerModal
-          title="Trig count" icon="fa-repeat" subtitle={subtitle} options={COUNT_OPTIONS} value={heldBy(counts)} clear="1" columns={4}
-          onPick={(v) => onEdit({ kind: 'trig_count', ...on, count: Number(v) })} onClose={close}
+        <TrigCountModal
+          steps={targets} length={length} subtitle={subtitle}
+          onApply={(count) => onEdit({ kind: 'trig_count', ...on, count })} onClose={close}
         />
       )}
       {shown === 'micro' && (

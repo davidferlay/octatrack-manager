@@ -35,7 +35,7 @@ const INDICATOR_DEFS: { key: string; label: string; glyph: ReactNode }[] = [
   { key: 'recorder', label: 'Recorder', glyph: <span className="indicator-recorder">R</span> },
   { key: 'recorder-oneshot', label: 'One-Shot Rec', glyph: <span className="indicator-recorder-oneshot">R</span> },
   { key: 'condition', label: 'Condition', glyph: <span className="indicator-condition">%</span> },
-  { key: 'repeats', label: 'Repeats', glyph: <span className="indicator-repeats">X</span> },
+  { key: 'repeats', label: 'Repeats', glyph: <span className="indicator-repeats"><i className="fas fa-repeat"></i></span> },
   { key: 'timing', label: 'Micro-timing', glyph: <span className="indicator-timing">µ</span> },
   { key: 'note', label: 'MIDI Note/Chord', glyph: <span className="indicator-note">C4</span> },
   { key: 'velocity', label: 'Volume', glyph: <span className="indicator-velocity">V</span> },
@@ -266,8 +266,8 @@ export function PatternsPanel({
     select(card, clickSelection(stepsOn(card).length ? selection : NO_STEPS, step, { toggle: e.ctrlKey || e.metaKey, range: e.shiftKey }));
   const [menu, setMenu] = useState<{ x: number; y: number; onStep: boolean; place: Place } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
-  /** The pattern Clear pattern waits for an answer on */
-  const [clearing, setClearing] = useState<Place | null>(null);
+  /** What waits for an answer, and the pattern it would take the trigs of */
+  const [asking, setAsking] = useState<{ what: 'Clear' | 'Paste'; place: Place } | null>(null);
   /** The open window of the selected trigs' values, and the card it acts on */
   const [stepWindow, setStepWindow] = useState<{ cardKey: string; open: StepWindow } | null>(null);
 
@@ -877,7 +877,7 @@ export function PatternsPanel({
                                   {/* 4. Other indicators */}
                                   {show('slide') && step.slide && <span className="indicator-slide">↗</span>}
                                   {show('condition') && step.trig_condition && <span className="indicator-condition">%</span>}
-                                  {show('repeats') && step.trig_repeats > 0 && <span className="indicator-repeats">X</span>}
+                                  {show('repeats') && step.trig_repeats > 0 && <span className="indicator-repeats"><i className="fas fa-repeat"></i></span>}
                                   {show('timing') && step.micro_timing && <span className="indicator-timing">µ</span>}
                                   {show('velocity') && step.velocity !== null && <span className="indicator-velocity">V</span>}
                                   {show('sample') && step.sample_slot !== null && <span className="indicator-sample">S</span>}
@@ -1042,8 +1042,9 @@ export function PatternsPanel({
           held={held}
           isEditMode={isEditMode}
           onCopy={(level) => copyAt(menu.place, level)}
-          onPaste={() => pasteAt(menu.place)}
-          onClear={(edit) => (edit.kind === 'clear_pattern' ? setClearing(menu.place) : clearAt(menu.place, edit))}
+          onPaste={() => (held?.level === 'pattern' && holdsTrigs(patternAt(menu.place)!.tracks)
+            ? setAsking({ what: 'Paste', place: menu.place }) : pasteAt(menu.place))}
+          onClear={(edit) => (edit.kind === 'clear_pattern' ? setAsking({ what: 'Clear', place: menu.place }) : clearAt(menu.place, edit))}
           onOpen={(open) => {
             // In the Rec view the trig is out of sight, and the details that hold its windows
             showKinds({ main: true, rec: false });
@@ -1052,28 +1053,35 @@ export function PatternsPanel({
           onClose={closeMenu}
         />
       )}
-      {clearing && patternAt(clearing) && (
-        <div className="modal-overlay" onClick={() => setClearing(null)}>
-          <div className="modal-content warning-modal" role="dialog" aria-label="Clear pattern" onClick={(e) => e.stopPropagation()}>
+      {asking && patternAt(asking.place) && (
+        <div className="modal-overlay" onClick={() => setAsking(null)}>
+          <div className="modal-content warning-modal" role="dialog" aria-label={`${asking.what} pattern`} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h3><i className="fas fa-exclamation-triangle" aria-hidden="true"></i> Clear pattern</h3>
-              <span className="modal-header-subtitle">{patternName(clearing)}</span>
-              <button type="button" className="modal-close" aria-label="Close" onClick={() => setClearing(null)}>×</button>
+              <h3><i className="fas fa-exclamation-triangle" aria-hidden="true"></i> {asking.what} pattern</h3>
+              <span className="modal-header-subtitle">
+                {asking.what === 'Paste' && held ? `${patternName(held.from)} on ` : ''}{patternName(asking.place)}
+              </span>
+              <button type="button" className="modal-close" aria-label="Close" onClick={() => setAsking(null)}>×</button>
             </div>
             <div className="modal-body">
               <p>
-                This clears all 16 tracks of the pattern, audio (T1-T8) and MIDI (M1-M8), including those
-                not on screen now. The Octatrack does the same.
+                This {asking.what === 'Paste' ? 'replaces' : 'clears'} all 16 tracks of the pattern, audio (T1-T8) and
+                MIDI (M1-M8), including those not on screen now
+                {asking.what === 'Paste' ? ', and its settings, tempo and Part link.' : '. The Octatrack does the same.'}
               </p>
-              <p>Tracks with trigs: {patternAt(clearing)!.tracks.flatMap((t, i) => (holdsTrigs([t]) ? [trackName(i)] : [])).join(', ')}. Undo brings them back.</p>
+              <p>Tracks with trigs: {patternAt(asking.place)!.tracks.flatMap((t, i) => (holdsTrigs([t]) ? [trackName(i)] : [])).join(', ')}. Undo brings them back.</p>
             </div>
             <div className="modal-footer">
               <div className="modal-buttons-row">
-                <button type="button" className="modal-button" autoFocus onClick={() => setClearing(null)}>Cancel</button>
+                <button type="button" className="modal-button" autoFocus onClick={() => setAsking(null)}>Cancel</button>
                 <button
                   type="button" className="modal-button danger"
-                  onClick={() => { setClearing(null); clearAt(clearing, { kind: 'clear_pattern' }); }}
-                >Clear pattern</button>
+                  onClick={() => {
+                    setAsking(null);
+                    if (asking.what === 'Paste') pasteAt(asking.place);
+                    else clearAt(asking.place, { kind: 'clear_pattern' });
+                  }}
+                >{asking.what} pattern</button>
               </div>
             </div>
           </div>

@@ -8,6 +8,7 @@ import { kindsIn, pasteLabel, pasteRefusal, trackName, type Held, type Level, ty
 import { isMac } from '../utils/shortcuts'
 import { ContextMenu, MenuItem } from './ContextMenu'
 import type { StepWindow } from './StepEditor'
+import { TrigMark } from './TrigMark'
 
 const MAC = isMac()
 const MOD = MAC ? 'Cmd' : 'Ctrl'
@@ -22,12 +23,12 @@ export function clearStepsEdit(pattern: Pattern, track: number, selected: number
 export const holdsTrigs = (tracks: TrackInfo[]) =>
   tracks.some((t) => { const k = kindsIn(t.steps); return k.main || k.rec })
 
-/** The windows of a trig's values, each with the icon of its title */
+/** The windows of a trig's values, each with the mark of its title */
 const WINDOWS: [open: StepWindow, label: string, icon: ReactNode][] = [
-  ['condition', 'Condition', 'fa-code-branch'],
-  ['count', 'Trig count', 'fa-repeat'],
-  ['micro', 'Micro-timing', <span key="µ" className="indicator-timing" aria-hidden="true">µ</span>],
-  ['slot', 'Sample lock', 'fa-list'],
+  ['condition', 'Condition', <TrigMark key="%" of="condition" />],
+  ['count', 'Trig count', <TrigMark key="x" of="repeats" />],
+  ['micro', 'Micro-timing', <TrigMark key="µ" of="timing" />],
+  ['slot', 'Sample lock', <TrigMark key="S" of="sample" />],
   ['notes', 'Notes', 'fa-music'],
 ]
 

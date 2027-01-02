@@ -43,7 +43,7 @@ With **Hide empty** off, the selected trigs are always displayed, even when ther
 ### Specialized Indicators
 - **↗:** Slide trigger
 - **%:** Trig Condition
-- **X:** Trig Repeats
+- **<svg role="img" aria-label="Two arrows in a loop" viewBox="0 0 512 512" width="0.9em" height="0.9em" style={{verticalAlign: '-0.1em'}}><path fill="currentColor" d="M470.6 118.6c12.5-12.5 12.5-32.8 0-45.3l-64-64c-9.2-9.2-22.9-11.9-34.9-6.9S352 19.1 352 32l0 32-160 0C86 64 0 150 0 256 0 273.7 14.3 288 32 288s32-14.3 32-32c0-70.7 57.3-128 128-128l160 0 0 32c0 12.9 7.8 24.6 19.8 29.6s25.7 2.2 34.9-6.9l64-64zM41.4 393.4c-12.5 12.5-12.5 32.8 0 45.3l64 64c9.2 9.2 22.9 11.9 34.9 6.9S160 492.9 160 480l0-32 160 0c106 0 192-86 192-192 0-17.7-14.3-32-32-32s-32 14.3-32 32c0 70.7-57.3 128-128 128l-160 0 0-32c0-12.9-7.8-24.6-19.8-29.6s-25.7-2.2-34.9 6.9l-64 64z" /></svg>:** Trig Repeats (trig count) {/* Icon: Font Awesome Free 7.1.0, CC BY 4.0, https://fontawesome.com/license/free */}
 - **µ:** Micro-timing offset
 - **V:** Volume lock
 - **S:** Sample Slot lock
@@ -222,13 +222,17 @@ In Edit mode, the values of the step details panel can be changed where they sta
 
 #### Pickers
 
-A value with a set of choices, in the step details panel or in a pattern's settings block, opens a picker window when clicked: every choice is a card, grouped under a heading where the choices fall in groups (Condition, Add P-Lock), and the value held is lit. A click on a card sets it and closes the window; the lit card, Esc, the × or a click outside close it without writing anything. A long list (Condition, Add P-Lock) takes the window's full width and has a search box on the right of its title: type to keep only the matching cards, Esc there clears the search, then closes. A short list's window is only as wide as its cards: Speed's seven on one line, Start silent's and Trig mode's three. Chain after and Trig quant show their named values first (PLEN; DIRECT and TR.LEN), then the lengths under Steps: Chain after's 15 on three lines of 5, Trig quant's 16 on four lines of 4, each line twice the one above. When the selected steps hold different values, no card is lit. Each picker has an icon by its title, as do the cards of short lists whose choices differ in kind (Start silent). The Part picker lays the four Parts out as the cross the Octatrack draws: Part 1 on top, Parts 4 and 2 on the middle line, Part 3 below.
+A value with a set of choices, in the step details panel or in a pattern's settings block, opens a picker window when clicked: every choice is a card, grouped under a heading where the choices fall in groups (Add P-Lock), and the value held is lit. A click on a card sets it and closes the window; the lit card, Esc, the × or a click outside close it without writing anything. A long list (Add P-Lock) takes the window's full width and has a search box on the right of its title: type to keep only the matching cards, Esc there clears the search, then closes. A short list's window is only as wide as its cards: Speed's seven on one line, Start silent's and Trig mode's three. Chain after and Trig quant show their named values first (PLEN; DIRECT and TR.LEN), then the lengths under Steps: Chain after's 15 on three lines of 5, Trig quant's 16 on four lines of 4, each line twice the one above. When the selected steps hold different values, no card is lit. Each picker has an icon by its title, as do the cards of short lists whose choices differ in kind (Start silent). The Part picker lays the four Parts out as the cross the Octatrack draws: Part 1 on top, Parts 4 and 2 on the middle line, Part 3 below.
 
-Under TRIG, a click on a value opens its picker:
+Under TRIG, a click on a value opens its window. Condition, Trig count and Micro-timing work the same way: Apply (or Enter) writes the value as one write and one Undo step, Clear goes back to none and waits for Apply as any other change, and Cancel, Esc, the × or a click outside write nothing. Steps that differ read "mixed" until one value is set for all:
 
-- Condition: OFF, then the 64 conditions in the Octatrack's order: Fill, NotFill, Pre, NotPre, Nei, NotNei, 1st, Not1st, the percentages from 1% to 99% (under Probability), then 1:2 to 8:8 (under A:B). Clear goes back to OFF, in one click
-- Trig count: 1x to 8x, on two lines of 4. Clear goes back to 1x, in one click
-- Micro-timing: opens a window with the Octatrack's ruler, from the step before to the step after, the grid in the middle. Drag the trig along it or click a tick, from -23/384 to +23/384; the arrows at both ends and the arrow keys move it by 1/384, Page Up and Page Down by 1/64, and Clear or a double-click puts it back on the grid (ON GRID). Apply (or Enter) writes it as one write and one Undo step; Cancel, Esc, the × or a click outside write nothing. Steps that differ read "mixed" until one value is set for all
+- Condition: the Octatrack's 64 conditions, all in sight. The top line says what the one picked does, and draws the next 16 loops of the pattern: full where the trig plays, faint for a chance, dashed where something else decides (FILL, or another trig)
+    - Play when: Fill, Pre, Nei and 1st, each beside its opposite
+    - Chance: a bar for each percentage from 1% to 99%. Click one or drag along them, or use the wheel or the left and right arrows
+    - Loop A of every B: a line for each B, from 2 to 8. The 2 of the line "of 4" is 2:4, which plays on the 2nd of every 4 loops
+    - A click on the lit one, or Clear, goes back to OFF
+- Trig count: 1x to 8x. The window draws the way from the step to the next one, with the trig in orange and the hits the count adds in cyan, evenly spread as the Octatrack plays them. Click one of the 8 pads, drag along them, type 1 to 8, or use the wheel or the arrows. Clear goes back to 1x
+- Micro-timing: opens a window with the Octatrack's ruler, from the step before to the step after, the grid in the middle. Drag the trig along it or click a tick, from -23/384 to +23/384; the arrows at both ends and the arrow keys move it by 1/384, Page Up and Page Down by 1/64, and Clear or a double-click puts it back on the grid (ON GRID)
 - Rec Sources, without a picker: INAB (inputs A and B), INCD (inputs C and D) and SRC3 (the source chosen as SRC3 in the recorder's setup), each switched on or off with a click, as with [TRIG] and [REC1] to [REC3] on the Octatrack. A recorder trig keeps at least one, so its last one cannot be switched off. It needs no other trig on the step, and is in the Rec view's panel too. Over several steps, a source only some of them record from is drawn in between: a click switches it on for all, and leaves their other sources alone
 - Sample lock: opens the slot picker of the Parts editor on the pool the track's machine plays (Flex or Static), with its search, its player and its keys, so a sample can be heard before it is locked. The locked slot is marked Assigned; Assign or a double-click locks the slot under the cursor, TRK DEFAULT removes the lock. Thru, Neighbor and Pickup tracks and MIDI tracks have no sample lock. A sample name too long for its box is cut short; hovering it shows the whole name
 
@@ -276,6 +280,8 @@ Clear on steps does what the Clear brush does. Clear track and Clear pattern do 
 
 - Clear track: trigs, locks, conditions, trig counts and micro-timing go, and the swing trigs go back to every even step. The track's settings stay
 - Clear pattern: the same on the 16 tracks, each of which also goes back to 16 steps at 1x, and the PER TRACK master length to 64 steps at 1x. The other settings and the Part stay. A window asks first, as the tracks off screen go too, audio and MIDI alike: it names the tracks holding trigs
+
+Paste pattern asks first too when the pattern it lands on holds trigs, as it replaces the same 16 tracks.
 
 Each paste and clear is one write and one Undo step, for example "Paste T2 of A01 on T3 of pattern 5".
 

@@ -47,10 +47,6 @@ const read = () => Object.fromEntries([...document.querySelectorAll('.param-grou
   g.querySelector('.param-group-heading')!.textContent, [...g.querySelectorAll('.param-item')].map((i) => i.textContent),
 ]))
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
-async function pick(user: ReturnType<typeof userEvent.setup>, label: string, option: string) {
-  await user.click(button(label))
-  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: option }))
-}
 
 const trig = (n: number, over: Partial<TrigStep> = {}) => step(n, { trigger: true, ...over })
 
@@ -76,9 +72,18 @@ describe('StepEditor: the four trig values', () => {
     const steps = [trig(0), trig(1), step(2), trig(17)]
     const { onEdit, user } = setup(steps)
     const on = { track: 0, steps: [0, 1] }
-    await pick(user, 'Condition', 'Fill')
+    await user.click(button('Condition'))
+    expect(screen.getByRole('dialog', { name: 'Condition' })).toHaveTextContent('Steps 1, 2')
+    await user.click(screen.getByRole('radio', { name: 'Fill' }))
+    expect(onEdit).not.toHaveBeenCalled()
+    await user.click(button('Apply'))
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(onEdit).toHaveBeenLastCalledWith({ kind: 'condition', ...on, condition: 1 })
-    await pick(user, 'Trig count', '3x')
+    await user.click(button('Trig count'))
+    expect(screen.getByRole('dialog', { name: 'Trig count' })).toHaveTextContent('Steps 1, 2')
+    await user.keyboard('3')
+    await user.click(button('Apply'))
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(onEdit).toHaveBeenLastCalledWith({ kind: 'trig_count', ...on, count: 3 })
     await user.click(button('Micro-timing'))
     expect(screen.getByRole('dialog', { name: 'Micro-timing' })).toHaveTextContent('Steps 1, 2')
@@ -112,6 +117,7 @@ describe('StepEditor: the four trig values', () => {
     const { onEdit, user } = setup([trig(0, over), trig(1)])
     await user.click(button(label))
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Clear' }))
+    await user.click(button('Apply'))
     expect(onEdit).toHaveBeenCalledExactlyOnceWith({ track: 0, steps: [0, 1], ...edit })
     expect(screen.queryByRole('dialog')).toBeNull()
   })
@@ -122,21 +128,13 @@ describe('StepEditor: the four trig values', () => {
     expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Clear' })).toBeDisabled()
   })
 
-  it('the condition picker names the steps and sets probabilities and A:B apart', async () => {
-    const { user } = setup([trig(0), trig(4)])
-    await user.click(button('Condition'))
-    const dialog = screen.getByRole('dialog')
-    expect(dialog).toHaveTextContent('Steps 1, 5')
-    expect([...dialog.querySelectorAll('h4')].map((h) => h.textContent)).toEqual(['Probability', 'A:B'])
-    expect(within(dialog).getByRole('button', { name: 'OFF' })).toHaveAttribute('aria-pressed', 'true')
-  })
-
   it('steps that differ read mixed, and any pick evens them out', async () => {
     const { onEdit, user } = setup([trig(0, { trig_condition: 'Fill' }), trig(1)])
     expect(button('Condition')).toHaveTextContent('mixed: Fill, OFF')
     await user.click(button('Condition'))
-    expect(within(screen.getByRole('dialog')).queryByRole('button', { pressed: true })).toBeNull()
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'OFF' }))
+    expect(screen.queryByRole('radio', { checked: true })).toBeNull()
+    await user.click(button('Clear'))
+    await user.click(button('Apply'))
     expect(onEdit).toHaveBeenCalledExactlyOnceWith({ kind: 'condition', track: 0, steps: [0, 1], condition: 0 })
   })
 
@@ -566,6 +564,7 @@ describe('StepAddLock', () => {
     const { onEdit, user } = add([trig(0), trig(1), step(2)])
     await user.click(button('Add P-Lock'))
     const dialog = screen.getByRole('dialog', { name: 'Add P-Lock' })
+    expect(dialog.querySelector('h3 .indicator-plock')).toHaveTextContent('P')
     expect([...dialog.querySelectorAll('h4')].map((h) => h.textContent)).toEqual(['SRC', 'AMP', 'LFO', 'FX1', 'FX2'])
     await user.click(within(dialog).getByRole('button', { name: 'ATK (Attack)' }))
     // The fixture's part holds 40 + the position

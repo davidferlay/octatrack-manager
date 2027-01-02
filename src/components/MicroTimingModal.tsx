@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import type { TrigStep } from '../context/ProjectsContext'
 import { useEscapeClose } from '../hooks/useEscapeClose'
 import { microLabel, microOffset } from '../utils/stepEdits'
+import { TrigMark } from './TrigMark'
 
 /** The steps before and after are 24 away; an offset stops one short of them */
 const STEP = 24
@@ -68,7 +69,7 @@ export function MicroTimingModal({ steps, length, subtitle, onApply, onClose }: 
         }}
       >
         <div className="modal-header">
-          <h3><span className="indicator-timing" aria-hidden="true">µ</span>Micro-timing</h3>
+          <h3><TrigMark of="timing" />Micro-timing</h3>
           <span className="modal-header-subtitle">{subtitle}</span>
           <button type="button" className="modal-close" aria-label="Close" onClick={onClose}>&times;</button>
         </div>

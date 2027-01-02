@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, within, act } from '@testing-library/react'
+import { cleanup, render, screen, fireEvent, within, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { SlotPickerModal } from './SlotPickerModal'
 import type { SlotChoice } from './PartsPanel'
@@ -295,6 +295,16 @@ describe('as a sample lock picker', () => {
   it('offers no Un-assign: TRK DEFAULT is how a lock goes', async () => {
     await renderPicker({ ...lock, currentSlotId: 1, onDefault: vi.fn() })
     expect(within(await menuOn('snare.wav')).queryByText('Un-assign')).not.toBeInTheDocument()
+  })
+
+  it("carries the grid's mark of a sample lock, a Part picker its list icon", async () => {
+    await renderPicker({ ...lock, onDefault: vi.fn() })
+    expect(document.querySelector('h3 .indicator-sample')).toHaveTextContent('S')
+    expect(document.querySelector('h3 .fa-list')).toBeNull()
+    cleanup()
+    await renderPicker()
+    expect(document.querySelector('h3 .indicator-sample')).toBeNull()
+    expect(document.querySelector('h3 .fa-list')).not.toBeNull()
   })
 
   it('a Part picker has no TRK DEFAULT', async () => {
