@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, act, renderHook, within, waitFor, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { usePartCommits, PartSaveControls, PartCommitState } from './PartSaveControls'
+import { FieldMenu, usePartCommits, PartSaveControls, PartCommitState } from './PartSaveControls'
 import { WriteStatus } from '../types/writeStatus'
 import { copy, copiesWith } from '../utils/partDiff.fixtures'
 import type { PartCopies } from '../utils/partDiff'
@@ -1124,6 +1124,73 @@ describe('locks', () => {
     expect(reloaded).toEqual([{ index: 2, part: { atk: 5 } }])
     expect([...result.current.modifiedPartIds]).toEqual([2])
     expect(reads().length).toBe(before + 1)
+  })
+})
+
+describe('when the locks or the copies cannot be had', () => {
+  it('a pin that lands after a bank change leaves the pins of the new bank alone', async () => {
+    let landed!: (v: string[][]) => void
+    const ofB = [[], ['/part/amps/0/hold'], [], []]
+    invokeMock.mockImplementation((cmd: string, args: { bankId: string }) => {
+      if (cmd === 'set_part_locks') return new Promise<string[][]>(res => { landed = res })
+      return Promise.resolve(cmd !== 'read_part_locks' ? undefined : args.bankId === 'B' ? ofB : [[], [], [], []])
+    })
+    let bank = 'A'
+    const { result, rerender } = renderHook(() => usePartCommits({
+      projectPath: '/test/project', bankId: bank, partNames: NAMES,
+    }))
+    await act(async () => {})
+    let done!: Promise<void>
+    await act(async () => { done = result.current.lockValues(0, ['/part/amps/0/atk'], []) })
+    bank = 'B'
+    rerender()
+    await act(async () => {})
+    await act(async () => { landed([['/part/amps/0/atk'], [], [], []]); await done })
+    expect(result.current.locks).toEqual(ofB)
+  })
+
+  it('says that pinning failed, and keeps the pins as they were', async () => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === 'set_part_locks') throw 'read-only card'
+      return cmd === 'read_part_locks' ? [['/part/amps/0/atk'], [], [], []] : undefined
+    })
+    const { result, errors, statuses } = harness()
+    await act(async () => {})
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await act(() => result.current.lockValues(1, ['/part/amps/0/rel'], []))
+    quiet.mockRestore()
+    expect(errors).toEqual(['Pinning failed: read-only card'])
+    expect(result.current.locks[0]).toEqual(['/part/amps/0/atk'])
+    expect(statuses).toHaveLength(0)
+  })
+
+  it('the menu of a field closes when the copies cannot be read', async () => {
+    const closeFieldMenu = vi.fn()
+    const state = finish({
+      modifiedPartIds: new Set([0]), partsSavedState: [1, 1, 1, 1], isCommitting: false, isReloading: false,
+      readCopies: () => Promise.reject('gone'),
+    } as unknown as Base)
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+    render(<FieldMenu state={{ ...state, fieldMenu: { x: 0, y: 0, partIndex: 0, path: '/part/amps/0/atk' }, closeFieldMenu }} />)
+    await waitFor(() => expect(closeFieldMenu).toHaveBeenCalledOnce())
+    quiet.mockRestore()
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('a failed write is no longer shown after three seconds', async () => {
+    vi.useFakeTimers()
+    try {
+      invokeMock.mockRejectedValue('disk full')
+      const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const { result, statuses } = harness()
+      await act(() => result.current.commitPart(0))
+      quiet.mockRestore()
+      expect(last(statuses)?.state).toBe('error')
+      act(() => { vi.advanceTimersByTime(3000) })
+      expect(last(statuses)?.state).toBe('idle')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

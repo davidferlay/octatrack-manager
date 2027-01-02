@@ -39,6 +39,8 @@ interface MockOptions {
   recTrigs?: Record<number, string[]>
   /** This track holds no trig; without it, every track has one on step 1 */
   emptyTrack?: number
+  /** This pattern of every bank holds no trig */
+  emptyPattern?: number
   /** Flex slot 1's file, instead of kick.wav */
   slot1Name?: string
 }
@@ -134,7 +136,8 @@ async function setupTauriMocks(page: Page, opts: MockOptions = {}) {
                 master_len_per_track: o.perTrackFree ? null : 16, master_scale_per_track: 2,
                 chain: o.perTrackFree ? 8 : 255, tempo_tenths: 1200,
               },
-              tracks: Array(16).fill(null).map((_, k) => makeTrack(k)),
+              tracks: Array(16).fill(null).map((_, k) => makeTrack(k))
+                .map((t) => (j === o.emptyPattern ? { ...t, steps: t.steps.map((_, n) => ({ ...emptyStep(n), trigger: false })) } : t)),
             }
           }),
         })),
@@ -2544,6 +2547,48 @@ test.describe('Patterns tab - copy, paste and clear', () => {
     await line(page, 'T1', 'Paste track T1 of A07').click()
     await expect.poll(async () => (await edits(page)).length).toBe(2)
     await expect(page.getByRole('dialog')).toHaveCount(0)
+  })
+
+  test('Paste pattern on a pattern without trigs asks nothing, and Clear pattern has nothing to clear there', async ({ page }) => {
+    await openEditor(page, { emptyPattern: 6 })
+    await menuButton(page).click()
+    await line(page, 'Pattern 1', 'Copy pattern').click()
+    await showPattern(page, 6)
+    await menuButton(page).click()
+    await expect(line(page, 'Pattern 7', 'Clear pattern')).toBeDisabled()
+    await line(page, 'Pattern 7', 'Paste pattern A01').click()
+    await expect.poll(async () => (await edits(page)).map(({ pattern, edit }) => ({ pattern, edit }))).toEqual([
+      { pattern: 6, edit: { kind: 'paste_pattern', data: 'A1', from: 'A01' } },
+    ])
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  })
+
+  test('the question before Clear or Paste pattern: its × and a click outside write nothing, the keyboard can say yes', async ({ page }) => {
+    await openEditor(page)
+    await menuButton(page).click()
+    await line(page, 'Pattern 1', 'Copy pattern').click()
+    for (const [what, text] of [['Clear', 'Clear pattern'], ['Paste', 'Paste pattern A01']]) {
+      const dialog = page.getByRole('dialog', { name: `${what} pattern` })
+      const open = async () => {
+        await menuButton(page).click()
+        await line(page, 'Pattern 1', text).click()
+        await expect(dialog).toBeVisible()
+      }
+      await clearInvokes(page)
+      await open()
+      await dialog.getByRole('button', { name: 'Close' }).click()
+      await expect(dialog).toHaveCount(0)
+      await open()
+      await page.mouse.click(5, 5)
+      await expect(dialog).toHaveCount(0)
+      expect(await edits(page)).toEqual([])
+      await open()
+      await page.keyboard.press('Tab')
+      await expect(dialog.getByRole('button', { name: `${what} pattern` })).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(dialog).toHaveCount(0)
+      await expect.poll(async () => (await edits(page)).map(({ edit }) => edit.kind)).toEqual([`${what.toLowerCase()}_pattern`])
+    }
   })
 
   test('with several cards shown, a click selects the step of its own card alone', async ({ page }) => {

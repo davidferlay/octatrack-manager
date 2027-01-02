@@ -2658,6 +2658,57 @@ mod tests {
             serde_json::to_value(value).unwrap()
         }
 
+        /// Every condition and trig count the app offers, on an audio and a MIDI track, comes
+        /// back as the one picked. The frontend tests its own list against the same file
+        #[test]
+        fn every_condition_and_trig_count_reads_back_as_picked() {
+            use pattern_edit::{apply_pattern_edit, TrigBrush};
+            let names: Vec<String> =
+                serde_json::from_str(include_str!("../../src/utils/trigConditions.fixtures.json"))
+                    .unwrap();
+            assert_eq!(names.len(), 65);
+            let project = TestProject::new();
+            let file = project_reader::bank_file_path(&project.path, "B").unwrap();
+            let mut bank = BankFile::from_data_file(&file).unwrap();
+            // Code n on step n of T1 and M1; the 65th, 8:8, on step 1 of T2 and M2
+            for (code, _) in names.iter().enumerate() {
+                let (more, step) = ((code / 64) as u8, (code % 64) as u8);
+                for track in [more, 8 + more] {
+                    let steps = vec![step];
+                    for edit in [
+                        PatternEdit::Trigs {
+                            track,
+                            steps: steps.clone(),
+                            brush: TrigBrush::Trig,
+                            place: true,
+                        },
+                        PatternEdit::TrigCount {
+                            track,
+                            steps: steps.clone(),
+                            count: step % 8 + 1,
+                        },
+                        PatternEdit::Condition {
+                            track,
+                            steps,
+                            condition: code as u8,
+                        },
+                    ] {
+                        apply_pattern_edit(&mut bank, 0, &edit).unwrap();
+                    }
+                }
+            }
+            bank.to_data_file(&file).unwrap();
+            let pattern = &load(&project)[0];
+            for (code, name) in names.iter().enumerate() {
+                for first in [0, 8] {
+                    let step = &pattern.tracks[first + code / 64].steps[code % 64];
+                    let want = (code > 0).then_some(name.as_str());
+                    assert_eq!(step.trig_condition.as_deref(), want, "code {code}");
+                    assert_eq!(step.trig_repeats as usize, code % 64 % 8, "code {code}");
+                }
+            }
+        }
+
         /// What the app writes is what it then shows, and only where it was asked to
         #[test]
         fn every_setting_written_reads_back_in_the_app() {

@@ -356,11 +356,14 @@ Up is more, down is less, throughout.
 | PE170 | Slot | A short list does not scroll | Open the picker on a pool holding only a few samples | The list sits at the top, nothing is scrolled |
 | PE171 | Slot | Arrows do not jump the list | Open the picker and press the down arrow once | The cursor moves one row and the list does not jump - it only scrolls once the cursor would leave the view |
 | PE172 | Slot | Keyboard selection | In the picker, use the arrow keys then press Enter | The highlighted slot is assigned |
+| PE389 | Slot | Enter on the assigned slot | Open the picker and press Enter at once | It closes, nothing is written and the Part is not marked as changed |
 | PE173 | Slot | Search | Press Ctrl+F in the picker, then type | The search box takes focus and the list filters |
 | PE174 | Slot | Sorting | Click a picker column header | The slot list sorts by that column |
 | PE175 | Slot | Preview | Preview a sample from the picker | It plays, as on the Sample Slots pages |
+| PE388 | Slot | Player keys | In the picker press Space, Shift+Enter, Shift+L, Ctrl+Up, Ctrl+Down, Ctrl+Left and Ctrl+Right; then click in the search box and press Space | Play or pause, Auto-preview, Loop, volume up and down, back and forth in the sample; none of them moves the cursor in the list or assigns a slot; in the search box Space types a space |
 | PE176 | Slot | Escape closes without assigning | Open the picker, press Escape | The picker closes and the assignment is unchanged |
 | PE177 | Slot | Row context menu | Right-click a slot row in the picker | The menu reads Play, then Un-assign on the assigned row only, then Open in file explorer and Copy path to clipboard |
+| PE390 | Slot | Row context menu closes alone | Right-click a slot row and press Esc; right-click it again and click another row | The menu closes each time, the picker stays open and nothing is assigned |
 | PE178 | Slot | Un-assign | Choose Un-assign on the assigned row | The track points at an empty slot |
 | PE179 | Slot | Un-assign with a full pool | Fill every slot of a pool, then choose Un-assign on the assigned row | It is still offered. It empties the slot the track is on and leaves the track there, which is what the device writes - the tooltip says which slot and warns that another track on it loses its sample too |
 | PE180 | Slot | Un-assign does not move the track when the pool is full | After the above, look at the track header | It still names the same slot, which now holds nothing; the Part is not marked modified because only the pool changed |

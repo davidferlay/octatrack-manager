@@ -6,6 +6,7 @@ import {
   sampleLockOptions,
 } from './stepEdits'
 import type { FieldSpec } from './partFieldSpecs'
+import conditionNames from './trigConditions.fixtures.json'
 
 describe('step edit tables', () => {
   it('condition codes follow the device order', () => {
@@ -14,6 +15,17 @@ describe('step edit tables', () => {
     expect([CONDITIONS[9], CONDITIONS[29], CONDITIONS[30], CONDITIONS[64]]).toEqual(['1%', '99%', '1:2', '8:8'])
     expect(conditionCode('NotFill')).toBe(2)
     expect(conditionCode(null)).toBe(0)
+  })
+
+  it('every condition has the name and the code the bank reader gives it', () => {
+    // The Rust tests write each code of this same list and read its name back
+    expect(CONDITIONS).toEqual(conditionNames)
+    expect(conditionNames.map(conditionCode)).toEqual(conditionNames.map((_, code) => code))
+  })
+
+  it('every micro-timing reads back as the offset it came from, and an unknown one as none', () => {
+    for (const offset of MICRO_OFFSETS) expect(microOffset(microLabel(offset)), String(offset)).toBe(offset)
+    expect(microOffset('+1/7')).toBe(0)
   })
 
   it('micro-timing labels read as the reader writes them', () => {

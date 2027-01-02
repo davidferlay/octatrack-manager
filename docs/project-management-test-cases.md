@@ -9,7 +9,7 @@
 | PM2 | Context Menu | Right-click set header | Right-click on a Set header area | Context menu appears with: Copy Set, Rename Set, New Project, Open in File Manager, Copy path to clipboard, Delete Set |
 | PM3 | Context Menu | Right-click set area | Right-click on the Set card background (not on a project card) | Context menu appears with: Copy Set, Rename Set, New Project, Open in File Manager, Copy path to clipboard, Delete Set |
 | PM4 | Context Menu | Right-click grid background | Right-click on the projects-grid background (between cards) | Context menu appears with: Copy Set, Rename Set, New Project, Open in File Manager, Copy path to clipboard, Delete Set |
-| PM100 | Context Menu | Right-click "New project" card | Right-click on the "New Project" card inside a set | Set context menu appears (Copy Set, Rename Set, New Project, ...), same as right-clicking the set background |
+| PM176 | Context Menu | Right-click "New project" card | Right-click on the "New Project" card inside a set | Set context menu appears (Copy Set, Rename Set, New Project, ...), same as right-clicking the set background |
 | PM5 | Context Menu | Paste project appears after copy | Copy a project, then right-click set header | "Paste Project" option appears alongside other Set actions |
 | PM6 | Context Menu | No paste on project card | Copy a project, then right-click another project card | No "Paste Project" option in the menu |
 | PM7 | Context Menu | Right-click location header | Right-click on a location header | Context menu appears with: New Set, Open in File Manager |

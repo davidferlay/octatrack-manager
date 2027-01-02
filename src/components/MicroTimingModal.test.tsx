@@ -139,6 +139,27 @@ describe('MicroTimingModal', () => {
     expect(ends()).toEqual(names)
   })
 
+  it('an arrow on steps that differ starts from the grid', async () => {
+    const { onApply, user } = setup([trig(0, '+1/32'), trig(1)])
+    await user.click(screen.getByRole('button', { name: 'Later' }))
+    expect(read()).toBe('+1/384')
+    await user.click(apply())
+    expect(onApply).toHaveBeenCalledExactlyOnceWith(1)
+  })
+
+  it('Enter on a button is that button alone', async () => {
+    const { onApply, onClose, user } = setup()
+    slide(5)
+    screen.getByRole('button', { name: 'Clear' }).focus()
+    await user.keyboard('{Enter}')
+    expect(read()).toBe('ON GRID')
+    expect(onClose).not.toHaveBeenCalled()
+    screen.getByRole('button', { name: 'Cancel' }).focus()
+    await user.keyboard('{Enter}')
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(onApply).not.toHaveBeenCalled()
+  })
+
   it('Enter applies and Escape closes from the ruler, which has the focus', () => {
     const { onApply, onClose } = setup()
     fireEvent.keyDown(ruler(), { key: 'Enter' })

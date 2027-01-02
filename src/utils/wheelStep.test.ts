@@ -486,6 +486,38 @@ describe('stepping a parameter with the wheel', () => {
       expect(step).toHaveBeenCalledWith(1)
     })
 
+    it('a drag is not also a click on what it ends on; a press without a move is', () => {
+      vi.useFakeTimers()
+      try {
+        const { node } = attach(vi.fn())
+        const control = node.querySelector('.param-control') as HTMLElement
+        const clicked = vi.fn()
+        control.addEventListener('click', clicked)
+        press(control, 100)
+        moveTo(control, 80)
+        release(control, 80)
+        control.click()
+        expect(clicked).not.toHaveBeenCalled()
+        // Only the click of that release: the next one counts
+        vi.runAllTimers()
+        control.click()
+        expect(clicked).toHaveBeenCalledTimes(1)
+        press(control, 100)
+        release(control, 100)
+        control.click()
+        expect(clicked).toHaveBeenCalledTimes(2)
+        // Released elsewhere, no click follows: the next one is a click of its own
+        press(control, 100)
+        moveTo(control, 80)
+        release(control, 80)
+        vi.runAllTimers()
+        control.click()
+        expect(clicked).toHaveBeenCalledTimes(3)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('stops dragging once the element goes away', () => {
       const step = vi.fn()
       const { node, detach } = attach(step)
@@ -859,5 +891,41 @@ describe('the wheel while the page scrolls', () => {
     moveTo(80, 50)
     turn(field, 80, 50)
     expect(step).toHaveBeenCalledWith(1)
+  })
+})
+
+describe('one turn of the wheel steps one field', () => {
+  let uninstall: (() => void)[]
+  beforeEach(() => { uninstall = [installSelectWheelStepping(), installRangeWheelStepping(), installToggleWheelStepping()] })
+  afterEach(() => { uninstall.forEach((u) => u()); document.body.innerHTML = '' })
+
+  const turn = (on: Element) => on.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true }))
+
+  it('a turn a control took on its own is not taken again', () => {
+    document.body.innerHTML = `<div id="own">
+      <select><option>a</option><option selected>b</option><option>c</option></select>
+      <input type="range" min="0" max="10" value="5">
+      <div class="tools-toggle-group"><button class="tools-toggle-btn selected">a</button><button class="tools-toggle-btn">b</button></div>
+    </div>`
+    const [select, slider, toggle] = [document.querySelector('select')!, document.querySelector('input')!, document.querySelector('button')!]
+    const clicked = vi.fn()
+    document.querySelectorAll('button')[1].addEventListener('click', clicked)
+    const own = (e: Event) => e.preventDefault()
+    const box = document.querySelector('#own')!
+    box.addEventListener('wheel', own)
+    for (const on of [select, slider, toggle]) turn(on)
+    expect([select.value, slider.value, clicked.mock.calls.length]).toEqual(['b', '5', 0])
+    box.removeEventListener('wheel', own)
+    for (const on of [select, slider, toggle]) turn(on)
+    expect([select.value, slider.value, clicked.mock.calls.length]).toEqual(['c', '6', 1])
+  })
+
+  it('a slider that names no bounds goes from 0 to 100', () => {
+    document.body.innerHTML = '<input type="range" value="99">'
+    const slider = document.querySelector('input')!
+    turn(slider)
+    expect(slider.value).toBe('100')
+    expect(turn(slider)).toBe(true)
+    expect(slider.value).toBe('100')
   })
 })

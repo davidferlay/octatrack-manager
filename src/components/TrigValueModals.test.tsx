@@ -272,3 +272,22 @@ describe('ConditionModal', () => {
     expect(within(screen.getByRole('dialog')).queryByLabelText('Search')).toBeNull()
   })
 })
+
+describe('the keyboard on the buttons of both windows', () => {
+  it.each([
+    ['Trig count', TrigCountModal, { trig_repeats: 2 }, 0],
+    ['Condition', ConditionModal, { trig_condition: '1:2' }, 0],
+  ] as const)('%s: Enter is the button, not Apply, until it is on Apply', async (_, Window, over, cleared) => {
+    const onApply = vi.fn()
+    const onClose = vi.fn()
+    const user = userEvent.setup()
+    render(<Window steps={[trig(0, over)]} length={16} subtitle="Step 1" onApply={onApply} onClose={onClose} />)
+    button('Clear').focus()
+    await user.keyboard('{Enter}')
+    expect([onApply.mock.calls, onClose.mock.calls]).toEqual([[], []])
+    button('Apply').focus()
+    await user.keyboard('{Enter}')
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(onApply).toHaveBeenCalledExactlyOnceWith(Window === TrigCountModal ? 1 : cleared)
+  })
+})

@@ -172,3 +172,12 @@ describe('PickerButton', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
+
+describe('PickerModal, further', () => {
+  it('a card carries the icon of its value, and only then', () => {
+    const { dialog } = open({ options: options(2, (i) => (i ? {} : { icon: 'fa-play' })) })
+    const [first, second] = [...dialog.querySelectorAll('.picker-option')]
+    expect(first.querySelector('i')).toHaveClass('fas', 'fa-play')
+    expect(second.querySelector('i')).toBeNull()
+  })
+})

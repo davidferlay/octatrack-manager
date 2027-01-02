@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { clearStepsEdit, PatternMenu } from './PatternMenu'
@@ -192,5 +192,37 @@ describe('PatternMenu', () => {
   it('can clear a track holding recorder trigs only', () => {
     open({ pattern: pattern(16, { 0: { 0: { recorder: true } } }) })
     expect(item('Clear track')).toBeEnabled()
+  })
+})
+
+describe('PatternMenu with nothing to clear', () => {
+  it('a track or a pattern without trigs has no Clear', () => {
+    open({ pattern: pattern(16, { 3: { 0: TRIG } }) })
+    expect(item('Clear track')).toBeDisabled()
+    expect(item('Clear pattern')).toBeEnabled()
+    cleanup()
+    open({ pattern: pattern(16) })
+    expect(item('Clear track')).toBeDisabled()
+    expect(item('Clear pattern')).toBeDisabled()
+  })
+})
+
+describe('PatternMenu on a Mac', () => {
+  afterEach(() => { vi.restoreAllMocks(); vi.resetModules() })
+
+  it('names the Cmd keys', async () => {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel')
+    vi.resetModules()
+    const { PatternMenu: OnMac } = await import('./PatternMenu')
+    render(
+      <OnMac
+        x={0} y={0} onStep place={{ bank: 0, pattern: 0, track: 0 }} pattern={pattern(16, { 0: { 0: TRIG } })} selected={[0]} held={null} isEditMode
+        onCopy={vi.fn()} onPaste={vi.fn()} onClear={vi.fn()} onOpen={vi.fn()} onClose={vi.fn()}
+      />,
+    )
+    const text = screen.getByRole('menu').textContent
+    expect(text).toContain('Cmd+C')
+    expect(text).toContain('Cmd+V')
+    expect(text).not.toContain('Ctrl')
   })
 })

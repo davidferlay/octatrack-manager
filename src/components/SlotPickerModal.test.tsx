@@ -4,6 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { SlotPickerModal } from './SlotPickerModal'
 import type { SlotChoice } from './PartsPanel'
 
+const invokeMock = vi.fn(async (..._args: unknown[]): Promise<unknown> => new ArrayBuffer(8))
+vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invokeMock(...args) }))
+
 /** 128 slots, with samples in the ones named - the shape the backend always returns. */
 function pool(samples: Record<number, string>): SlotChoice[] {
   return Array.from({ length: 128 }, (_, i) => ({
@@ -56,7 +59,7 @@ async function menuOn(filename: string) {
   return document.querySelector('.context-menu') as HTMLElement
 }
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => { vi.clearAllMocks(); localStorage.clear() })
 
 describe('the slot list', () => {
   it('lists the loaded slots of that pool only', async () => {
@@ -310,5 +313,137 @@ describe('as a sample lock picker', () => {
   it('a Part picker has no TRK DEFAULT', async () => {
     await renderPicker()
     expect(screen.queryByRole('button', { name: 'TRK DEFAULT' })).not.toBeInTheDocument()
+  })
+})
+
+describe('the keyboard', () => {
+  const cursor = () => document.querySelector('.slot-picker-row.cursor .slot-picker-filename')?.textContent
+  const key = async (k: string, over: KeyboardEventInit = {}, on: Element = document.body) => {
+    const taken = !fireEvent.keyDown(on, { key: k, ...over })
+    await act(async () => {})
+    return taken
+  }
+  const search = () => screen.getByPlaceholderText('Search...')
+
+  it('the arrows walk the list and stop at its ends, Enter assigns', async () => {
+    const { onPick, onClose } = await renderPicker()
+    const seen = []
+    for (const k of ['ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp']) {
+      await key(k)
+      seen.push(cursor())
+    }
+    expect(seen).toEqual(['kick.wav', 'snare.wav', 'hat.wav', 'hat.wav', 'snare.wav'])
+    await key('Enter')
+    expect(onPick).toHaveBeenCalledExactlyOnceWith(1)
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('Enter on the slot already played closes and changes nothing', async () => {
+    const { onPick, onClose } = await renderPicker()
+    await key('Enter')
+    expect(onPick).not.toHaveBeenCalled()
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('Enter does nothing when the search matches no slot', async () => {
+    const { onPick, onClose } = await renderPicker()
+    fireEvent.change(search(), { target: { value: 'nothing' } })
+    await key('Enter', {}, search())
+    expect([onPick.mock.calls, onClose.mock.calls]).toEqual([[], []])
+  })
+
+  it('Ctrl+F goes to the search box, where the arrows and Enter still act on the list', async () => {
+    const { onPick } = await renderPicker()
+    await key('f', { ctrlKey: true })
+    expect(search()).toHaveFocus()
+    fireEvent.change(search(), { target: { value: 'a' } })
+    await act(async () => {})
+    expect(cursor()).toBe('kick.wav')
+    await key('ArrowDown', {}, search())
+    await key('Enter', {}, search())
+    expect(onPick).toHaveBeenCalledOnce()
+  })
+
+  it('a first Escape empties the search box', async () => {
+    const { onClose } = await renderPicker()
+    search().focus()
+    fireEvent.change(search(), { target: { value: 'hat' } })
+    await key('Escape', {}, search())
+    expect(search()).toHaveValue('')
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('Shift+Enter and Shift+L switch Auto-preview and Loop, and assign nothing', async () => {
+    const { onPick } = await renderPicker()
+    for (const [name, k] of [['Auto-preview', 'Enter'], ['Loop', 'L'], ['Loop', 'l']]) {
+      const before = screen.getByRole('button', { name }).getAttribute('aria-pressed')
+      expect(await key(k, { shiftKey: true })).toBe(true)
+      expect(screen.getByRole('button', { name }).getAttribute('aria-pressed'), k).not.toBe(before)
+    }
+    expect(onPick).not.toHaveBeenCalled()
+  })
+
+  it('Ctrl+Up and Ctrl+Down set the volume, and leave the list where it is', async () => {
+    await renderPicker()
+    const volume = () => Number(screen.getByRole('slider', { name: 'Volume' }).getAttribute('aria-valuenow'))
+    const before = volume()
+    await key('ArrowDown', { ctrlKey: true })
+    expect(volume()).toBeLessThan(before)
+    await key('ArrowUp', { metaKey: true })
+    expect(volume()).toBe(before)
+    for (const k of ['ArrowLeft', 'ArrowRight']) expect(await key(k, { ctrlKey: true }), k).toBe(true)
+    expect(cursor()).toBe('kick.wav')
+  })
+
+  it('Alt with an arrow is left to the system', async () => {
+    await renderPicker()
+    expect(await key('ArrowDown', { altKey: true })).toBe(false)
+    expect(cursor()).toBe('kick.wav')
+  })
+
+  it('Space plays from the list; in the search box it types, on a button it presses', async () => {
+    await renderPicker()
+    expect(await key(' ')).toBe(true)
+    expect(await key(' ', {}, search())).toBe(false)
+    expect(await key(' ', {}, screen.getByRole('button', { name: 'Cancel' }))).toBe(false)
+  })
+})
+
+describe('the row context menu, further', () => {
+  const line = (menu: HTMLElement, name: string) => within(menu).getByRole('button', { name })
+  const sent = (cmd: string) => invokeMock.mock.calls.filter((c) => c[0] === cmd).map((c) => c[1])
+
+  it('shows and copies the path of the sample, from the project or as it stands', async () => {
+    const writeText = vi.fn()
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    await renderPicker({ slots: pool({ 1: '../AUDIO/kick.wav', 2: '/other/snare.wav', 3: 'C:\\set\\hat.wav' }) })
+    for (const name of ['kick.wav', 'snare.wav', 'hat.wav']) {
+      fireEvent.click(line(await menuOn(name), 'Open in file explorer'))
+      expect(document.querySelector('.context-menu')).toBeNull()
+      fireEvent.click(line(await menuOn(name), 'Copy path to clipboard'))
+    }
+    const paths = ['/set/MyProject/../AUDIO/kick.wav', '/other/snare.wav', 'C:\\set\\hat.wav']
+    expect(sent('reveal_in_file_manager')).toEqual(paths.map((path) => ({ path })))
+    expect(writeText.mock.calls).toEqual(paths.map((path) => [path]))
+  })
+
+  it('Play closes the menu and keeps the picker open', async () => {
+    const { onClose, onPick } = await renderPicker()
+    fireEvent.click(line(await menuOn('hat.wav'), 'Play'))
+    await act(async () => {})
+    expect(document.querySelector('.context-menu')).toBeNull()
+    expect([onClose.mock.calls, onPick.mock.calls]).toEqual([[], []])
+  })
+
+  it('closes on Escape and on a click elsewhere, and the picker stays', async () => {
+    const { onClose } = await renderPicker()
+    await menuOn('hat.wav')
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(document.querySelector('.context-menu')).toBeNull()
+    await menuOn('hat.wav')
+    fireEvent.click(row('kick.wav'))
+    await act(async () => {})
+    expect(document.querySelector('.context-menu')).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
   })
 })
