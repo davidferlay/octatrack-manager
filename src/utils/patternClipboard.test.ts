@@ -97,12 +97,13 @@ describe('pasteEdit', () => {
 describe('keyPlace', () => {
   const last = { bank: 0, pattern: 2, track: 3 }
 
-  it('is the only card shown, whatever was clicked before', () => {
-    expect(keyPlace(last, { bank: 1, pattern: 4, tracks: [8] })).toEqual({ bank: 1, pattern: 4, track: 8 })
-    expect(keyPlace(null, { bank: 1, pattern: 4, tracks: [8] })).toEqual({ bank: 1, pattern: 4, track: 8 })
+  it('is the card of the selected steps, never another one, be it the only one shown', () => {
+    expect(keyPlace(last, { bank: 0, pattern: 2, tracks: [3] })).toEqual(last)
+    expect(keyPlace(last, { bank: 1, pattern: 4, tracks: [8] })).toBeNull()
+    expect(keyPlace(null, { bank: 1, pattern: 4, tracks: [8] })).toBeNull()
   })
 
-  it('is the card clicked last among several, as long as it is shown', () => {
+  it('goes with that card: nothing once it is not shown', () => {
     const audio = [0, 1, 2, 3, 4, 5, 6, 7]
     expect(keyPlace(last, { bank: 0, pattern: 2, tracks: audio })).toEqual(last)
     expect(keyPlace(last, { bank: null, pattern: null, tracks: [3] })).toEqual(last)

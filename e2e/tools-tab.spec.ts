@@ -3927,6 +3927,7 @@ const bankCalls = (page: Page) => page.evaluate(() => (window as any).__copyBank
 const copyCalls = (page: Page) => page.evaluate(() => (window as any).__copyCalls__ ?? [])
 
 /** Letters of the selected buttons in a panel, in DOM order. */
+/** Read it with expect.poll: the destination follows the source one render later */
 async function selectedLabels(page: Page, panel: string, kind: string) {
   return page.locator(`${panel} .tools-multi-btn.${kind}.selected:not(.tools-select-all)`).allTextContents()
 }
@@ -3942,59 +3943,59 @@ test.describe('Tools Tab - Copy Banks multi-select source', () => {
   })
 
   test('starts on a single source bank', async ({ page }) => {
-    expect(await selectedLabels(page, source, 'bank-btn')).toEqual(['A'])
+    await expect.poll(() => selectedLabels(page, source, 'bank-btn')).toEqual(['A'])
   })
 
   test('shift-click selects the range between the anchor and the click', async ({ page }) => {
     // Bank A is selected by default, so it is already the anchor.
     await bank(page, source, 'D').click({ modifiers: ['Shift'] })
-    expect(await selectedLabels(page, source, 'bank-btn')).toEqual(['A', 'B', 'C', 'D'])
+    await expect.poll(() => selectedLabels(page, source, 'bank-btn')).toEqual(['A', 'B', 'C', 'D'])
   })
 
   test('shift-click backwards selects the same range', async ({ page }) => {
     await bank(page, source, 'D').click()
     await bank(page, source, 'B').click({ modifiers: ['Shift'] })
-    expect(await selectedLabels(page, source, 'bank-btn')).toEqual(['B', 'C', 'D'])
+    await expect.poll(() => selectedLabels(page, source, 'bank-btn')).toEqual(['B', 'C', 'D'])
   })
 
   test('a second shift-click re-ranges from the same anchor', async ({ page }) => {
     await bank(page, source, 'D').click({ modifiers: ['Shift'] })
     await bank(page, source, 'B').click({ modifiers: ['Shift'] })
-    expect(await selectedLabels(page, source, 'bank-btn')).toEqual(['A', 'B'])
+    await expect.poll(() => selectedLabels(page, source, 'bank-btn')).toEqual(['A', 'B'])
   })
 
   test('ctrl-click adds a bank without dropping the others', async ({ page }) => {
     await bank(page, source, 'C').click({ modifiers: ['ControlOrMeta'] })
-    expect(await selectedLabels(page, source, 'bank-btn')).toEqual(['A', 'C'])
+    await expect.poll(() => selectedLabels(page, source, 'bank-btn')).toEqual(['A', 'C'])
   })
 
   test('ctrl-click on a selected bank removes it', async ({ page }) => {
     await bank(page, source, 'C').click({ modifiers: ['ControlOrMeta'] })
     await bank(page, source, 'A').click({ modifiers: ['ControlOrMeta'] })
-    expect(await selectedLabels(page, source, 'bank-btn')).toEqual(['C'])
+    await expect.poll(() => selectedLabels(page, source, 'bank-btn')).toEqual(['C'])
   })
 
   test('a plain click collapses the selection back to one bank', async ({ page }) => {
     await bank(page, source, 'D').click({ modifiers: ['Shift'] })
     await bank(page, source, 'C').click()
-    expect(await selectedLabels(page, source, 'bank-btn')).toEqual(['C'])
+    await expect.poll(() => selectedLabels(page, source, 'bank-btn')).toEqual(['C'])
   })
 
   test('the destination locks to as many banks as the source', async ({ page }) => {
     await bank(page, source, 'C').click({ modifiers: ['Shift'] })
-    expect((await selectedLabels(page, dest, 'bank-btn')).length).toBe(3)
+    await expect.poll(async () => (await selectedLabels(page, dest, 'bank-btn')).length).toBe(3)
   })
 
   test('clicking a destination starts the run there', async ({ page }) => {
     await bank(page, source, 'C').click({ modifiers: ['Shift'] })
     await bank(page, dest, 'E').click()
-    expect(await selectedLabels(page, dest, 'bank-btn')).toEqual(['E', 'F', 'G'])
+    await expect.poll(() => selectedLabels(page, dest, 'bank-btn')).toEqual(['E', 'F', 'G'])
   })
 
   test('a run near the end slides back so it fits', async ({ page }) => {
     await bank(page, source, 'C').click({ modifiers: ['Shift'] })
     await bank(page, dest, 'P').click()
-    expect(await selectedLabels(page, dest, 'bank-btn')).toEqual(['N', 'O', 'P'])
+    await expect.poll(() => selectedLabels(page, dest, 'bank-btn')).toEqual(['N', 'O', 'P'])
   })
 
   test('the destination All button is disabled while the run is locked', async ({ page }) => {
@@ -4007,7 +4008,7 @@ test.describe('Tools Tab - Copy Banks multi-select source', () => {
   test('one source bank still fans out to several destinations', async ({ page }) => {
     await bank(page, dest, 'C').click()
     await bank(page, dest, 'D').click()
-    expect((await selectedLabels(page, dest, 'bank-btn')).length).toBeGreaterThan(1)
+    await expect.poll(async () => (await selectedLabels(page, dest, 'bank-btn')).length).toBeGreaterThan(1)
 
     await runExecute(page)
     const calls = await bankCalls(page)
@@ -4069,27 +4070,27 @@ test.describe('Tools Tab - Copy Patterns multi-select source', () => {
   test('shift-click selects a range of source patterns', async ({ page }) => {
     // Pattern 1 is selected by default, so it is already the anchor.
     await pattern(page, source, 4).click({ modifiers: ['Shift'] })
-    expect(await selectedLabels(page, source, 'pattern-btn')).toEqual(['1', '2', '3', '4'])
+    await expect.poll(() => selectedLabels(page, source, 'pattern-btn')).toEqual(['1', '2', '3', '4'])
   })
 
   test('ctrl-click picks discrete source patterns', async ({ page }) => {
     await pattern(page, source, 5).click({ modifiers: ['ControlOrMeta'] })
     await pattern(page, source, 9).click({ modifiers: ['ControlOrMeta'] })
-    expect(await selectedLabels(page, source, 'pattern-btn')).toEqual(['1', '5', '9'])
+    await expect.poll(() => selectedLabels(page, source, 'pattern-btn')).toEqual(['1', '5', '9'])
   })
 
   test('the destination locks to the same number of patterns', async ({ page }) => {
     await pattern(page, source, 3).click({ modifiers: ['Shift'] })
-    expect((await selectedLabels(page, dest, 'pattern-btn')).length).toBe(3)
+    await expect.poll(async () => (await selectedLabels(page, dest, 'pattern-btn')).length).toBe(3)
 
     await pattern(page, dest, 5).click()
-    expect(await selectedLabels(page, dest, 'pattern-btn')).toEqual(['5', '6', '7'])
+    await expect.poll(() => selectedLabels(page, dest, 'pattern-btn')).toEqual(['5', '6', '7'])
   })
 
   test('the destination run slides back so it fits', async ({ page }) => {
     await pattern(page, source, 3).click({ modifiers: ['Shift'] })
     await pattern(page, dest, 16).click()
-    expect(await selectedLabels(page, dest, 'pattern-btn')).toEqual(['14', '15', '16'])
+    await expect.poll(() => selectedLabels(page, dest, 'pattern-btn')).toEqual(['14', '15', '16'])
   })
 
   test('execute sends the source and destination patterns one for one', async ({ page }) => {
@@ -4116,8 +4117,8 @@ test.describe('Tools Tab - Copy Patterns multi-select source', () => {
 
   test('All selects every source pattern and syncs the destination', async ({ page }) => {
     await page.locator(`${source} .tools-multi-btn.pattern-btn.tools-select-all`, { hasText: 'All' }).click()
-    expect((await selectedLabels(page, source, 'pattern-btn')).length).toBe(16)
-    expect((await selectedLabels(page, dest, 'pattern-btn')).length).toBe(16)
+    await expect.poll(async () => (await selectedLabels(page, source, 'pattern-btn')).length).toBe(16)
+    await expect.poll(async () => (await selectedLabels(page, dest, 'pattern-btn')).length).toBe(16)
     await expect(pattern(page, dest, 1)).toBeDisabled()
   })
 
@@ -4209,18 +4210,18 @@ test.describe('Tools Tab - source project selection', () => {
     const sourceBankB = page.locator('.tools-source-panel .tools-multi-btn.bank-btn', { hasText: /^B$/ })
     await expect(sourceBankB).toBeEnabled()
     await sourceBankB.click({ modifiers: ['Shift'] })
-    expect(await selectedLabels(page, '.tools-source-panel', 'bank-btn')).toEqual(['A', 'B'])
+    await expect.poll(() => selectedLabels(page, '.tools-source-panel', 'bank-btn')).toEqual(['A', 'B'])
   })
 
   test('a source bank that the new project lacks is dropped from the selection', async ({ page }) => {
     await openToolsPanel(page, 'copy_bank', { withOtherProject: true })
     const sourcePanel = '.tools-source-panel'
     await page.locator(`${sourcePanel} .tools-multi-btn.bank-btn`, { hasText: /^C$/ }).click()
-    expect(await selectedLabels(page, sourcePanel, 'bank-btn')).toEqual(['C'])
+    await expect.poll(() => selectedLabels(page, sourcePanel, 'bank-btn')).toEqual(['C'])
 
     await page.locator(sourceBtn).click()
     await pickOtherProject(page)
-    expect(await selectedLabels(page, sourcePanel, 'bank-btn')).toEqual([])
+    await expect.poll(() => selectedLabels(page, sourcePanel, 'bank-btn')).toEqual([])
   })
 
   test('copy_bank is sent with the chosen source project', async ({ page }) => {

@@ -98,6 +98,7 @@ Up is more, down is less, throughout.
 | PE51 | Wheel | A list at its end hands the wheel back | Set a drop-down to its first or last entry, then keep turning the wheel that way | The page scrolls, rather than being stuck because the pointer is over a list with nowhere left to go |
 | PE52 | Wheel | Every drop-down in the app | Hover the bank, track, pattern and tools drop-downs in turn and use the wheel | Each steps through its own entries, and the page follows as if the entry had been picked from the list |
 | PE53 | Wheel | A disabled drop-down | Hover a drop-down that is greyed out and use the wheel | Nothing changes, and the page scrolls as usual |
+| PE387 | Wheel | Scrolling past the fields | In Edit mode on the ALL page, scroll down with the wheel so that knobs and lists pass under the pointer; stop with one under it and scroll on; then move the pointer a little, wait a moment and turn the wheel | The page scrolls on and no value changes; once the pointer has moved, the parameter under it steps |
 
 ## Parameter help on hover
 

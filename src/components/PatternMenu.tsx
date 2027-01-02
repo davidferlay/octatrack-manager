@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { Pattern } from '../context/ProjectsContext'
+import type { Pattern, TrackInfo } from '../context/ProjectsContext'
 import type { PatternEdit } from '../utils/patternSettings'
 import { stepList } from '../utils/stepDetails'
 import { editTargets, playsSlots } from '../utils/stepEdits'
@@ -18,8 +18,9 @@ export function clearStepsEdit(pattern: Pattern, track: number, selected: number
   return steps.length ? trigsEdit(track, steps, 'erase', 'remove') : null
 }
 
-const holdsTrigs = (pattern: Pattern, tracks: number[]) =>
-  tracks.some((t) => { const k = kindsIn(pattern.tracks[t].steps); return k.main || k.rec })
+/** Whether any of the tracks has a trig, a recorder trig included, past the pattern's length too */
+export const holdsTrigs = (tracks: TrackInfo[]) =>
+  tracks.some((t) => { const k = kindsIn(t.steps); return k.main || k.rec })
 
 /** The windows of a trig's values, each with the icon of its title */
 const WINDOWS: [open: StepWindow, label: string, icon: ReactNode][] = [
@@ -55,8 +56,8 @@ export function PatternMenu({ x, y, onStep, place, pattern, selected, held, isEd
   const shown = selected.filter((n) => n < pattern.length)
   const clears: Record<Level, PatternEdit | null> = {
     steps: clearStepsEdit(pattern, track, shown),
-    track: holdsTrigs(pattern, [track]) ? { kind: 'clear_track', track } : null,
-    pattern: holdsTrigs(pattern, pattern.tracks.map((_, t) => t)) ? { kind: 'clear_pattern' } : null,
+    track: holdsTrigs([pattern.tracks[track]]) ? { kind: 'clear_track', track } : null,
+    pattern: holdsTrigs(pattern.tracks) ? { kind: 'clear_pattern' } : null,
   }
   const group = (level: Level, name: string) => {
     const refusal = !isEditMode ? 'Edit mode only' : pasteRefusal(held, level, track)

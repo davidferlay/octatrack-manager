@@ -13,9 +13,9 @@ import { BRUSH_INDICATOR, MAIN_BRUSHES, SOURCE_NAMES, brushNote, type Brush } fr
 import { hoverStep, useTrigBrush, type BrushGrid } from "../hooks/useTrigBrush";
 import { TrigBrushPalette } from "./TrigBrushPalette";
 import { isModalOpen } from "../hooks/useEscapeClose";
-import { PatternMenu, clearStepsEdit } from "./PatternMenu";
+import { PatternMenu, clearStepsEdit, holdsTrigs } from "./PatternMenu";
 import {
-  keyPlace, kindsIn, landing, pasteEdit, pasteRefusal, trackName,
+  keyPlace, kindsIn, landing, pasteEdit, pasteRefusal, patternName, trackName,
   type Clip, type CopyWhat, type Held, type Kinds, type Level, type Place,
 } from "../utils/patternClipboard";
 import { NO_STEPS, arrowOrigin, clickSelection, rangeSelection, singleSelection, type StepSelection } from "../utils/stepSelection";
@@ -112,8 +112,9 @@ function loadHiddenIndicators(): string[] {
  * and the filters survive leaving the tab and coming back.
  */
 export function usePatternsView() {
-  // Selected steps, shared by every card shown (each card's panel covers its own track)
+  // Selected steps, and the card they are on: no other card shows them selected
   const [selection, setSelection] = useState<StepSelection>(NO_STEPS);
+  const [selectedPlace, setSelectedPlace] = useState<Place | null>(null);
   // Indicator visibility filters: global (persisted) and per pattern card (session-only,
   // keyed "bank-pattern-track"). An indicator renders only if hidden in neither.
   const [hiddenIndicators, setHiddenIndicators] = useState<string[]>(loadHiddenIndicators);
@@ -148,6 +149,8 @@ export function usePatternsView() {
   return {
     selection,
     setSelection,
+    selectedPlace,
+    setSelectedPlace,
     hiddenIndicators,
     cardHiddenIndicators,
     toggleGlobalIndicator,
@@ -221,6 +224,8 @@ export function PatternsPanel({
   const {
     selection,
     setSelection,
+    selectedPlace,
+    setSelectedPlace,
     hiddenIndicators,
     cardHiddenIndicators,
     toggleGlobalIndicator,
@@ -240,18 +245,29 @@ export function PatternsPanel({
     setHeld,
   } = view;
 
-  // The selected steps, in step order
-  const selectedSteps = selection.steps;
-  const clearSelection = () => setSelection(NO_STEPS);
-  // A click on a step: Ctrl (Cmd) adds or removes it, Shift selects from the last clicked one
-  const clickStep = (e: React.MouseEvent, step: number, place: Place) => {
-    setLastPlace(place);
-    setSelection((sel) => clickSelection(sel, step, { toggle: e.ctrlKey || e.metaKey, range: e.shiftKey }));
+  const cardOf = ({ bank, pattern, track }: Place) => `${bank}-${pattern}-${track}`;
+  /** The card of the selected steps, null while it is off screen: they wait there, out of reach of the keys */
+  const activePlace = keyPlace(selectedPlace, {
+    bank: selectedBankIndex === ALL_BANKS ? null : selectedBankIndex,
+    pattern: selectedPatternIndex === ALL_PATTERNS ? null : selectedPatternIndex,
+    tracks: selectedTrackIndex === ALL_AUDIO_TRACKS ? [0, 1, 2, 3, 4, 5, 6, 7]
+      : selectedTrackIndex === ALL_MIDI_TRACKS ? [8, 9, 10, 11, 12, 13, 14, 15] : [selectedTrackIndex],
+  });
+  /** The selected steps of a card, in step order */
+  const stepsOn = (card: Place): number[] => (activePlace && cardOf(activePlace) === cardOf(card) ? selection.steps : []);
+  const select = ({ bank, pattern, track }: Place, steps: StepSelection) => {
+    setSelectedPlace({ bank, pattern, track });
+    setSelection(steps);
   };
-  // The card whose step was clicked last: where the copy, paste and clear keys act
-  const [lastPlace, setLastPlace] = useState<Place | null>(null);
+  const clearSelection = () => setSelection(NO_STEPS);
+  // A click on a step: Ctrl (Cmd) adds or removes it, Shift selects from the last clicked one,
+  // both among the steps of its card
+  const clickStep = (e: React.MouseEvent, step: number, card: Place) =>
+    select(card, clickSelection(stepsOn(card).length ? selection : NO_STEPS, step, { toggle: e.ctrlKey || e.metaKey, range: e.shiftKey }));
   const [menu, setMenu] = useState<{ x: number; y: number; onStep: boolean; place: Place } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
+  /** The pattern Clear pattern waits for an answer on */
+  const [clearing, setClearing] = useState<Place | null>(null);
   /** The open window of the selected trigs' values, and the card it acts on */
   const [stepWindow, setStepWindow] = useState<{ cardKey: string; open: StepWindow } | null>(null);
 
@@ -259,7 +275,6 @@ export function PatternsPanel({
   // write's bank reload, so they take no click meanwhile; other steps do
   const [writingSteps, setWritingSteps] = useState<ReadonlySet<string>>(new Set());
   const stepKey = (g: Place, step: number) => `${g.bank}:${g.pattern}:${g.track}:${step}`;
-  const cardOf = ({ bank, pattern, track }: Place) => `${bank}-${pattern}-${track}`;
   const onBrushEdit = useCallback((grid: Place, edit: PatternEdit) => {
     const keys = 'steps' in edit && Array.isArray(edit.steps) ? edit.steps.map((s) => stepKey(grid, typeof s === 'number' ? s : s.step)) : [];
     const mark = (on: boolean) => setWritingSteps((prev) => {
@@ -273,10 +288,7 @@ export function PatternsPanel({
   const trigBrush = useTrigBrush({
     isEditMode,
     onEdit: onBrushEdit,
-    onSelectRange: ({ bank, pattern, track }, from, to) => {
-      setLastPlace({ bank, pattern, track });
-      setSelection(rangeSelection(from, to));
-    },
+    onSelectRange: (grid, from, to) => select(grid, rangeSelection(from, to)),
     busy: (g, step) => writingSteps.has(stepKey(g, step)),
   });
   const brushHeld = trigBrush.brush !== 'select';
@@ -306,7 +318,7 @@ export function PatternsPanel({
     const pattern = patternAt(place);
     if (!pattern) return;
     const { track } = place;
-    const steps = level === 'steps' ? selectedSteps.filter((n) => n < pattern.length) : [];
+    const steps = level === 'steps' ? stepsOn(place).filter((n) => n < pattern.length) : [];
     if (level === 'steps' && !steps.length) return;
     const own = pattern.tracks[track].steps;
     const copied = level === 'steps' ? steps.map((n) => own[n]) : level === 'track' ? own : pattern.tracks.flatMap((t) => t.steps);
@@ -325,13 +337,13 @@ export function PatternsPanel({
     const pattern = patternAt(place);
     if (!held || !pattern || pasteRefusal(held, held.level, place.track)) return;
     const own = pattern.tracks[place.track].steps;
-    const under = held.level === 'steps' ? landing(held.steps, selectedSteps, pattern.length).map(({ to }) => own[to])
+    const under = held.level === 'steps' ? landing(held.steps, stepsOn(place), pattern.length).map(({ to }) => own[to])
       : held.level === 'track' ? own : pattern.tracks.flatMap((t) => t.steps);
     if (!under.length) return;
     const gone = kindsIn(under);
     showKinds({ main: held.kinds.main || gone.main, rec: held.kinds.rec || gone.rec });
     void held.clip.then((clip) => {
-      const edit = pasteEdit(held, clip, place, selectedSteps, pattern.length);
+      const edit = pasteEdit(held, clip, place, stepsOn(place), pattern.length);
       return edit && onBrushEdit(place, edit);
     }, () => {});
   };
@@ -356,14 +368,13 @@ export function PatternsPanel({
     if (at == null && (target.closest('input, textarea') || textMarked.current)) return;
     e.preventDefault();
     if (!textMarked.current) window.getSelection()?.removeAllRanges();
-    if (at != null && !selectedSteps.includes(Number(at))) setSelection(singleSelection(Number(at)));
-    setLastPlace(place);
+    if (at != null && !stepsOn(place).includes(Number(at))) select(place, singleSelection(Number(at)));
     setMenu({ x: e.clientX, y: e.clientY, onStep: at != null, place });
   };
 
   // Ctrl+C, Ctrl+V and Delete on the selected steps. On every render: it reads most of the view
   useEffect(() => {
-    if (!selectedSteps.length) return;
+    if (!activePlace || !selection.steps.length) return;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as Element | null;
       if (e.altKey || e.shiftKey || ['INPUT', 'SELECT', 'TEXTAREA'].includes(target?.tagName ?? '')) return;
@@ -376,23 +387,17 @@ export function PatternsPanel({
       // details is not meant for its step
       if (act === 'copy' && String(window.getSelection())) return;
       if (act === 'clear' && target?.closest('.parameter-details-panel')) return;
-      const place = keyPlace(lastPlace, {
-        bank: selectedBankIndex === ALL_BANKS ? null : selectedBankIndex,
-        pattern: selectedPatternIndex === ALL_PATTERNS ? null : selectedPatternIndex,
-        tracks: selectedTrackIndex === ALL_AUDIO_TRACKS ? [0, 1, 2, 3, 4, 5, 6, 7]
-          : selectedTrackIndex === ALL_MIDI_TRACKS ? [8, 9, 10, 11, 12, 13, 14, 15] : [selectedTrackIndex],
-      });
-      const pattern = place && patternAt(place);
+      const pattern = patternAt(activePlace);
       if (!pattern) return;
       e.preventDefault();
-      if (act === 'copy') copyAt(place, 'steps');
+      if (act === 'copy') copyAt(activePlace, 'steps');
       if (!isEditMode || act === 'copy') return;
       if (act === 'paste') {
-        if (held?.level === 'steps') pasteAt(place);
+        if (held?.level === 'steps') pasteAt(activePlace);
         return;
       }
-      const edit = clearStepsEdit(pattern, place.track, selectedSteps);
-      if (edit) clearAt(place, edit);
+      const edit = clearStepsEdit(pattern, activePlace.track, selection.steps);
+      if (edit) clearAt(activePlace, edit);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -429,13 +434,8 @@ export function PatternsPanel({
   // first/last step switches to the previous/next pattern.
   useEffect(() => {
     const origin = arrowOrigin(selection);
-    if (origin === null) return;
-    const patternLength = (patternIdx: number): number => {
-      const bankIdx = selectedBankIndex === ALL_BANKS
-        ? Array.from(loadedBankIndices).sort((a, b) => a - b)[0] ?? -1
-        : selectedBankIndex;
-      return banks[bankIdx]?.parts[0]?.patterns[patternIdx]?.length ?? 64;
-    };
+    if (!activePlace || origin === null) return;
+    const lengthOf = (pattern: number) => patternAt({ ...activePlace, pattern })?.length ?? 64;
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
@@ -453,24 +453,19 @@ export function PatternsPanel({
         default: return;
       }
       e.preventDefault();
-      const singlePattern = selectedPatternIndex !== ALL_PATTERNS;
-      const length = singlePattern ? patternLength(selectedPatternIndex) : 64;
+      const length = lengthOf(activePlace.pattern);
       // From several steps, the arrows go back to one, next to the last clicked
       const next = origin + delta;
       if (next >= 0 && next < length) {
         setSelection(singleSelection(next));
         return;
       }
-      // Only single-step horizontal moves cross pattern boundaries.
-      if (!singlePattern || Math.abs(delta) !== 1) return;
-      if (next >= length && selectedPatternIndex < 15) {
-        setSelectedPatternIndex(selectedPatternIndex + 1);
-        setSelection(singleSelection(0));
-      } else if (next < 0 && selectedPatternIndex > 0) {
-        const prevPattern = selectedPatternIndex - 1;
-        setSelectedPatternIndex(prevPattern);
-        setSelection(singleSelection(patternLength(prevPattern) - 1));
-      }
+      // Only single-step horizontal moves cross pattern boundaries, with one pattern shown.
+      if (selectedPatternIndex === ALL_PATTERNS || Math.abs(delta) !== 1) return;
+      const pattern = activePlace.pattern + delta;
+      if (pattern < 0 || pattern > 15) return;
+      setSelectedPatternIndex(pattern);
+      select({ ...activePlace, pattern }, singleSelection(delta > 0 ? 0 : lengthOf(pattern) - 1));
     };
     // Escape in the capture phase and stopped, as useEscapeClose does: the page's own
     // Escape (back to the projects list) must not see it. Menus and dialogs close first.
@@ -489,7 +484,7 @@ export function PatternsPanel({
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('keydown', onEscape, true);
     };
-  }, [selection, selectedPatternIndex, selectedBankIndex, banks, loadedBankIndices, brushHeld]);
+  }, [selection, selectedPlace, selectedPatternIndex, selectedBankIndex, selectedTrackIndex, banks, loadedBankIndices, brushHeld]);
 
   return (
     <div className={`banks-tab patterns-tab${brushHeld ? ` painting brush-${trigBrush.brush}` : ''}`}>
@@ -695,6 +690,7 @@ export function PatternsPanel({
 
                         const place = { bank: bankIndex, pattern: patternIndex, track: trackIndex };
                         const cardKey = cardOf(place);
+                        const selectedSteps = stepsOn(place);
                         return (
                       <div key={`pattern-${patternIndex}-track-${trackIndex}`} className="pattern-card"
                         onMouseDownCapture={() => { textMarked.current = !!window.getSelection()?.toString(); }}
@@ -713,7 +709,6 @@ export function PatternsPanel({
                       aria-label={`Copy, paste and clear ${trackName(trackIndex)} or ${pattern.name}`}
                       onClick={(e) => {
                         const { left, bottom } = e.currentTarget.getBoundingClientRect();
-                        setLastPlace(place);
                         setMenu({ x: left, y: bottom + 4, onStep: false, place });
                       }}
                     >
@@ -1043,12 +1038,12 @@ export function PatternsPanel({
         <PatternMenu
           {...menu}
           pattern={patternAt(menu.place)!}
-          selected={selectedSteps}
+          selected={stepsOn(menu.place)}
           held={held}
           isEditMode={isEditMode}
           onCopy={(level) => copyAt(menu.place, level)}
           onPaste={() => pasteAt(menu.place)}
-          onClear={(edit) => clearAt(menu.place, edit)}
+          onClear={(edit) => (edit.kind === 'clear_pattern' ? setClearing(menu.place) : clearAt(menu.place, edit))}
           onOpen={(open) => {
             // In the Rec view the trig is out of sight, and the details that hold its windows
             showKinds({ main: true, rec: false });
@@ -1056,6 +1051,33 @@ export function PatternsPanel({
           }}
           onClose={closeMenu}
         />
+      )}
+      {clearing && patternAt(clearing) && (
+        <div className="modal-overlay" onClick={() => setClearing(null)}>
+          <div className="modal-content warning-modal" role="dialog" aria-label="Clear pattern" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3><i className="fas fa-exclamation-triangle" aria-hidden="true"></i> Clear pattern</h3>
+              <span className="modal-header-subtitle">{patternName(clearing)}</span>
+              <button type="button" className="modal-close" aria-label="Close" onClick={() => setClearing(null)}>×</button>
+            </div>
+            <div className="modal-body">
+              <p>
+                This clears all 16 tracks of the pattern, audio (T1-T8) and MIDI (M1-M8), including those
+                not on screen now. The Octatrack does the same.
+              </p>
+              <p>Tracks with trigs: {patternAt(clearing)!.tracks.flatMap((t, i) => (holdsTrigs([t]) ? [trackName(i)] : [])).join(', ')}. Undo brings them back.</p>
+            </div>
+            <div className="modal-footer">
+              <div className="modal-buttons-row">
+                <button type="button" className="modal-button" autoFocus onClick={() => setClearing(null)}>Cancel</button>
+                <button
+                  type="button" className="modal-button danger"
+                  onClick={() => { setClearing(null); clearAt(clearing, { kind: 'clear_pattern' }); }}
+                >Clear pattern</button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
       {isEditMode && (
         <TrigBrushPalette

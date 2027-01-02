@@ -19,6 +19,64 @@ export function direction(e: WheelEvent): 1 | -1 | 0 {
   return delta < 0 ? 1 : -1;
 }
 
+/** A scroll goes on until the wheel has rested this long, in ms */
+const SCROLL_REST = 250;
+
+/** How far the pointer goes to count as moved, in px: a hand turning a wheel shifts the mouse a little */
+const MOVED = 10;
+
+/**
+ * Keeps a scrolling page from editing the fields it brings under the pointer.
+ *
+ * Once the wheel has scrolled, it stays the page's until two things have happened: it has
+ * rested, and the pointer has moved. So a field answers when the pointer went to it, not
+ * when it came to the pointer, nor when the pointer crosses it while the page still rolls.
+ *
+ * A wheel turn that scrolled nothing changes nothing: a list at its last value hands the
+ * wheel back, and the next turn the other way is still its own.
+ *
+ * Listens on the window in the capture phase, ahead of every field, and stops the event
+ * there: no field hears of it, and the browser scrolls as it does anywhere else.
+ *
+ * Returns a function that removes the listeners again.
+ */
+export function installWheelGuard(target: Window = window): () => void {
+  /** The last turn of the wheel that no field took */
+  let turn = { x: 0, y: 0, at: -Infinity };
+  let scrolledAt = -Infinity;
+  /** Where the pointer was as the page scrolled, until it moves away from there */
+  let rested: { x: number; y: number } | null = null;
+
+  const pageTurn = (e: WheelEvent) => { turn = { x: e.clientX, y: e.clientY, at: performance.now() }; };
+  const ahead = (e: WheelEvent) => {
+    if (!rested && performance.now() - scrolledAt >= SCROLL_REST) return;
+    pageTurn(e);
+    e.stopPropagation();
+  };
+  const after = (e: WheelEvent) => { if (!e.defaultPrevented) pageTurn(e); };
+  const onScroll = () => {
+    const now = performance.now();
+    // Scrolled by the scrollbar, a key or the app: not the wheel's doing
+    if (now - turn.at >= SCROLL_REST) return;
+    scrolledAt = now;
+    rested = { x: turn.x, y: turn.y };
+  };
+  const onMove = (e: MouseEvent) => {
+    if (rested && Math.hypot(e.clientX - rested.x, e.clientY - rested.y) >= MOVED) rested = null;
+  };
+
+  target.addEventListener('wheel', ahead, { capture: true, passive: true });
+  target.addEventListener('wheel', after, { passive: true });
+  target.addEventListener('scroll', onScroll, { capture: true, passive: true });
+  target.addEventListener('mousemove', onMove, { capture: true, passive: true });
+  return () => {
+    target.removeEventListener('wheel', ahead, { capture: true });
+    target.removeEventListener('wheel', after);
+    target.removeEventListener('scroll', onScroll, { capture: true });
+    target.removeEventListener('mousemove', onMove, { capture: true });
+  };
+}
+
 /**
  * How far the pointer travels for one step while dragging.
  *

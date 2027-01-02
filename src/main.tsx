@@ -7,7 +7,7 @@ import { AudioPoolPage } from "./pages/AudioPoolPage";
 import { ProjectsProvider } from "./context/ProjectsContext";
 import { TablePreferencesProvider } from "./context/TablePreferencesContext";
 import {
-  installSelectWheelStepping, installRangeWheelStepping, installToggleWheelStepping,
+  installSelectWheelStepping, installRangeWheelStepping, installToggleWheelStepping, installWheelGuard,
 } from "./utils/wheelStep";
 import { installUiZoom } from "./utils/uiZoom";
 import { flagMissingFlexGap, installPointerEventsShim } from "./legacyWebKit";
@@ -47,7 +47,9 @@ document.addEventListener('keydown', (e) => {
 // The wheel runs through a drop-down's values while the pointer is over it, so a list
 // can be gone through without opening it. Installed once for the whole app: a select
 // already carries its options and which one is chosen, so there is nothing a component
-// could usefully add here.
+// could usefully add here. The guard keeps a page being scrolled from stepping the fields
+// that pass under the pointer.
+installWheelGuard();
 installSelectWheelStepping();
 installRangeWheelStepping();
 installToggleWheelStepping();

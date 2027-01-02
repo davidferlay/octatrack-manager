@@ -102,6 +102,8 @@ To look at several steps of a track at once:
 - <kbd>Shift</kbd> + click selects every step from the last step clicked without <kbd>Shift</kbd> to this one
 - In Edit mode, with the Select brush, drag across the steps
 
+The selected steps are all on one card. With several tracks or patterns on screen, a click on a step of another card starts a new selection there. Show another track or pattern, and the selection waits on its own card until you come back.
+
 The panel then sums the selected steps up item by item. A value all the steps share reads as is; values that differ read as "mixed", with the range ("mixed -4 to 36") or the list ("mixed: Fill, 1:2"); a value only some steps hold says how many ("36 (3 of 4)"). Only steps holding a trig are summed up, and the header says how many of the selected steps do.
 
 ### Keyboard Navigation
@@ -154,6 +156,8 @@ Hover a setting to read what it does, what its values mean and, when it reads a 
 In Edit mode, every value of the block and of the card headers becomes a control in the same place and at the same size, so nothing moves when switching between View and Edit mode. The controls get an amber border: a box that opens a picker for choices (see "Pickers" below), a box that switches with a click for on/off values (YES/NO) and for Scale mode, which has only two, and a number field for lengths, swing and tempo (the tempo takes at most one decimal). A number field writes when Enter is pressed or when the field is left; a value that is out of range or cannot be read is dropped and the stored value is shown again.
 
 As in the Parts editor, the scroll wheel over a control steps its value, up for more, and so does a drag up or down on a number field or a YES/NO box. The tempo steps a whole BPM at a time and keeps its tenth. Each step shows at once; only the last value is written, once the wheel or the drag has rested for half a second, so a burst of steps is one write and one Undo step.
+
+Scrolling the page changes no value: a field that passes under the pointer leaves the wheel to the page. Move the pointer onto a field once the page has stopped, and the wheel steps it. This holds for every field of the app.
 
 - Each change is written to the bank file at once, with no Apply or Cancel
 - Each change is one step in Undo and Redo, as for Parts and Scenes edits, see [Undo / Redo](./undo-redo.md)
@@ -258,7 +262,7 @@ A MIDI track's CTRL locks can be set while their control is OFF in the Part, as 
 
 A right-click on a step opens a menu with Copy, Paste and Clear for the selected steps; on a step that is not selected, it selects it first. Below them, Condition, Trig count, Micro-timing and Sample lock (on a Flex or Static track) or Notes (on a MIDI track) open the windows of the step details, for the selected steps that hold a trig. A right-click anywhere else on the card opens Copy, Paste and Clear for the card's track and for its whole pattern (8 audio and 8 MIDI tracks), as does the ⋮ button at the right end of the card's header. In View mode only Copy works.
 
-On the selected steps, <kbd>Ctrl</kbd> + <kbd>C</kbd> copies, <kbd>Ctrl</kbd> + <kbd>V</kbd> pastes, and <kbd>Delete</kbd> or <kbd>Backspace</kbd> clears (<kbd>Cmd</kbd> on macOS). With several cards on screen, the keys act on the card whose step was clicked last.
+On the selected steps, <kbd>Ctrl</kbd> + <kbd>C</kbd> copies, <kbd>Ctrl</kbd> + <kbd>V</kbd> pastes, and <kbd>Delete</kbd> or <kbd>Backspace</kbd> clears (<kbd>Cmd</kbd> on macOS).
 
 The app holds one copy at a time, the last one made, until the project is closed. The Paste line names it, for example "Paste 3 steps from T2 of A01". A copy can be pasted any number of times, on another track, pattern or bank of the project.
 
@@ -271,7 +275,7 @@ Steps and tracks go from an audio track to an audio track, or from a MIDI track 
 Clear on steps does what the Clear brush does. Clear track and Clear pattern do what the Octatrack's own clear does, on every step, those past the length included:
 
 - Clear track: trigs, locks, conditions, trig counts and micro-timing go, and the swing trigs go back to every even step. The track's settings stay
-- Clear pattern: the same on the 16 tracks, each of which also goes back to 16 steps at 1x, and the PER TRACK master length to 64 steps at 1x. The other settings and the Part stay
+- Clear pattern: the same on the 16 tracks, each of which also goes back to 16 steps at 1x, and the PER TRACK master length to 64 steps at 1x. The other settings and the Part stay. A window asks first, as the tracks off screen go too, audio and MIDI alike: it names the tracks holding trigs
 
 Each paste and clear is one write and one Undo step, for example "Paste T2 of A01 on T3 of pattern 5".
 

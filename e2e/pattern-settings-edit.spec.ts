@@ -361,6 +361,38 @@ test.describe('Patterns tab - pattern settings', () => {
     expect(await colors()).toEqual(other.map((text) => [text, value]))
   })
 
+  test('scrolling the page steps none of the fields that pass under the pointer', async ({ page }) => {
+    await openPatterns(page)
+    await page.locator('#patterns-track-select').selectOption({ index: 0 })
+    await enterEditMode(page)
+    await clearInvokes(page)
+    const scroller = () => page.evaluate(() => window.scrollY || Math.max(...[...document.querySelectorAll('*')].map((e) => e.scrollTop)))
+    const swing = page.locator('.pattern-card').nth(1).locator('.track-setting .setting-editable').first()
+    await swing.evaluate((e) => e.scrollIntoView({ block: 'center' }))
+    const box = (await swing.boundingBox())!
+    // Over the steps of T2, in line with the field each next card brings up
+    const at = [box.x + box.width / 2, box.y + box.height + 60] as const
+    await page.mouse.move(...at)
+    let crossed = 0
+    const from = await scroller()
+    for (let i = 0; i < 40; i++) {
+      await page.mouse.wheel(0, 20)
+      await page.waitForTimeout(15)
+      crossed += Number(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.setting-editable'), at))
+    }
+    expect(crossed).toBeGreaterThan(0)
+    await expect.poll(async () => (await scroller()) - from).toBeGreaterThan(600)
+    await page.waitForTimeout(700)
+    expect((await invokes(page)).filter((c) => c.cmd === 'edit_pattern')).toEqual([])
+
+    // The pointer goes to a field: the wheel is the field's again
+    const last = page.locator('.pattern-card').nth(6).locator('.track-setting .setting-editable').first()
+    await last.scrollIntoViewIfNeeded()
+    await last.hover()
+    await page.mouse.wheel(0, -100)
+    await expect.poll(async () => (await invokes(page)).filter((c) => c.cmd === 'edit_pattern').length).toBe(1)
+  })
+
   test('INF held in PER TRACK reads in the colour of the other values, and in grey once switched off', async ({ page }) => {
     const inf = () => block(page).getByText('INF', { exact: true })
     await openPatterns(page, { perTrackFree: true, firstEditDelayMs: 1500 })
@@ -2340,6 +2372,7 @@ test.describe('Patterns tab - copy, paste and clear', () => {
     await line(page, 'T1', 'Clear track').click()
     await menuButton(page).click()
     await line(page, 'Pattern 1', 'Clear pattern').click()
+    await page.getByRole('dialog', { name: 'Clear pattern' }).getByRole('button', { name: 'Clear pattern' }).click()
     await expect.poll(async () => (await edits(page)).map((e) => e.edit)).toEqual([{ kind: 'clear_track', track: 0 }, { kind: 'clear_pattern' }])
     // T3 holds nothing, its pattern does
     await showTrack(page, 2)
@@ -2347,6 +2380,91 @@ test.describe('Patterns tab - copy, paste and clear', () => {
     await expect(line(page, 'T3', 'Clear track')).toBeDisabled()
     await expect(line(page, 'T3', 'Clear track')).toHaveAttribute('title', 'No trig to clear')
     await expect(line(page, 'Pattern 1', 'Clear pattern')).toBeEnabled()
+  })
+
+  test('Clear pattern asks first: it takes all 16 tracks, shown or not', async ({ page }) => {
+    await openEditor(page, { emptyTrack: 2 })
+    const dialog = page.getByRole('dialog', { name: 'Clear pattern' })
+    const open = async () => {
+      await menuButton(page).click()
+      await line(page, 'Pattern 1', 'Clear pattern').click()
+      await expect(dialog).toBeVisible()
+    }
+    await open()
+    await expect(dialog).toContainText('A01')
+    await expect(dialog).toContainText('all 16 tracks')
+    await expect(dialog).toContainText('audio (T1-T8) and MIDI (M1-M8)')
+    // The tracks that lose something: all but the empty T3
+    await expect(dialog).toContainText('T1, T2, T4, T5, T6, T7, T8, M1, M2, M3, M4, M5, M6, M7, M8')
+    // Enter on an opened window must not clear: Cancel has the keyboard
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(dialog).toHaveCount(0)
+    await open()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(page.locator('.pattern-card').first()).toBeVisible()
+    await open()
+    await page.mouse.click(5, 5)
+    await expect(dialog).toHaveCount(0)
+    expect(await edits(page)).toEqual([])
+    await open()
+    await dialog.getByRole('button', { name: 'Clear pattern' }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect.poll(async () => (await edits(page)).map(({ pattern, edit }) => ({ pattern, edit }))).toEqual([{ pattern: 0, edit: { kind: 'clear_pattern' } }])
+  })
+
+  test('with several cards shown, a click selects the step of its own card alone', async ({ page }) => {
+    await openEditor(page)
+    await page.locator('#patterns-track-select').selectOption({ index: 0 })
+    const chosen = async () => page.locator('.pattern-card').evaluateAll((cards) => cards.flatMap((c, n) =>
+      [...c.querySelectorAll('.pattern-step:not(.rec-step)')].flatMap((s, i) => (s.classList.contains('selected') ? [`T${n + 1}:${i + 1}`] : []))))
+    await stepCell(page, 2, 3).click()
+    await expect.poll(chosen).toEqual(['T4:3'])
+    await expect(page.locator('.parameter-details-panel')).toHaveCount(1)
+    await expect(card(page, 3).locator('.parameter-details-panel')).toBeVisible()
+    // Several steps of one card, as before
+    await stepCell(page, 5, 3).click({ modifiers: ['Shift'] })
+    await stepCell(page, 7, 3).click({ modifiers: ['ControlOrMeta'] })
+    await expect.poll(chosen).toEqual(['T4:3', 'T4:4', 'T4:5', 'T4:6', 'T4:8'])
+    // Another card starts anew, whatever the key held
+    await stepCell(page, 1, 5).click({ modifiers: ['ControlOrMeta'] })
+    await expect.poll(chosen).toEqual(['T6:2'])
+    await stepCell(page, 4, 1).click({ modifiers: ['Shift'] })
+    await expect.poll(chosen).toEqual(['T2:5'])
+    await page.keyboard.press('ArrowRight')
+    await expect.poll(chosen).toEqual(['T2:6'])
+    // A right-click too; on a card outside its steps it leaves the selection alone
+    await stepCell(page, 5, 0).click({ button: 'right' })
+    await page.keyboard.press('Escape')
+    await expect.poll(chosen).toEqual(['T1:6'])
+    await card(page, 2).locator('.pattern-name').click({ button: 'right' })
+    await page.keyboard.press('Escape')
+    await expect.poll(chosen).toEqual(['T1:6'])
+    // The Select brush drags over one card
+    await stepCell(page, 0, 2).hover()
+    await page.mouse.down()
+    await stepCell(page, 2, 2).hover()
+    await page.mouse.up()
+    await expect.poll(chosen).toEqual(['T3:1', 'T3:2', 'T3:3'])
+  })
+
+  test('a step stays selected on its own track: another one shows none, and its keys do nothing', async ({ page }) => {
+    await openEditor(page)
+    await stepCell(page, 4).click()
+    await showTrack(page, 1)
+    await expect(card(page).locator('.track-badge')).toHaveText('T2')
+    await expect(page.locator('.pattern-step.selected')).toHaveCount(0)
+    await expect(page.locator('.parameter-details-panel')).toHaveCount(0)
+    for (const key of ['ArrowRight', 'ControlOrMeta+c', 'Delete']) await page.keyboard.press(key)
+    expect([await copies(page), await edits(page)]).toEqual([[], []])
+    await showTrack(page, 0)
+    await expect(stepCell(page, 4)).toHaveClass(/selected/)
+    // Out of sight it takes no Escape either: that one leaves the project
+    await showTrack(page, 1)
+    await page.locator('.pattern-name').click()
+    await page.keyboard.press('Escape')
+    await expect.poll(() => page.url()).not.toContain('#/project')
   })
 
   test('View mode copies and changes nothing', async ({ page }) => {

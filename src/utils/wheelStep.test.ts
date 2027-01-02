@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook } from '@testing-library/react'
-import { installSelectWheelStepping, installRangeWheelStepping, installToggleWheelStepping, useWheelStep } from './wheelStep'
+import { installSelectWheelStepping, installRangeWheelStepping, installToggleWheelStepping, installWheelGuard, useWheelStep } from './wheelStep'
 
 /**
  * The app-wide drop-down stepping. The direction is the one judgement call in here -
@@ -757,5 +757,107 @@ describe('stepping a row of pick-one buttons with the wheel', () => {
     uninstall()
     wheel(-100)
     expect(clicked).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * A page scrolled with the wheel brings fields under a pointer that never went to them.
+ * Those stay asleep until the pointer moves onto one and the scrolling has rested.
+ */
+describe('the wheel while the page scrolls', () => {
+  let off: (() => void)[]
+  let select: HTMLSelectElement
+  let now = 1000
+
+  const turn = (on: HTMLElement, x: number, y: number, deltaY = -120) => {
+    const event = new WheelEvent('wheel', { deltaY, clientX: x, clientY: y, bubbles: true, cancelable: true })
+    on.dispatchEvent(event)
+    return event
+  }
+  /** A notch over the page, which scrolls */
+  const scrollPage = (x: number, y: number) => {
+    turn(document.body, x, y)
+    document.dispatchEvent(new Event('scroll'))
+  }
+  const moveTo = (x: number, y: number) =>
+    document.body.dispatchEvent(new MouseEvent('mousemove', { clientX: x, clientY: y, bubbles: true }))
+  const rest = () => { now += 1000 }
+
+  beforeEach(() => {
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    off = [installWheelGuard(), installSelectWheelStepping()]
+    select = document.createElement('select')
+    for (const v of ['a', 'b', 'c', 'd']) select.append(new Option(v, v))
+    document.body.append(select)
+  })
+  afterEach(() => {
+    off.forEach((f) => f())
+    vi.restoreAllMocks()
+    document.body.innerHTML = ''
+    rest()
+  })
+
+  it('a field the page brought under the pointer does not step, and the page scrolls on', () => {
+    scrollPage(50, 50)
+    expect(turn(select, 50, 50).defaultPrevented).toBe(false)
+    expect(select.value).toBe('a')
+    // Nor after a rest: the pointer never went to it
+    rest()
+    turn(select, 50, 50)
+    // A hand on the wheel moves the mouse a little
+    moveTo(54, 53)
+    turn(select, 54, 53)
+    expect(select.value).toBe('a')
+  })
+
+  it('steps again once the pointer has moved onto it', () => {
+    scrollPage(50, 50)
+    rest()
+    moveTo(50, 70)
+    expect(turn(select, 50, 70).defaultPrevented).toBe(true)
+    expect(select.value).toBe('b')
+    turn(select, 50, 70)
+    expect(select.value).toBe('c')
+  })
+
+  it('a pointer crossing a field while the page still rolls does not step it', () => {
+    scrollPage(50, 50)
+    moveTo(50, 90)
+    now += 100
+    turn(select, 50, 90)
+    document.dispatchEvent(new Event('scroll'))
+    now += 200
+    turn(select, 50, 90)
+    expect(select.value).toBe('a')
+  })
+
+  it('a wheel that scrolled nothing leaves the fields awake: a list at its end steps back', () => {
+    select.value = 'd'
+    turn(select, 50, 50)
+    turn(document.body, 50, 50)
+    turn(select, 50, 50, 120)
+    expect(select.value).toBe('c')
+  })
+
+  it('a page scrolled by anything else leaves them awake', () => {
+    turn(document.body, 50, 50)
+    rest()
+    document.dispatchEvent(new Event('scroll'))
+    turn(select, 50, 50)
+    expect(select.value).toBe('b')
+  })
+
+  it('covers a parameter of the Parts editor too', () => {
+    const step = vi.fn()
+    const { result } = renderHook(() => useWheelStep(step, null))
+    result.current(select.parentElement!.appendChild(document.createElement('div')))
+    const field = document.body.lastElementChild as HTMLElement
+    scrollPage(50, 50)
+    turn(field, 50, 50)
+    expect(step).not.toHaveBeenCalled()
+    rest()
+    moveTo(80, 50)
+    turn(field, 80, 50)
+    expect(step).toHaveBeenCalledWith(1)
   })
 })

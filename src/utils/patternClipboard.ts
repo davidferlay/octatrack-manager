@@ -97,12 +97,11 @@ export function pasteEdit(held: Held, clip: Clip, place: Place, selected: number
 }
 
 /**
- * The card the keys act on: the only one shown, or the one whose step was clicked last while
- * it still is. `null` in `shown` is "all" of them.
+ * The card of the selected steps, which the keys act on, while it is on screen. `null` in
+ * `shown` is "all" of them.
  */
 export function keyPlace(last: Place | null, shown: { bank: number | null; pattern: number | null; tracks: number[] }): Place | null {
   const { bank, pattern, tracks } = shown
-  if (bank !== null && pattern !== null && tracks.length === 1) return { bank, pattern, track: tracks[0] }
   if (!last || (bank !== null && bank !== last.bank) || (pattern !== null && pattern !== last.pattern)) return null
   return tracks.includes(last.track) ? last : null
 }

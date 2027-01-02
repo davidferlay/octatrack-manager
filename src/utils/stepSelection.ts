@@ -1,5 +1,5 @@
-// The Patterns tab's selected steps: a set of step numbers shared by every card, the
-// step Shift-click selects from, and the step clicked last, which the arrows start from.
+// The Patterns tab's selected steps, all of one card: their numbers, the step Shift-click
+// selects from, and the step clicked last, which the arrows start from.
 
 export interface StepSelection {
   /** Ascending, no repeats */
